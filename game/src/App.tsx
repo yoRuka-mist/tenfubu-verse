@@ -8,6 +8,7 @@ import { RegisterScreen } from './screens/RegisterScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { ClassType, AIDifficulty, AudioSettings } from './core/types';
+import { bgmPath, titleBgm } from './audio/bgmCatalog';
 import { NetworkAdapter } from './network/types';
 import { signInAnonymousUser, onAuthStateChange, logOut } from './firebase/auth';
 import { getOrCreatePlayerData } from './firebase/playerData';
@@ -19,8 +20,6 @@ const getAssetUrl = (path: string): string => {
     return `${base}${cleanPath}`;
 };
 
-// BGM URL
-const titleBgmUrl = getAssetUrl('/bgm/tenfubu.mp3');
 
 // Default audio settings
 const defaultAudioSettings: AudioSettings = {
@@ -28,7 +27,8 @@ const defaultAudioSettings: AudioSettings = {
     se: 0.5,
     voice: 0.5,
     bgmEnabled: true,
-    seEnabled: true
+    seEnabled: true,
+    streamingMode: false
 };
 
 // Load audio settings from localStorage
@@ -288,8 +288,10 @@ function App() {
     const titleBgmInitialized = useRef(false);
 
     useEffect(() => {
-        // Create audio element once
-        const audio = new Audio(titleBgmUrl);
+        // Create audio element once (タイトル曲は Content ID なし。配信モードで許されない曲なら流さない)
+        const track = titleBgm(audioSettings.streamingMode);
+        if (!track) return;
+        const audio = new Audio(encodeURI(getAssetUrl(bgmPath(track))));
         audio.loop = true;
         audio.volume = audioSettings.bgmEnabled ? audioSettings.bgm : 0;
         titleBgmRef.current = audio;

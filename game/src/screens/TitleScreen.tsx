@@ -214,12 +214,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     }, [displayedTab]);
 
     // タイトル→ホームへの遷移
+    // 決定: 文字はその場に残し、光が脈打って広がってから静かに消える（約 1.4 秒）
     const handleGameStart = () => {
+        if (titleAnimating) return;
         setTitleAnimating(true);
         setTimeout(() => {
             setPhase('home');
             setTitleAnimating(false);
-        }, 600);
+        }, 1400);
     };
 
     // タブ切り替えハンドラー（クロスフェードアニメーション付き）
@@ -616,19 +618,43 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
-                    transform: titleAnimating ? 'translateY(-100vh)' : 'translateY(0)',
-                    transition: titleAnimating ? 'transform 0.6s ease-out' : 'none',
+                    animation: titleAnimating ? 'titleFadeAway 0.55s ease-in 0.85s both' : 'none',
                 }}>
-                    <div style={{
-                        fontFamily: 'Tamanegi, sans-serif',
-                        fontSize: `${titleFontSize}rem`,
-                        color: '#fff',
-                        textShadow: '0 0 30px rgba(233, 69, 96, 0.9), 0 0 60px rgba(233, 69, 96, 0.5), 3px 3px 6px rgba(0,0,0,0.9)',
-                        letterSpacing: `${0.5 * scale}rem`,
-                        whiteSpace: 'nowrap',
-                        marginBottom: `${2 * scale}rem`
-                    }}>
-                        てんふぶバース
+                    <div style={{ position: 'relative', marginBottom: `${2 * scale}rem` }}>
+                        {/* 決定時に、同じ文字の光が中心から脈打って広がる（2 回） */}
+                        {titleAnimating && [0, 0.32].map((delay) => (
+                            <div
+                                key={delay}
+                                aria-hidden
+                                style={{
+                                    position: 'absolute',
+                                    inset: 0,
+                                    fontFamily: 'Tamanegi, sans-serif',
+                                    fontSize: `${titleFontSize}rem`,
+                                    letterSpacing: `${0.5 * scale}rem`,
+                                    whiteSpace: 'nowrap',
+                                    color: '#ffe3ea',
+                                    textShadow: '0 0 24px rgba(255, 150, 175, 0.9), 0 0 60px rgba(233, 69, 96, 0.7)',
+                                    filter: 'blur(3px)',
+                                    pointerEvents: 'none',
+                                    animation: `titleGlowRing 1.15s cubic-bezier(0.2, 0.7, 0.3, 1) ${delay}s both`,
+                                }}
+                            >
+                                てんふぶバース
+                            </div>
+                        ))}
+                        <div style={{
+                            position: 'relative',
+                            fontFamily: 'Tamanegi, sans-serif',
+                            fontSize: `${titleFontSize}rem`,
+                            color: '#fff',
+                            textShadow: '0 0 30px rgba(233, 69, 96, 0.9), 0 0 60px rgba(233, 69, 96, 0.5), 3px 3px 6px rgba(0,0,0,0.9)',
+                            letterSpacing: `${0.5 * scale}rem`,
+                            whiteSpace: 'nowrap',
+                            animation: titleAnimating ? 'titlePulse 0.9s ease-out both' : 'none',
+                        }}>
+                            てんふぶバース
+                        </div>
                     </div>
 
                     {/* GAME START - 点滅アニメーション */}
@@ -637,7 +663,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         color: '#fff',
                         fontWeight: 'bold',
                         letterSpacing: `${0.3 * scale}rem`,
-                        animation: 'blink 1.5s ease-in-out infinite',
+                        animation: titleAnimating ? 'startPressed 0.5s ease-out both' : 'blink 1.5s ease-in-out infinite',
                         textShadow: '0 0 10px rgba(255, 255, 255, 0.8)',
                     }}>
                         GAME START
@@ -658,6 +684,27 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     @keyframes blink {
                         0%, 100% { opacity: 1; }
                         50% { opacity: 0.3; }
+                    }
+                    @keyframes titleGlowRing {
+                        0% { transform: scale(1); opacity: 0; }
+                        18% { opacity: 0.75; }
+                        100% { transform: scale(1.22); opacity: 0; }
+                    }
+                    @keyframes titlePulse {
+                        0% { text-shadow: 0 0 30px rgba(233, 69, 96, 0.9), 0 0 60px rgba(233, 69, 96, 0.5), 3px 3px 6px rgba(0,0,0,0.9); }
+                        25% { text-shadow: 0 0 40px rgba(255, 220, 230, 1), 0 0 90px rgba(233, 69, 96, 0.9), 3px 3px 6px rgba(0,0,0,0.9); }
+                        55% { text-shadow: 0 0 34px rgba(255, 170, 190, 0.9), 0 0 70px rgba(233, 69, 96, 0.6), 3px 3px 6px rgba(0,0,0,0.9); }
+                        75% { text-shadow: 0 0 44px rgba(255, 220, 230, 0.95), 0 0 100px rgba(233, 69, 96, 0.8), 3px 3px 6px rgba(0,0,0,0.9); }
+                        100% { text-shadow: 0 0 36px rgba(255, 190, 205, 0.9), 0 0 80px rgba(233, 69, 96, 0.6), 3px 3px 6px rgba(0,0,0,0.9); }
+                    }
+                    @keyframes startPressed {
+                        0% { opacity: 1; transform: scale(1); }
+                        30% { opacity: 1; transform: scale(1.08); text-shadow: 0 0 18px #fff, 0 0 36px rgba(255, 180, 200, 0.9); }
+                        100% { opacity: 0; transform: scale(1.02); }
+                    }
+                    @keyframes titleFadeAway {
+                        0% { opacity: 1; filter: blur(0); transform: scale(1); }
+                        100% { opacity: 0; filter: blur(4px); transform: scale(1.03); }
                     }
                 `}</style>
             </div>
@@ -2120,6 +2167,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                                     disabled={!audioSettings.bgmEnabled}
                                     style={{ width: '100%', opacity: audioSettings.bgmEnabled ? 1 : 0.5 }}
                                 />
+                            </div>
+
+                            {/* 配信モード */}
+                            <div style={{ marginBottom: `${Math.max(0.5, 0.8 * scale)}rem` }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: `${0.3 * scale}rem` }}>
+                                    <span style={{ fontSize: `${1 * scale}rem` }}>配信モード</span>
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: 8 * scale, cursor: 'pointer' }}>
+                                        <input
+                                            type="checkbox"
+                                            checked={audioSettings.streamingMode}
+                                            onChange={(e) => onAudioSettingsChange({ streamingMode: e.target.checked })}
+                                            style={{ width: 18 * scale, height: 18 * scale }}
+                                        />
+                                        <span style={{ color: audioSettings.streamingMode ? '#4ade80' : '#888', fontSize: `${0.9 * scale}rem` }}>
+                                            {audioSettings.streamingMode ? 'ON' : 'OFF'}
+                                        </span>
+                                    </label>
+                                </div>
+                                <div style={{ fontSize: `${0.8 * scale}rem`, color: '#9ca3af' }}>動画サイトで権利の確認が入る曲を流しません</div>
                             </div>
 
                             {/* SE */}

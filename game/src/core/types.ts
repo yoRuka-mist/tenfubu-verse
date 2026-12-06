@@ -9,6 +9,7 @@ export interface AudioSettings {
     voice: number;
     bgmEnabled: boolean;
     seEnabled: boolean;
+    streamingMode: boolean; // 配信モード: Content ID に登録された BGM を流さない
 }
 
 export type CardType = 'FOLLOWER' | 'SPELL';

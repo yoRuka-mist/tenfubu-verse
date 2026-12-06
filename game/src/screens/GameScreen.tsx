@@ -12,6 +12,7 @@ import { SpectatorScreen } from './SpectatorScreen';
 import { canEvolve, canSuperEvolve } from '../core/abilities';
 import { getOpponentAwarePolicy } from '../ai/opponentPolicy';
 import { usePerformanceMode } from '../hooks/usePerformanceMode';
+import { battleBgmPool, bgmPath, findBgm, isBgmAllowed, pickBgm } from '../audio/bgmCatalog';
 import { RatingCalculationResult, calculateWinRating, calculateLossRating, RANK_DISPLAY_NAMES, RankType, getRankFromRating, RANK_THRESHOLDS } from '../firebase/rating';
 import { getClassRating, updateRatingAfterMatch, saveMatchRecord, SaveMatchRecordParams } from '../firebase/playerData';
 
@@ -3745,6 +3746,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const prevHandSizeRef = React.useRef<{ player: number, opponent: number }>({ player: 0, opponent: 0 });
 
     const [audioSettings, setAudioSettings] = React.useState(() => {
+        const defaults = { bgm: 0.3, se: 0.5, voice: 0.5, bgmEnabled: true, seEnabled: true, streamingMode: false };
         try {
             const saved = localStorage.getItem('audioSettings');
             if (saved) {
@@ -3752,13 +3754,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 // Migration: if 'enabled' exists, use it for both bgmEnabled and seEnabled
                 if (parsed.enabled !== undefined) {
                     const { enabled, ...rest } = parsed;
-                    return { ...rest, bgmEnabled: enabled, seEnabled: enabled };
+                    return { ...defaults, ...rest, bgmEnabled: enabled, seEnabled: enabled };
                 }
-                return parsed;
+                return { ...defaults, ...parsed };
             }
-            return { bgm: 0.3, se: 0.5, voice: 0.5, bgmEnabled: true, seEnabled: true };
+            return defaults;
         } catch (e) {
-            return { bgm: 0.3, se: 0.5, voice: 0.5, bgmEnabled: true, seEnabled: true };
+            return defaults;
         }
     });
 
@@ -3939,27 +3941,17 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // BGM Selection with Non-Repeating Logic
     const lastBgmKey = 'lastPlayedBgm';
-    const selectBgm = React.useCallback((className: string) => {
-        const bgmPools: Record<string, string[]> = {
-            'AJA': [getAssetUrl('/bgm/Green Misty Mountains.mp3'), getAssetUrl('/bgm/Jade Moon.mp3'), getAssetUrl('/bgm/amaama.mp3'), getAssetUrl('/bgm/kingetsu.mp3')],
-            'SENKA': [getAssetUrl('/bgm/ouka.mp3'), getAssetUrl('/bgm/Jade Moon.mp3'), getAssetUrl('/bgm/amaama.mp3'), getAssetUrl('/bgm/kingetsu.mp3')]
-        };
-        const currentPool = bgmPools[className] || bgmPools['SENKA'];
-        const lastPlayed = sessionStorage.getItem(lastBgmKey);
-
-        // Filter out the last played BGM if pool size allows
-        const availablePool = currentPool.length > 1
-            ? currentPool.filter(path => path !== lastPlayed)
-            : currentPool;
-
-        const selected = availablePool[Math.floor(Math.random() * availablePool.length)];
-        sessionStorage.setItem(lastBgmKey, selected);
-
-        // Ensure path spaces are encoded for new Audio()
-        return encodeURI(selected);
+    // 曲の組は src/audio/bgmCatalog.ts。配信モードでは Content ID ありの曲を除いた組から選ぶ（空なら null = 無音）
+    const selectBgm = React.useCallback((className: string, streamingMode: boolean) => {
+        const pool = battleBgmPool(className, streamingMode);
+        const selected = pickBgm(pool, sessionStorage.getItem(lastBgmKey), Math.random());
+        if (selected) sessionStorage.setItem(lastBgmKey, selected.file);
+        return selected;
     }, []);
 
     const [bgmLoadedForClass, setBgmLoadedForClass] = React.useState<string | null>(null);
+    // 今流している曲のファイル名（null = 無音）。差し替えた時に再生の effect を走らせる
+    const [bgmTrackFile, setBgmTrackFile] = React.useState<string | null>(null);
 
     // Host: send the actions the reducer queued, then the effects resolved under the latest one.
     // Each ACTION carries how many effects were resolved before it, so a late effect notice cannot be skipped.
@@ -4781,11 +4773,17 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // BGM Auto-Play - Initialize based on player class and game start
     React.useEffect(() => {
+        const streamingMode = !!audioSettings.streamingMode;
         // Only load if the BGM isn't already set up for this session/rematch
-        if (bgmLoadedForClass === player.class && bgmRef.current) return;
+        // 配信モードに切り替えて今の曲が許されなくなった時だけ選び直す（オフに戻しても今の曲はそのまま）
+        if (bgmLoadedForClass === player.class) {
+            const current = findBgm(bgmTrackFile);
+            if (bgmRef.current && current && isBgmAllowed(current, streamingMode)) return;
+            if (!bgmRef.current && bgmTrackFile === null && streamingMode) return; // 無音のまま（許される曲が無い）
+        }
 
-        const selectedBgmPath = selectBgm(player.class);
-        console.log(`[BGM] Initializing track: ${selectedBgmPath} for class: ${player.class}`);
+        const selected = selectBgm(player.class, streamingMode);
+        console.log(`[BGM] Initializing track: ${selected?.file ?? '(none)'} for class: ${player.class}`);
 
         // Cleanup previous BGM if exists
         if (bgmRef.current) {
@@ -4793,12 +4791,16 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             bgmRef.current = null;
         }
 
-        const bgm = new Audio(selectedBgmPath);
-        bgm.loop = true;
-        bgm.volume = audioSettings.bgm;
-        bgmRef.current = bgm;
+        if (selected) {
+            // Ensure path spaces are encoded for new Audio()
+            const bgm = new Audio(encodeURI(getAssetUrl(bgmPath(selected))));
+            bgm.loop = true;
+            bgm.volume = audioSettings.bgm;
+            bgmRef.current = bgm;
+        }
+        setBgmTrackFile(selected?.file ?? null);
         setBgmLoadedForClass(player.class);
-    }, [player.class, selectBgm, bgmLoadedForClass]);
+    }, [player.class, selectBgm, bgmLoadedForClass, bgmTrackFile, audioSettings.streamingMode]);
 
     // BGM Cleanup on Unmount
     React.useEffect(() => {
@@ -4854,7 +4856,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         return () => {
             removeListeners();
         };
-    }, [audioSettings.bgmEnabled, audioSettings.bgm, bgmLoadedForClass]); // Changed audioSettings.enabled to audioSettings.bgmEnabled
+    }, [audioSettings.bgmEnabled, audioSettings.bgm, bgmLoadedForClass, bgmTrackFile]); // Changed audioSettings.enabled to audioSettings.bgmEnabled
     useEffect(() => {
         if (!adapter) {
             console.log('[GameScreen] Message handler setup skipped - no adapter yet');
@@ -8789,6 +8791,17 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                 />
                                                 <span style={{ color: '#a0aec0', fontSize: `${Math.max(0.7, 0.8 * scale)}rem`, minWidth: 32, textAlign: 'right' }}>{Math.round(audioSettings.bgm * 100)}%</span>
                                             </div>
+                                        </div>
+
+                                        {/* 配信モード */}
+                                        <div>
+                                            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'white', marginBottom: 4, fontSize: `${Math.max(0.8, 0.9 * scale)}rem` }}>
+                                                配信モード
+                                                <input type="checkbox" checked={!!audioSettings.streamingMode} onChange={e => setAudioSettings((prev: any) => ({ ...prev, streamingMode: e.target.checked }))}
+                                                    style={{ width: 18, height: 18 }}
+                                                />
+                                            </label>
+                                            <div style={{ color: '#a0aec0', fontSize: `${Math.max(0.7, 0.8 * scale)}rem` }}>動画サイトで権利の確認が入る曲を流しません</div>
                                         </div>
 
                                         {/* SE Toggle + Volume */}
