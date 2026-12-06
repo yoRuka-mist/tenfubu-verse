@@ -6371,8 +6371,15 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 aiProcessing.current = false;
                 dispatch({ type: 'END_TURN', playerId: opponentPlayerId });
             };
+            // 手番が終わった・打ち切られた後は、考える処理も演出も止める（以後の待ちと操作で投げて抜ける）
+            const AI_CANCELLED = new Error('CPU turn cancelled');
+            const ensureTurnCurrent = () => { if (!turnIsCurrent()) throw AI_CANCELLED; };
+            const startedAt = Date.now();
+            let lastProgressAt = startedAt;
             const applyAiAction = (action: Parameters<typeof dispatch>[0]) => {
-                if (turnIsCurrent()) dispatch(action);
+                ensureTurnCurrent();
+                lastProgressAt = Date.now();
+                dispatch(action);
             };
             const runAiTurn = async () => {
                 const dispatch = applyAiAction;
@@ -6384,6 +6391,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 const waitForIdle = async (initialDelay = 300) => {
                     // Initial wait for state propagation
                     await new Promise(r => setTimeout(r, initialDelay));
+                    ensureTurnCurrent();
 
                     const checkIdle = () => {
                         const state = gameStateRef.current;
@@ -6400,6 +6408,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     let waitCount = 0;
                     while (!checkIdle() && waitCount < 60) { // 60 * 100ms = 6 seconds max wait
                         await new Promise(r => setTimeout(r, 100));
+                        ensureTurnCurrent();
                         waitCount++;
 
                     }
@@ -7182,6 +7191,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 {
                     let continueAttacking = true;
                     let attempts = 0;
+                    // エンジンに断られた攻撃は、同じ攻撃役で選び直さない（同じ攻撃の繰り返しを防ぐ）
+                    const rejectedAttackers = new Set<string>();
 
                     // === LETHAL CHECK (HARD only): Go face if we can kill ===
                     const checkForLethal = (state: any): boolean => {
@@ -7210,6 +7221,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         for (let i = 0; i < aiBoard.length; i++) {
                             const attacker = aiBoard[i];
                             if (!attacker || !attacker.canAttack) continue;
+                            if ((attacker as any).instanceId && rejectedAttackers.has((attacker as any).instanceId)) continue;
+                            ensureTurnCurrent();
 
                             let targetIndex = -1;
                             let targetIsLeader = true;
@@ -7333,13 +7346,22 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             // 演出を出せなかった時は今までどおり待つ
                             await waitForIdle(impactMs > 0 ? Math.max(0, impactMs - 30) : 1000);
 
+                            const attacksBefore = (attacker as any).attacksMade || 0;
                             dispatch({
                                 type: 'ATTACK',
                                 playerId: opponentPlayerId,
-                                payload: { attackerIndex: i, targetIndex, targetIsLeader }
+                                payload: { attackerIndex: i, targetIndex, targetIsLeader, attackerInstanceId, targetInstanceId }
                             });
 
                             await waitForIdle(1000);
+                            if (attackerInstanceId) {
+                                const after = gameStateRef.current.players[opponentPlayerId].board
+                                    .find((c: any) => c && c.instanceId === attackerInstanceId) as any;
+                                if (after && after.canAttack && (after.attacksMade || 0) === attacksBefore) {
+                                    console.warn('[GameScreen] CPU attack was rejected; skipping this attacker', after.name);
+                                    rejectedAttackers.add(attackerInstanceId);
+                                }
+                            }
                             break;
                         }
                         if (!actionTaken) continueAttacking = false;
@@ -7350,19 +7372,24 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 await waitForIdle(300);
 
             };
-            const timeout = setTimeout(() => {
-                console.warn('[GameScreen] CPU turn timed out');
-                finishAiTurn();
-            }, 20_000);
+            // 保険: 操作が 20 秒止まった時か、手番が 90 秒を超えた時だけ打ち切る（演出の多い手番は切らない）
+            const timeout = setInterval(() => {
+                const now = Date.now();
+                if (now - lastProgressAt > 20_000 || now - startedAt > 90_000) {
+                    console.warn('[GameScreen] CPU turn timed out');
+                    clearInterval(timeout);
+                    finishAiTurn();
+                }
+            }, 1000);
             void runAiTurn().catch(error => {
-                console.warn('[GameScreen] CPU turn failed', error);
+                if (error !== AI_CANCELLED) console.warn('[GameScreen] CPU turn failed', error);
             }).finally(() => {
-                clearTimeout(timeout);
+                clearInterval(timeout);
                 finishAiTurn();
             });
             return () => {
                 cancelled = true;
-                clearTimeout(timeout);
+                clearInterval(timeout);
                 aiProcessing.current = false;
             };
         }
