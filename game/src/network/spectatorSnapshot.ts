@@ -19,9 +19,12 @@ function publicBoardCard(card: BoardCard) {
 }
 
 function publicPlayer(player: Player) {
-    const { name, class: playerClass, hp, maxHp, pp, maxPp, sep, leaderDamageShield, extraPpActive } = player;
+    const { name, class: playerClass, hp, maxHp, pp, maxPp, sep, leaderDamageShield, extraPpActive, comboCount } = player;
     return {
         name, class: playerClass, hp, maxHp, pp, maxPp, sep, leaderDamageShield, extraPpActive,
+        // つぶまる: そのターンのコンボ数と、リーダー効果（ID だけ。説明文は送らない）
+        comboCount: comboCount ?? 0,
+        leaderEffects: (player.leaderEffects ?? []).map(effect => effect.id),
         handCount: player.hand.length,
         deckCount: player.deck.length,
         // Drop empty slots before any cap: a follower behind a null slot must still be shown.
@@ -47,7 +50,8 @@ export const MAX_SPECTATOR_BOARD = 5;
 const MAX_GRAVEYARD = 60;
 const MAX_NUMBER = 9999;
 const MAX_TEXT = 40;
-const CLASSES = ['SENKA', 'YORUKA', 'AJA'];
+export const SPECTATOR_CLASSES: readonly string[] = ['SENKA', 'YORUKA', 'AJA', 'TSUBUMARU'] satisfies Player['class'][];
+const MAX_LEADER_EFFECTS = 8;
 const REASONS = ['normal', 'surrender', 'disconnect'];
 
 const isRecord = (value: unknown): value is Record<string, any> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -77,9 +81,11 @@ function cleanCard(raw: unknown) {
 function cleanPlayer(raw: unknown) {
     if (!isRecord(raw) || !Array.isArray(raw.board) || !Array.isArray(raw.graveyard)) return undefined;
     return {
-        name: text(raw.name), class: (CLASSES.includes(raw.class) ? raw.class : 'SENKA') as Player['class'],
+        name: text(raw.name), class: (SPECTATOR_CLASSES.includes(raw.class) ? raw.class : 'SENKA') as Player['class'],
         hp: int(raw.hp), maxHp: int(raw.maxHp), pp: int(raw.pp), maxPp: int(raw.maxPp), sep: int(raw.sep),
         leaderDamageShield: raw.leaderDamageShield === true, extraPpActive: raw.extraPpActive === true,
+        comboCount: int(raw.comboCount, 99),
+        leaderEffects: Array.isArray(raw.leaderEffects) ? raw.leaderEffects.slice(0, MAX_LEADER_EFFECTS).map(text) : [],
         handCount: int(raw.handCount, MAX_SPECTATOR_HAND), deckCount: int(raw.deckCount, 60),
         board: raw.board.filter(isRecord).slice(0, MAX_SPECTATOR_BOARD).map(cleanCard),
         graveyard: raw.graveyard.slice(0, MAX_GRAVEYARD).map(text)

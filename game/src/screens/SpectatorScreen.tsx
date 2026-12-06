@@ -38,12 +38,13 @@ function SpectatorSide({ player, active, near, stamp, getLeaderImg, getSleeveImg
     const scale = useCardScale();
     return (
         <section className={`spectator-side ${near ? 'spectator-side-near' : ''} ${active ? 'spectator-side-active' : ''}`} aria-label={player.name}>
-            <div className="spectator-leader">
+            <div className={`spectator-leader ${player.leaderEffects.includes('hamuchan_storm') ? 'spectator-leader-storm' : ''}`}>
                 <img src={getLeaderImg(player.class)} alt="" draggable={false} />
                 <div>
                     <strong>{player.name}</strong>
                     <div>体力 <b>{player.hp}</b> / {player.maxHp}{player.leaderDamageShield ? '　バリア' : ''}</div>
                     <div>PP <b>{player.pp}</b> / {player.maxPp}{player.extraPpActive ? ' ＋' : ''}　SEP {player.sep}</div>
+                    {player.class === 'TSUBUMARU' && <div className="spectator-combo">コンボ <b>{player.comboCount}</b></div>}
                 </div>
                 {stamp && <img className="spectator-stamp" src={`${import.meta.env.BASE_URL}${getStampImagePath(stamp.stampId, stamp.playerClass).slice(1)}`} alt={`${player.name}のスタンプ`} />}
             </div>

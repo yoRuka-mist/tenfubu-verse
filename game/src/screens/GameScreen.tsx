@@ -39,7 +39,7 @@ const tsubumaruSleeve = getAssetUrl('/sleeves/senka_sleeve.png'); // TODO: ã¤ã
 const rapidDamageInterval = (count: number) => Math.max(120, Math.min(300, Math.floor(4000 / Math.max(1, count))));
 
 const isClassType = (value: unknown): value is ClassType =>
-    value === 'SENKA' || value === 'AJA' || value === 'YORUKA';
+    value === 'SENKA' || value === 'AJA' || value === 'YORUKA' || value === 'TSUBUMARU';
 
 // Helper to get leader image by class
 const getLeaderImg = (cls: ClassType): string => {

@@ -90,6 +90,16 @@
     box-shadow: 0 0 10px #eecb7980;
 }
 
+/* つぶまる（人の姿）の超進化後: 対戦画面と同じ緑の光 */
+.spectator-leader-storm > img:first-child {
+    border-color: #48bb78;
+    box-shadow: 0 0 10px #48bb7899, 0 0 20px #48bb7844;
+}
+
+.spectator-combo b {
+    color: #fbbf24;
+}
+
 .spectator-board {
     grid-column: 2;
     display: flex;

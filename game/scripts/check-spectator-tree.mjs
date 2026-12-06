@@ -159,3 +159,28 @@ console.log(`Snapshot JSON (UTF-8): empty boards ${measure(initialPlayer, initia
     assert.deepEqual(clean.players.p2.board.map(card => card?.name), names);
     console.log('PASS: board with an empty slot before five followers keeps all five');
 }
+
+// つぶまる: クラス・コンボ数・リーダー効果（ID だけ）が観戦者まで届き、中継の写しでは値を抑える
+{
+    const { sanitizeSpectatorSnapshot } = await import('../src/network/spectatorSnapshot.ts');
+    const tsubumaru = {
+        ...player, class: 'TSUBUMARU', comboCount: 3,
+        leaderEffects: [{ id: 'hamuchan_storm', description: 'PRIVATE_DESCRIPTION_MARKER' }]
+    };
+    const made = createSpectatorSnapshot({ ...state, players: { p1: tsubumaru, p2: player } }, 1, 'normal');
+    assert.equal(JSON.stringify(made).includes('PRIVATE_DESCRIPTION_MARKER'), false);
+    const clean = sanitizeSpectatorSnapshot(JSON.parse(JSON.stringify(made)));
+    assert.equal(clean.players.p1.class, 'TSUBUMARU');
+    assert.equal(clean.players.p1.comboCount, 3);
+    assert.deepEqual(clean.players.p1.leaderEffects, ['hamuchan_storm']);
+    assert.equal(clean.players.p2.comboCount, 0);
+    assert.deepEqual(clean.players.p2.leaderEffects, []);
+    const evil = JSON.parse(JSON.stringify(made));
+    evil.players.p1.comboCount = 1e9;
+    evil.players.p1.leaderEffects = Array(50).fill('x'.repeat(500));
+    const clamped = sanitizeSpectatorSnapshot(evil);
+    assert.equal(clamped.players.p1.comboCount, 99);
+    assert.equal(clamped.players.p1.leaderEffects.length, 8);
+    assert.equal(clamped.players.p1.leaderEffects[0].length, 40);
+    console.log('PASS: TSUBUMARU class, combo count and leader effects reach spectators (clamped)');
+}

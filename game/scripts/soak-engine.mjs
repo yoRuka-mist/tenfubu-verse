@@ -19,13 +19,17 @@ const {
     queueBattleAction, refreshQueuedAction, unsentOutbox,
 } = await import(moduleUrl);
 
-const classes = ['SENKA', 'AJA', 'YORUKA'];
+// 4 クラスの総当たり（i % 4 と floor(i / 4) % 4 で 16 通りを順に回す）
+const classes = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU'];
 const total = Number(process.argv[2] ?? 400);
 assert.ok(Number.isSafeInteger(total) && total > 0);
 const stats = {
     wins: 0, mirroredGames: 0, turns: 0, actions: 0, effects: 0, maxEffects: 0, overtakenEffectNotices: 0,
     extraPpOn: 0, extraPpPaid: 0, extraPpKept: 0,
+    // つぶまる: コンボの最大値とリーダー効果が付いた回数（仕組みが動いたことの確かめ）
+    maxCombo: 0, leaderEffects: 0,
 };
+const classPairs = new Set();
 const failures = [];
 
 function targets(player, other, card, trigger, allowMissing) {
@@ -112,6 +116,8 @@ function play(seed, p1Class, p2Class, p1First, mirrored) {
         const before = state.players[action.playerId];
         const after = applyMove(action);
         const now = after.players[action.playerId];
+        stats.maxCombo = Math.max(stats.maxCombo, now.comboCount ?? 0);
+        if ((now.leaderEffects?.length ?? 0) > (before.leaderEffects?.length ?? 0)) stats.leaderEffects++;
         if (action.type === 'TOGGLE_EXTRA_PP' && now.extraPpActive && !before.extraPpActive) stats.extraPpOn++;
         if (now.extraPpUsedEarly !== before.extraPpUsedEarly || now.extraPpUsedLate !== before.extraPpUsedLate) {
             // S8: the right is spent only by paying past the base PP.
@@ -272,7 +278,8 @@ try {
         const p1 = classes[i % classes.length];
         const p2 = classes[Math.floor(i / classes.length) % classes.length];
         try {
-            const mirrored = i < 18;
+            const mirrored = i < classes.length ** 2 + 2; // 全 16 通りをホストとゲストの照合つきで
+            classPairs.add(p1 + '-' + p2);
             play(seed, p1, p2, i % 2 === 0, mirrored);
             stats.wins++;
             if (mirrored) stats.mirroredGames++;
@@ -285,5 +292,7 @@ try {
 }
 if (stats.overtakenEffectNotices === 0) failures.push({ cause: 'no overtaken effect notice was exercised' });
 if (!stats.extraPpOn || !stats.extraPpPaid || !stats.extraPpKept) failures.push({ cause: 'extra PP was not exercised' });
-console.log(JSON.stringify({ games: total, ...stats, stalls: failures.length, failures }, null, 2));
+if (total >= classes.length ** 2 && classPairs.size !== classes.length ** 2) failures.push({ cause: 'not every class pair was played' });
+if (total >= classes.length ** 2 && (!stats.maxCombo || !stats.leaderEffects)) failures.push({ cause: 'TSUBUMARU combo / leader effect was not exercised' });
+console.log(JSON.stringify({ games: total, classPairs: classPairs.size, ...stats, stalls: failures.length, failures }, null, 2));
 if (failures.length) process.exitCode = 1;

@@ -1,7 +1,7 @@
 import { PeerErrorType, type DataConnection } from 'peerjs';
 import { createMatchPeer, PEER_TIMEOUT_MS, reconnectDelay, SIGNALING_RECOVERY_MS } from './peerConfig';
 import { safeSend, SPECTATOR_LINK_DEAD_MS, SPECTATOR_PING_MS, SpectatorChildren, type SpectatorMessage, type SpectatorStamp } from './SpectatorHub';
-import { sanitizeSpectatorSnapshot, type SpectatorSnapshot } from './spectatorSnapshot';
+import { sanitizeSpectatorSnapshot, SPECTATOR_CLASSES, type SpectatorSnapshot } from './spectatorSnapshot';
 import { MAX_SPECTATORS, SPECTATOR_DEPTH, SPECTATOR_FANOUT } from './spectatorTree';
 
 export type SpectatorStatus = 'connecting' | 'watching' | 'reconnecting' | 'full' | 'unavailable' | 'disconnected';
@@ -282,7 +282,7 @@ export class SpectatorClient {
                 break;
             case 'SPECTATE_STAMP':
                 if (!message.stamp || ![1, 2, 3, 4, 5, 6, 7, 8].includes(message.stamp.stampId) ||
-                    !['SENKA', 'YORUKA', 'AJA'].includes(message.stamp.playerClass) ||
+                    !SPECTATOR_CLASSES.includes(message.stamp.playerClass) ||
                     !['p1', 'p2'].includes(message.stamp.playerId)) return;
                 this.events.onStamp(message.stamp);
                 break;
