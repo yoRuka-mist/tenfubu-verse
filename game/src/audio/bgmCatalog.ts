@@ -24,7 +24,7 @@ export const BGM_CATALOG: readonly BgmTrack[] = [
     { file: 'feylight_grove.mp3', title: 'Feylight Grove', use: 'BATTLE', contentId: false, classes: 'ALL' },
     { file: 'snowbloom_city.mp3', title: 'Snowbloom City', use: 'BATTLE', contentId: false, classes: 'ALL' },
     { file: 'seido_no_enzan_kiko.mp3', title: '聖堂の演算機構', use: 'BATTLE', contentId: false, classes: 'ALL' },
-    // Content ID の有無はユーザーに確認中（2026-12-07）。登録済みと分かったら contentId を true に
+    // 2026-12-07 ユーザー確認: 追加した曲はすべて Content ID 未登録
     { file: 'hana_hirari.mp3', title: '花ひらり 月を掠めて 雪と舞う', use: 'BATTLE', contentId: false, classes: 'ALL' },
     { file: 'rinne_seikan.mp3', title: '輪廻星還 -Where Souls Return-', use: 'BATTLE', contentId: false, classes: 'ALL' },
     { file: 'ima_akatsuki_e.mp3', title: '今、暁へ（Instrumental ver）', use: 'BATTLE', contentId: false, classes: 'ALL' },
