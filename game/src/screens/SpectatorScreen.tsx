@@ -6,6 +6,7 @@ import { SpectatorClient, type SpectatorStatus } from '../network/SpectatorClien
 import type { SpectatorStamp } from '../network/SpectatorHub';
 import type { SpectatorSnapshot } from '../network/spectatorSnapshot';
 import './SpectatorScreen.css';
+import { playSeSaved } from '../audio/se';
 
 interface SpectatorScreenProps {
     roomId: string;
@@ -155,6 +156,8 @@ function TurnBanner({ label }: { label: TurnLabel }) {
         if (label.key === shown.key) return;
         setLeaving(shown);
         setShown(label);
+        // 手番が替わった時だけ鳴らす（勝敗・準備中の帯では鳴らさない）
+        if (!label.result && label.from !== 'none') playSeSaved('turn_start_opp', 0.6);
         const timer = setTimeout(() => setLeaving(undefined), 300);
         return () => clearTimeout(timer);
     }, [label.key]);
