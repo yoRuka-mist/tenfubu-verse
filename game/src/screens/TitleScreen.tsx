@@ -1279,7 +1279,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                                             textAlign: 'center',
                                             padding: `0 ${1 * scale}rem`,
                                         }}>
-                                            ルームIDを入力<br />友達と対戦
+                                            ルームIDを入力<br />友達と対戦・観戦
                                         </p>
                                     </div>
                                 </div>
@@ -1362,7 +1362,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                                             観戦する
                                         </button>
                                     </div>
-                                    {joinNotice && <p role="status">{joinNotice}</p>}
+                                    <p role="status" style={{
+                                        margin: 0,
+                                        fontSize: `${0.8 * scale}rem`,
+                                        color: joinNotice ? '#f6ad55' : '#aaa',
+                                        textAlign: 'center',
+                                    }}>
+                                        {joinNotice || <>対戦用IDは「接続」、観戦用IDは「観戦する」<br />IDはホストの待機画面に出ます</>}
+                                    </p>
                                 </div>
                             )}
                         </div>
