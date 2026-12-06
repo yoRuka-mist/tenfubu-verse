@@ -1,4 +1,4 @@
-import { GameState, Player, Card, ClassType, BoardCard, GameAction, AbilityEffect, StampDefinition, StampId } from './types';
+import type { GameState, Player, Card, ClassType, BoardCard, GameAction, AbilityEffect, StampDefinition, StampId } from './types';
 // Unused imports from abilities removed to clear lints
 
 export const INITIAL_HP = 20;
@@ -1508,6 +1508,12 @@ function processSingleEffect(
     targetId?: string,
     targetIds?: string[] // Pre-calculated targets
 ): GameState {
+    const targetType = effect.targetType;
+    if (targetType === 'SELECT_FOLLOWER' || targetType === 'SELECT_ALLY_FOLLOWER' || targetType === 'SELECT_OTHER_ALLY_FOLLOWER') {
+        const targetPlayer = targetType === 'SELECT_FOLLOWER' ? getOpponentId(sourcePlayerId) : sourcePlayerId;
+        const target = targetId ? state.players[targetPlayer].board.find(card => card?.instanceId === targetId) : undefined;
+        if (!target || (targetType === 'SELECT_OTHER_ALLY_FOLLOWER' && target.instanceId === sourceCard.instanceId)) return state;
+    }
     // Deep copy state to prevent mutations (same pattern as ATTACK)
     // NOTE: passiveAbilities配列もディープコピーしてReactの変更検知を確実にする
     let newState = {
@@ -1807,7 +1813,7 @@ function processSingleEffect(
                 // CRITICAL FIX: Generate unique instanceId for generated cards
                 // This prevents the bug where multiple generated cards share no instanceId,
                 // causing the wrong card to be removed when one is played
-                const uniqueInstanceId = `gen_${newState.rngSeed}_${Date.now()}_${Math.floor(rng() * 10000)}`;
+                const uniqueInstanceId = `gen_${newState.rngSeed}_${Math.floor(rng() * 10000)}`;
                 const newCard = {
                     ...template,
                     id: `token_${newState.rngSeed}_${Math.floor(rng() * 1000)}`,
@@ -1830,17 +1836,12 @@ function processSingleEffect(
             const player = newState.players[sourcePlayerId];
 
             let reducedCount = 0;
-            player.hand.forEach((card: any) => {
-                if (targetNames.includes(card.name)) {
-                    const currentCost = card.cost;
-                    const newCost = Math.max(0, currentCost - reduction);
-                    if (newCost !== currentCost) {
-                        card.cost = newCost;
-                        // baseCostも更新して、recalculateHandCostsで戻らないようにする
-                        card.baseCost = newCost;
-                        reducedCount++;
-                    }
-                }
+            player.hand = player.hand.map(card => {
+                if (!targetNames.includes(card.name)) return card;
+                const cost = Math.max(0, card.cost - reduction);
+                if (cost === card.cost) return card;
+                reducedCount++;
+                return { ...card, cost, baseCost: cost };
             });
             if (reducedCount > 0) {
                 newState.logs.push(`${sourceCard.name} の効果で手札のカードのコストを-${reduction}しました`);
@@ -2982,7 +2983,25 @@ const applyHandEffects = (prevState: GameState, newState: GameState): GameState 
 };
 
 // Wrapper for Reducer to apply constraints (costs)
-export const gameReducer = (state: GameState, action: GameAction): GameState => {
+export const gameReducer = (state: GameState, action: GameAction & { isRemote?: boolean }): GameState => {
+    if (action.type === 'END_TURN' && action.playerId !== state.activePlayerId) {
+        console.warn('[Engine] Ignoring END_TURN outside the active turn', {
+            player: action.playerId, active: state.activePlayerId, turn: state.turnCount, remote: action.isRemote === true
+        });
+        return state;
+    }
+    if (action.type === 'END_TURN' && state.pendingEffects.length > 0 && !state.winnerId) {
+        // A timer can end a turn while animations are still resolving the queue.
+        for (let count = 0; state.pendingEffects.length && !state.winnerId && count < 128; count++) {
+            const next = state.pendingEffects[0];
+            state = gameReducer(state, { type: 'RESOLVE_EFFECT', playerId: next.sourcePlayerId, payload: {} });
+        }
+        if (state.winnerId) return state;
+        if (state.pendingEffects.length) {
+            console.warn('[Engine] Effect chain exceeded the turn limit', state.turnCount);
+            state = { ...state, pendingEffects: [] };
+        }
+    }
     let newState = internalGameReducer(state, action);
     newState = applyHandEffects(state, newState); // 手札で働く効果
     newState = recalculateCosts(newState);
@@ -3032,27 +3051,11 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
             const activePlayerId = state.activePlayerId;
             const currentPlayer = newState.players[activePlayerId];
 
-            // エクストラPP使用時のフラグ更新（ターン終了時に消費を確定）
+            // エクストラPPは使う優先度が最低: 有効にしたまま +1 分を払わずに終えたターンは回数を減らさない
+            // （使用済みになるのは PLAY_CARD で基本の PP を超えて払った時だけ）
             if (currentPlayer.extraPpActive) {
-                // 1~5ターン目か6ターン目以降かで使用済みフラグを更新
-                // turnCountはP1が1から始まり、P2は1ターン目にいる扱い
-                // 後攻(secondPlayer)のターン数は (turnCount * 2) または (turnCount * 2 - 1)
-                // 簡易判定: activePlayerIdのターン数を計算
-                const isSecondPlayer = currentPlayer.id !== state.firstPlayerId;
-                if (isSecondPlayer) {
-                    // 後攻のターン数: 1~5ターン目 = turnCount 1~3 (後攻の1,2,3,4,5ターン目)
-                    // 具体的には後攻の5ターン目はturnCount=3で終了する
-                    // turnCount: 1 → P1の1ターン目、P2の1ターン目
-                    // turnCount: 2 → P1の2ターン目、P2の2ターン目
-                    // turnCount: 3 → P1の3ターン目、P2の3ターン目
-                    // 後攻の5ターン目はturnCount=5の時
-                    if (newState.turnCount <= 5) {
-                        currentPlayer.extraPpUsedEarly = true;
-                    } else {
-                        currentPlayer.extraPpUsedLate = true;
-                    }
-                }
                 currentPlayer.extraPpActive = false;
+                currentPlayer.pp = Math.max(0, currentPlayer.pp - 1); // 払わなかった +1 を戻す
             }
 
             // コンボカウンターリセット（ターン終了時）
@@ -4038,6 +4041,11 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
             // 自分のターンのみ使用可能
             if (state.activePlayerId !== playerId) {
                 console.log('[Engine] TOGGLE_EXTRA_PP: Can only toggle on your turn');
+                return state;
+            }
+
+            // 望む状態が載っていれば反転でなくその値にする（再送されても意図が変わらない）
+            if (action.active !== undefined && action.active === !!player.extraPpActive) {
                 return state;
             }
 

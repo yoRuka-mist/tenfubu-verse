@@ -1,11 +1,14 @@
-﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef } from 'react';
-import { initializeGame, gameReducer, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE } from '../core/engine';
+﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
+import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE } from '../core/engine';
 import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState } from '../core/types';
 import { Card } from '../components/Card';
 import { BattleIntro } from '../components/BattleIntro';
 import { BattleOutro, OutroPhase } from '../components/BattleOutro';
 import { TurnTimer } from '../components/TurnTimer';
 import { useGameNetwork } from '../network/hooks';
+import { P2PAdapter } from '../network/P2PAdapter';
+import { battleReducer, getStateCheck, queueBattleAction, refreshQueuedAction, unsentOutbox, type BattleAction, type QueuedBattleAction, type StateCheck } from '../network/battleSync';
+import { SpectatorScreen } from './SpectatorScreen';
 import { canEvolve, canSuperEvolve } from '../core/abilities';
 import { getOpponentAwarePolicy } from '../ai/opponentPolicy';
 import { usePerformanceMode } from '../hooks/usePerformanceMode';
@@ -31,6 +34,12 @@ const azyaSleeve = getAssetUrl('/sleeves/azya_sleeve.png');
 const senkaSleeve = getAssetUrl('/sleeves/senka_sleeve.png');
 const yorukaSleeve = getAssetUrl('/sleeves/yoruka_sleeve.png');
 const tsubumaruSleeve = getAssetUrl('/sleeves/senka_sleeve.png'); // TODO: つぶまる専用スリーブ画像を用意する
+
+// 連撃（RANDOM_DAMAGE_BY_TURN）の 1 発の間隔: 少ない発数は 300ms のまま、多い時は全体を約 4 秒に収める（最短 120ms）
+const rapidDamageInterval = (count: number) => Math.max(120, Math.min(300, Math.floor(4000 / Math.max(1, count))));
+
+const isClassType = (value: unknown): value is ClassType =>
+    value === 'SENKA' || value === 'AJA' || value === 'YORUKA';
 
 // Helper to get leader image by class
 const getLeaderImg = (cls: ClassType): string => {
@@ -750,6 +759,7 @@ const HelpModal = ({ onClose }: { onClose: () => void }) => {
                     <ul style={{ lineHeight: 1.8, paddingLeft: 20, color: '#e2e8f0' }}>
                         <li><span style={{ color: '#ed8936' }}>エクストラPP</span>：後攻プレイヤーのみ使用可能です</li>
                         <li>1〜5ターン目に1回、6ターン目以降に1回、計2回までPP +1を獲得できます</li>
+                        <li>PPは元のPPから先に使い、+1は足りない時だけ使います。+1を使わずにターンを終えれば、使える回数は減りません</li>
                     </ul>
                 </section>
             </div>
@@ -1616,6 +1626,7 @@ interface GameOverScreenProps {
     onLeave: () => void;
     isOnline: boolean;
     isRoomMatch?: boolean; // ルームマッチかどうか（falseならランダムマッチ）
+    canRematch?: boolean;
     myRematchRequested: boolean;
     opponentRematchRequested: boolean;
     battleStats: BattleStats;
@@ -1639,7 +1650,7 @@ type ResultAnimPhase =
     | 'buttons'         // ボタン
     | 'complete';       // 完了
 
-const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematching, onLeave, isOnline, isRoomMatch = true, myRematchRequested, opponentRematchRequested, battleStats, selectedCardInfo, onCardInfoClick, victoryReason = 'normal', isRankedMatch = false, ratingResult, scale = 1 }: GameOverScreenProps) => {
+const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematching, onLeave, isOnline, isRoomMatch = true, canRematch = true, myRematchRequested, opponentRematchRequested, battleStats, selectedCardInfo, onCardInfoClick, victoryReason = 'normal', isRankedMatch = false, ratingResult, scale = 1 }: GameOverScreenProps) => {
     const isVictory = winnerId === playerId;
 
     // モバイル判定（scaleが小さい場合はモバイルとみなす）
@@ -2327,7 +2338,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                         display: 'flex',
                         gap: Math.max(20 * scale, 8)
                     }}>
-                        <button
+                        {canRematch && <button
                             onClick={handleRematchStart}
                             disabled={myRematchRequested}
                             style={getRematchButtonStyle()}
@@ -2335,7 +2346,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                             onMouseUp={e => e.currentTarget.style.transform = 'scale(1)'}
                         >
                             {getRematchButtonText()}
-                        </button>
+                        </button>}
                         <button
                             onClick={onLeave}
                             style={{
@@ -2567,7 +2578,19 @@ const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffec
     return visualBoard;
 };
 
-export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentType, gameMode, targetRoomId, onLeave, onRematching, networkAdapter, networkConnected, opponentClass: propOpponentClass, aiDifficulty = 'NORMAL', playerName, timerEnabled = true, playerId: authPlayerId, opponentPlayerId: _authOpponentPlayerId, opponentRating: propOpponentRating, opponentName: propOpponentName }) => {
+type SpectateGameProps = { gameMode: 'SPECTATE'; targetRoomId: string; onLeave: () => void };
+
+export function GameScreen(props: GameScreenProps | SpectateGameProps) {
+    if (props.gameMode === 'SPECTATE') {
+        return <SpectatorScreen roomId={props.targetRoomId} onLeave={props.onLeave} getLeaderImg={getLeaderImg} getSleeveImg={getSleeveImg} />;
+    }
+    return <PlayableGameScreen {...props} />;
+}
+
+const subscribeWithoutSpectators = () => () => {};
+const getZeroSpectators = () => 0;
+
+const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentType, gameMode, targetRoomId, onLeave, onRematching, networkAdapter, networkConnected, opponentClass: propOpponentClass, aiDifficulty = 'NORMAL', playerName, timerEnabled = true, playerId: authPlayerId, opponentPlayerId: _authOpponentPlayerId, opponentRating: propOpponentRating, opponentName: propOpponentName }) => {
     // For online play, use the adapter passed from LobbyScreen
     // Only use useGameNetwork hook for CPU mode (where it returns nothing)
     // If networkAdapter is provided (HOST/JOIN from LobbyScreen), skip creating a new one
@@ -2575,6 +2598,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
     const hookResult = useGameNetwork(shouldUseHook ? (gameMode === 'CPU' ? 'CPU' : gameMode) : 'CPU', shouldUseHook ? targetRoomId : undefined);
     const adapter = networkAdapter || hookResult.adapter;
     const connected = networkConnected !== undefined ? networkConnected : hookResult.connected;
+    const roomAdapter = adapter instanceof P2PAdapter ? adapter : null;
+    const spectatorHub = gameMode === 'HOST' ? roomAdapter?.spectatorHub : undefined;
+    const spectatorCount = useSyncExternalStore(
+        roomAdapter?.subscribeSpectatorCount ?? subscribeWithoutSpectators,
+        roomAdapter?.getSpectatorCount ?? getZeroSpectators
+    );
+    const hostSurrenderedRef = useRef(false);
 
     // 4K/Multi-resolution scaling - now returns uniform scale
     const scaleInfo = useScaleFactor();
@@ -2654,7 +2684,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
     // For CASUAL_MATCH/RANKED_MATCH, non-host also waits for INIT_GAME
     const isJoinSide = gameMode === 'JOIN' ||
                        ((gameMode === 'CASUAL_MATCH' || gameMode === 'RANKED_MATCH') && !isHost);
-    const [gameState, dispatch] = useReducer(gameReducer, null, () => {
+    const [gameState, dispatch] = useReducer(battleReducer, null, () => {
         // Use propOpponentName if available (from MatchmakingScreen), otherwise use default
         const opponentDefaultName = propOpponentName || (gameMode === 'CPU' ? 'CPU' : '対戦相手');
         console.log('[GameScreen] Initializing game with opponentName:', opponentDefaultName, 'propOpponentName:', propOpponentName);
@@ -2663,8 +2693,105 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             return initializeGame(opponentDefaultName, opponentClass, playerName, playerClass);
         }
         // HOST or CPU: Initialize normally (HOST is p1)
-        return initializeGame(playerName, playerClass, opponentDefaultName, opponentClass);
+        return initializeGame(playerName, playerClass, opponentDefaultName, opponentClass, undefined, Math.random() > 0.5);
     });
+    const sentActionSequence = useRef(0);
+    // Guest: the request sent to the host whose numbered echo has not come back yet.
+    const awaitingEchoRef = useRef<{ request: number; since: number; playInstanceId?: string }>();
+    // Random start so a remounted screen does not reuse request IDs the host has already handled.
+    const echoRequestRef = useRef(Math.floor(Math.random() * 1_000_000) * 1000);
+    const [echoPending, setEchoPending] = useState<{ request: number; cardId?: string }>();
+    // Guest: confirmed moves (sent after their animation) waiting behind the request in flight, in order.
+    const guestQueueRef = useRef<QueuedBattleAction[]>([]);
+    const [guestQueue, setGuestQueueState] = useState<QueuedBattleAction[]>([]);
+    const setGuestQueue = useCallback((queue: QueuedBattleAction[]) => {
+        guestQueueRef.current = queue;
+        setGuestQueueState(queue);
+    }, []);
+    const clearGuestQueue = useCallback(() => {
+        if (!guestQueueRef.current.length) return;
+        // A queued play never reached the board, so the card may be used again.
+        if (guestQueueRef.current.some(entry => entry.action.type === 'PLAY_CARD' &&
+            entry.action.payload.instanceId === lastPlayedInstanceIdRef.current)) {
+            lastPlayedInstanceIdRef.current = null;
+        }
+        setGuestQueue([]);
+    }, [setGuestQueue]);
+    // Host: request IDs already applied (a repeated one only gets its reply again).
+    const handledRequestsRef = useRef<number[]>([]);
+    const clearAwaitingEcho = useCallback(() => {
+        awaitingEchoRef.current = undefined;
+        setEchoPending(undefined);
+    }, []);
+    const isAwaitingEcho = useCallback(() => {
+        const waiting = awaitingEchoRef.current;
+        if (waiting && Date.now() - waiting.since > 8000) {
+            console.warn('[GameScreen] No reply from host for request', waiting.request);
+            if (waiting.playInstanceId && lastPlayedInstanceIdRef.current === waiting.playInstanceId) {
+                lastPlayedInstanceIdRef.current = null;
+            }
+            clearAwaitingEcho();
+        }
+        return !!awaitingEchoRef.current;
+    }, [clearAwaitingEcho]);
+    const sendGuestRequest = useCallback((action: BattleAction) => {
+        if (!adapter) return;
+        awaitingEchoRef.current = {
+            request: ++echoRequestRef.current,
+            since: Date.now(),
+            playInstanceId: action.type === 'PLAY_CARD' ? action.payload.instanceId : undefined,
+        };
+        setEchoPending({ request: awaitingEchoRef.current.request, cardId: awaitingEchoRef.current.playInstanceId });
+        adapter.send({ type: 'ACTION', payload: action, request: awaitingEchoRef.current.request });
+    }, [adapter]);
+    const sendBattleAction = useCallback((action: BattleAction, remote = false, request?: number) => {
+        if (gameMode === 'CPU') {
+            dispatch(action);
+        } else if (adapter?.isConnected()) {
+            if (isHost) {
+                // Sent after render (see netOutbox) so the message carries the effect count the reducer saw.
+                dispatch({ type: 'BATTLE_ACTION', action, sequence: ++sentActionSequence.current, remote, outbox: true, request });
+                return;
+            }
+            if (action.type === 'CONCEDE') {
+                // Conceding ends the match: no request ID (it is not a reply to wait for) and no queued moves after it.
+                clearGuestQueue();
+                adapter.send({ type: 'ACTION', payload: action });
+                return;
+            }
+            if (isAwaitingEcho() || guestQueueRef.current.length) {
+                // Keep the move (its animation already played) and send it after the replies in front of it.
+                setGuestQueue([...guestQueueRef.current, queueBattleAction(gameStateRef.current, action)]);
+                return;
+            }
+            sendGuestRequest(action);
+        } else if (action.type === 'CONCEDE') {
+            // The link is dying: still end the match locally.
+            dispatch(isHost ? { type: 'BATTLE_ACTION', action, sequence: ++sentActionSequence.current, remote } : action);
+        }
+    }, [gameMode, adapter, isHost, isAwaitingEcho, clearGuestQueue, setGuestQueue, sendGuestRequest]);
+    useEffect(() => {
+        // Release a request whose reply never came even when nobody presses anything.
+        if (!echoPending) return;
+        const timer = setTimeout(isAwaitingEcho, 8100);
+        return () => clearTimeout(timer);
+    }, [echoPending, isAwaitingEcho]);
+    useEffect(() => {
+        // Guest: the reply came (state already updated), so send the next queued move against the current state.
+        if (echoPending || !guestQueue.length || isAwaitingEcho()) return;
+        const [next, ...rest] = guestQueueRef.current;
+        setGuestQueue(rest);
+        if (!adapter?.isConnected()) return;
+        const action = refreshQueuedAction(gameStateRef.current, next);
+        if (action) {
+            sendGuestRequest(action);
+            return;
+        }
+        console.warn('[GameScreen] Queued move no longer applies, dropped', next.action.type);
+        if (next.action.type === 'PLAY_CARD' && lastPlayedInstanceIdRef.current === next.action.payload.instanceId) {
+            lastPlayedInstanceIdRef.current = null;
+        }
+    }, [echoPending, guestQueue, gameState, adapter, isAwaitingEcho, setGuestQueue, sendGuestRequest]);
 
     // Track if game has been synced (for JOIN side)
     const [gameSynced, setGameSynced] = useState(!isJoinSide);
@@ -2685,6 +2812,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
     // Online modes: Sync state for coordinated BattleIntro start
     const [waitingForIntroSync, setWaitingForIntroSync] = React.useState(isOnlineMode);
     const [opponentReadyForIntro, setOpponentReadyForIntro] = React.useState(false);
+    const opponentReadyForIntroRef = React.useRef(false);
     const introSyncSentRef = React.useRef(false); // Prevent multiple READY_FOR_INTRO sends (ref for closure access)
 
     // DEBUG: Log sync state for troubleshooting
@@ -2703,20 +2831,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
     const [outroShakeOffset, setOutroShakeOffset] = React.useState({ x: 0, y: 0 }); // 爆散時の画面振動オフセット
     const [coinTossPhase, setCoinTossPhase] = React.useState<'IDLE' | 'TOSSING' | 'RESULT' | 'DONE'>('IDLE');
     const [coinTossResult, setCoinTossResult] = React.useState<'FIRST' | 'SECOND' | null>(null);
-    const [isGameStartAnim, setIsGameStartAnim] = React.useState(false);
     // コイントス結果（先攻/後攻）を保持
     // CASUAL_MATCH/RANKED_MATCHでは、HOSTが決定してJOINに送信
     // HOST側：ランダムに決定
     // JOIN側：INIT_GAMEを受信するまで仮の値（false）
-    const [isFirstPlayer, setIsFirstPlayer] = React.useState(() => {
-        // JOIN側は常にINIT_GAMEを受信するまで待つ
-        const isCasualOrRankedMode = gameMode === 'CASUAL_MATCH' || gameMode === 'RANKED_MATCH';
-        const isJoin = gameMode === 'JOIN' || (isCasualOrRankedMode && !isHost);
-        if (isJoin) {
-            return false; // 仮の値、INIT_GAMEまたはコイントス完了で上書きされる
-        }
-        return Math.random() > 0.5;
-    });
+    const isFirstPlayer = gameState.firstPlayerId === currentPlayerId;
 
     // DEBUG: Log isFirstPlayer when BattleIntro is shown
     useEffect(() => {
@@ -2728,9 +2847,31 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
     // Rematch states for online play
     const [myRematchRequested, setMyRematchRequested] = React.useState(false);
     const [opponentRematchRequested, setOpponentRematchRequested] = React.useState(false);
+    const [opponentDisconnected, setOpponentDisconnected] = useState(false);
+    const rematchDeckRef = useRef<ClassType | null>(null);
+    const opponentRematchRef = useRef(false);
+    const opponentRematchClassRef = useRef<ClassType>();
+    const rematchStartingRef = useRef(false);
+    const introCompletedRef = useRef(false);
+    const introTimerRef = useRef<ReturnType<typeof setTimeout>>();
+    const [syncNotice, setSyncNotice] = useState(false);
+    const syncNoticeTimer = useRef<ReturnType<typeof setTimeout>>();
+    const lastRepairRef = useRef(0);
+    const lastRejectedAction = useRef<number>();
+    const behindSinceRef = useRef<{ action: number; effect: number; since: number }>();
+    const roundVersionRef = useRef(0);
+    useEffect(() => () => {
+        roundVersionRef.current++;
+        clearTimeout(introTimerRef.current);
+        clearTimeout(syncNoticeTimer.current);
+    }, []);
 
     // Victory reason tracking (disconnect/surrender/normal)
     const [victoryReason, setVictoryReason] = React.useState<VictoryReason>('normal');
+    useEffect(() => {
+        const reason = hostSurrenderedRef.current && gameState.winnerId === 'p2' ? 'surrender' : victoryReason;
+        spectatorHub?.record(gameState, reason, coinTossPhase === 'DONE');
+    }, [spectatorHub, gameState, victoryReason, coinTossPhase]);
 
     // Current player class (can be changed on rematch)
     const [currentPlayerClass, setCurrentPlayerClass] = React.useState<ClassType>(playerClass);
@@ -2753,6 +2894,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
         console.log('%c[RatingUpdate] Initializing ratingUpdateDone to FALSE', 'background: #00ff00; color: #000000; font-size: 12px;');
         return false;
     });
+
+    // ゲスト: ホストが確定した勝敗（修復で対戦中に戻る暫定の winnerId では保存しない）
+    const [hostResult, setHostResult] = React.useState<string>();
+    // ゲスト: 確定を 10 秒待っても来なかった（切断時と同じく手元の勝敗で終える）
+    const [resultWaitExpired, setResultWaitExpired] = React.useState(false);
+    // 同じ対戦で二度保存しない（ratingUpdateDone は保存の完了後にしか立たないため）
+    const ratingSaveStartedRef = useRef(false);
+    const sentResultRef = useRef<string>();
 
     // BattleIntro用：ランク情報
     const [myRank, setMyRank] = React.useState<RankType | undefined>(undefined);
@@ -2802,10 +2951,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
         // ランクマッチのレート更新処理 + 対戦履歴保存（CASUAL_MATCHも対象）
         // レート変動は常に適用（ブースティング防止はマッチング時の5分制限で対応）
-        const shouldUpdateRating = gameState.winnerId && gameMode === 'RANKED_MATCH' && authPlayerId && !ratingUpdateDone;
+        // ホストは正本の勝敗、ゲストはホストの確定と一致した時か、接続が切れて修復が来なくなった時だけ確定
+        // 終了の演出・結果画面・自動切断も同じ条件で始める（暫定の勝敗のまま切ると修復も確定も届かなくなる）
+        const resultFinal = !isJoinSide ||
+            (!!gameState.winnerId && (hostResult === gameState.winnerId || opponentDisconnected || resultWaitExpired));
+        const shouldUpdateRating = gameState.winnerId && gameMode === 'RANKED_MATCH' && authPlayerId && !ratingUpdateDone && resultFinal;
         const shouldSaveMatchHistory = gameState.winnerId && (gameMode === 'RANKED_MATCH' || gameMode === 'CASUAL_MATCH') && authPlayerId && isHost && !ratingUpdateDone;
 
-        if (shouldUpdateRating || shouldSaveMatchHistory) {
+        if ((shouldUpdateRating || shouldSaveMatchHistory) && !ratingSaveStartedRef.current) {
+            ratingSaveStartedRef.current = true;
             console.log('%c[RatingUpdate] Starting rating update...', 'background: #00ff00; color: #000000; font-size: 14px;', {
                 authPlayerId,
                 currentPlayerId,
@@ -2879,7 +3033,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                             myIsFirst,
                             opponentPlayerId: _authOpponentPlayerId,
                             opponentPlayerName,
-                            opponentPlayerClass: opponentClass,
+                            opponentPlayerClass: gameState.players[opponentId]?.class || opponentClass,
                             opponentRatingBefore: propOpponentRating ?? 0,
                             opponentRatingAfter,
                             winnerId: gameState.winnerId === currentPlayerId ? authPlayerId : _authOpponentPlayerId,
@@ -2917,12 +3071,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             updateRatingAndSaveHistory();
         }
 
-        if (gameState.winnerId && !outroCompleted && !showBattleOutro) {
+        if (gameState.winnerId && resultFinal && !outroCompleted && !showBattleOutro) {
             // winnerId が設定されたら演出開始
             console.log('[GameScreen] Starting BattleOutro animation');
             setShowBattleOutro(true);
         }
-    }, [gameState.winnerId, outroCompleted, showBattleOutro, gameMode, gameState.phase, authPlayerId, currentPlayerId, currentPlayerClass, propOpponentRating, ratingUpdateDone, isHost, _authOpponentPlayerId, opponentClass, playerName, propOpponentName, gameState.players, gameState.firstPlayerId]);
+    }, [gameState.winnerId, outroCompleted, showBattleOutro, gameMode, gameState.phase, authPlayerId, currentPlayerId, currentPlayerClass, propOpponentRating, ratingUpdateDone, isHost, _authOpponentPlayerId, opponentClass, playerName, propOpponentName, gameState.players, gameState.firstPlayerId, hostResult, opponentDisconnected, resultWaitExpired, isJoinSide]);
 
     // 爆散時の画面振動オフセットをリアルタイムで計算
     React.useEffect(() => {
@@ -2972,10 +3126,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
     // Track previous logs to detect necromance activation
     const prevLogsLengthRef = React.useRef(gameState.logs.length);
 
-    // HOST side: Send initial game state when connected
-    // For HOST/JOIN mode: Wait for coin toss to complete before sending INIT_GAME
-    // For CASUAL_MATCH/RANKED_MATCH: Send immediately on connection (BattleIntro handles coin toss)
+    // Both clients receive the same opener before showing the intro.
     const initialStateSentRef = useRef(false);
+    const initialStateReceivedRef = useRef(false);
+    const initRetryTimerRef = useRef<ReturnType<typeof setTimeout>>();
+    useEffect(() => () => clearTimeout(initRetryTimerRef.current), [adapter]);
     // Prevent multiple HANDSHAKE sends (caused by useEffect re-running on gameState changes)
     const handshakeSentRef = useRef(false);
     // Track if HANDSHAKE has been received from opponent
@@ -2991,6 +3146,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
         // All online modes: Send INIT_GAME after connection and HANDSHAKE received
         // CASUAL/RANKED may already have propOpponentName, HOST/JOIN needs HANDSHAKE first
+        // (the guest sends HANDSHAKE after its message handler is registered, so INIT_GAME is not dropped)
         const hasOpponentName = !!propOpponentName || handshakeReceived;
         const canSendInitGame = connected && adapter && hasOpponentName;
 
@@ -3009,64 +3165,30 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             console.log('[GameScreen] HOST side: Sending initial game state to JOIN');
             initialStateSentRef.current = true; // Set early to prevent double-send
 
-            // Small delay to ensure JOIN's message handler is ready
+            // netOutbox is the host's own send queue: never put it on the wire.
+            const stateToSend = { ...gameState, netOutbox: undefined };
             const sendInitAndReady = () => {
-                const firstPlayerId = isFirstPlayer ? 'p1' : 'p2';
-                console.log('[GameScreen] HOST side: Actually sending INIT_GAME now', {
-                    isFirstPlayer,
-                    firstPlayerId,
-                    currentPlayerId,
-                    'adapter.isHost': adapter.isHost,
-                    isCasualOrRanked
-                });
-
-                // All online modes: Include correct firstPlayerId in INIT_GAME
-                // isFirstPlayer indicates if HOST (p1) goes first
-                // If HOST goes second (isFirstPlayer=false), then p2 is first player
-                // Also include opponent's name from HANDSHAKE if available
-                const opponentId = currentPlayerId === 'p1' ? 'p2' : 'p1';
-                const stateToSend = {
-                    ...gameState,
-                    firstPlayerId,
-                    activePlayerId: firstPlayerId,
-                    players: {
-                        ...gameState.players,
-                        [currentPlayerId]: {
-                            ...gameState.players[currentPlayerId],
-                            name: playerName
-                        },
-                        [opponentId]: {
-                            ...gameState.players[opponentId],
-                            name: opponentNameRef.current || gameState.players[opponentId].name
-                        }
-                    }
-                };
-
-                // Update HOST's local gameState to match what we're sending
-                dispatch({ type: 'SYNC_STATE', payload: stateToSend });
-
                 adapter.send({ type: 'INIT_GAME', payload: stateToSend });
 
                 // All online modes: Send READY_FOR_INTRO after INIT_GAME
-                console.log('[GameScreen] HOST side: Sending READY_FOR_INTRO');
                 adapter.send({ type: 'READY_FOR_INTRO' });
-                introSyncSentRef.current = true;
                 setIntroSyncSent(true);
             };
 
-            // Initial send after 500ms (HANDSHAKE already received at this point)
-            setTimeout(sendInitAndReady, 500);
-
-            // Retry after 2 seconds if opponent hasn't responded with READY_FOR_INTRO
-            // This handles cases where JOIN's message handler wasn't ready
-            setTimeout(() => {
-                if (!opponentReadyForIntro) {
+            // isFirstPlayer/firstPlayerId and both names are already in the host's state
+            // (decided by initializeGame, names applied by HANDSHAKE), so the state is sent as is.
+            introSyncSentRef.current = true;
+            clearTimeout(initRetryTimerRef.current);
+            // Retry if the opponent hasn't responded with READY_FOR_INTRO
+            initRetryTimerRef.current = setTimeout(() => {
+                if (!opponentReadyForIntroRef.current && adapter.isConnected()) {
                     console.log('[GameScreen] HOST side: Retrying INIT_GAME (no response yet)');
                     sendInitAndReady();
                 }
             }, 2500);
+            sendInitAndReady();
         }
-    }, [gameMode, connected, adapter, gameState, isHost, isOnlineMode, opponentReadyForIntro, handshakeReceived]);
+    }, [gameMode, connected, adapter, gameState, isHost, isCasualOrRanked, handshakeReceived, propOpponentName]);
 
     // Online modes: JOIN side sends READY_FOR_INTRO after receiving INIT_GAME
     useEffect(() => {
@@ -3535,7 +3657,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
         playEffect(effectType, targetPlayerId, targetIndex, targetInstanceId);
 
         // Send effect to JOIN in online play
-        if (gameMode === 'HOST' && connected && adapter) {
+        if (isHost && gameMode !== 'CPU' && connected && adapter) {
             adapter.send({
                 type: 'EFFECT',
                 payload: {
@@ -3552,7 +3674,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
         playBuffEffect(targetPlayerId, targetIndex, atkBuff, hpBuff, targetInstanceId);
 
         // Send buff effect to JOIN in online play
-        if (gameMode === 'HOST' && connected && adapter) {
+        if (isHost && gameMode !== 'CPU' && connected && adapter) {
             adapter.send({
                 type: 'EFFECT',
                 payload: {
@@ -3728,21 +3850,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             }
         }
 
-        // オンライン対戦時は相手にSURRENDERメッセージを送信
-        if (gameMode !== 'CPU' && adapter) {
-            adapter.send({
-                type: 'SURRENDER',
-                payload: { playerId: currentPlayerId }
-            });
-            console.log('[GameScreen] SURRENDER message sent to opponent');
-        }
+        if (spectatorHub) hostSurrenderedRef.current = true;
+        sendBattleAction({ type: 'CONCEDE', playerId: currentPlayerId });
+    }, [gameMode, adapter, currentPlayerId, isHost, spectatorHub, sendBattleAction]);
 
-        // CONCEDEアクションをディスパッチ
-        console.log('[GameScreen] Dispatching CONCEDE for player:', currentPlayerId);
-        dispatch({ type: 'CONCEDE', playerId: currentPlayerId });
-    }, [gameMode, adapter, currentPlayerId, isHost]);
-
-    // coinTossPhase, coinTossResult, isGameStartAnim are declared earlier (near line 1145)
     const [isHandExpanded, setIsHandExpanded] = React.useState(false);
     const handJustExpandedRef = React.useRef(false); // 手札を展開した直後かどうか
 
@@ -3850,16 +3961,44 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
     const [bgmLoadedForClass, setBgmLoadedForClass] = React.useState<string | null>(null);
 
+    // Host: send the actions the reducer queued, then the effects resolved under the latest one.
+    // Each ACTION carries how many effects were resolved before it, so a late effect notice cannot be skipped.
+    const sentOutboxRef = useRef(0);
+    const sentEffectsRef = useRef({ action: 0, effect: 0 });
+    useEffect(() => () => clearTimeout(effectTimeoutRef.current ?? undefined), []);
+    useEffect(() => {
+        if (!isHost || gameMode === 'CPU') return;
+        const online = !!adapter?.isConnected();
+        for (const entry of unsentOutbox(gameState.netOutbox, sentOutboxRef.current)) {
+            sentOutboxRef.current = entry.sequence;
+            sentEffectsRef.current = { action: entry.sequence, effect: 0 };
+            if (online) adapter!.send({
+                type: 'ACTION', payload: entry.action, sequence: entry.sequence,
+                effectsBefore: entry.effectsBefore, request: entry.request,
+            });
+        }
+        const action = gameState.actionSequence;
+        const through = gameState.effectSequence ?? 0;
+        if (action === undefined) return;
+        if (sentEffectsRef.current.action !== action) sentEffectsRef.current = { action, effect: 0 };
+        if (through <= sentEffectsRef.current.effect) return;
+        sentEffectsRef.current.effect = through;
+        if (online) adapter!.send({ type: 'BATTLE_EFFECTS', sequence: action, through });
+    }, [gameState, adapter, isHost, gameMode]);
+    // Host: tell the guest the final result once (after the actions and effects that led to it).
+    useEffect(() => {
+        if (!isHost || gameMode === 'CPU' || !gameState.winnerId || !adapter?.isConnected()) return;
+        const key = roundVersionRef.current + ':' + gameState.winnerId;
+        if (sentResultRef.current === key) return;
+        sentResultRef.current = key;
+        adapter.send({ type: 'GAME_RESULT', winnerId: gameState.winnerId, sequence: gameState.actionSequence ?? 0 });
+    }, [gameState.winnerId, gameState.actionSequence, adapter, isHost, gameMode]);
+
     React.useEffect(() => {
         // Debug: Log pending effects state
         console.log(`[PendingEffects] useEffect fired. isProcessingEffect=${isProcessingEffect}, pendingEffects.length=${gameState.pendingEffects?.length || 0}, gameMode=${gameMode}`);
 
-        // JOIN mode: Don't process pendingEffects locally - wait for EFFECT messages from HOST
-        // This ensures visual effects are synchronized via the EFFECT network message
-        if (gameMode === 'JOIN') {
-            console.log('[PendingEffects] Early return: JOIN mode waits for EFFECT messages from HOST');
-            return;
-        }
+        if (isJoinSide || gameState.winnerId) return;
 
         // If we're already busy with an animation, wait for the timeout/callback to clear it
         if (isProcessingEffect) {
@@ -3867,20 +4006,25 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             return;
         }
 
-        if (gameState.pendingEffects && gameState.pendingEffects.length > 0) {
-            const current = gameState.pendingEffects[0];
-            console.log(`[PendingEffects] Processing effect: ${current.effect.type} from ${current.sourceCard.name}`);
+        const current = gameState.pendingEffects?.[0];
+        if (!current) {
+            processingHandledRef.current = null;
+            clearTimeout(effectTimeoutRef.current ?? undefined);
+            effectTimeoutRef.current = null;
+            return;
+        }
+        if (processingHandledRef.current === current) return;
+        processingHandledRef.current = current;
 
-            // Prevent re-processing the exact same effect object.
-            if (processingHandledRef.current === current) {
-                console.log('[PendingEffects] Early return: same effect already processed');
-                return;
-            }
-            processingHandledRef.current = current;
+        setIsProcessingEffect(true);
+        isProcessingEffectRef.current = true;
+        const resolveEffects = (effects: GameState['pendingEffects']) => {
+            const state = gameStateRef.current;
+            if (state.pendingEffects[0] !== current || state.winnerId) return;
+            effects.forEach(expected => dispatch({ type: 'EFFECT_RESOLUTION', expected }));
+        };
 
-            setIsProcessingEffect(true);
-            isProcessingEffectRef.current = true;
-
+        try {
             // case A: GENERATE_CARD with animation - batch process consecutive GENERATE_CARDs from same source
             if (current.effect.type === 'GENERATE_CARD' && current.effect.targetCardId) {
                 // Collect all consecutive GENERATE_CARD effects from the same source
@@ -3929,23 +4073,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                             setAnimatingCards([]);
                             setIsProcessingEffect(false);
                             isProcessingEffectRef.current = false;
-                            // Resolve ALL batched effects at once
-                            // CRITICAL FIX: Use isHost instead of gameMode for CASUAL_MATCH/RANKED_MATCH support
-                            const shouldProcessEffects = gameMode === 'CPU' || isHost;
-                            if (shouldProcessEffects) {
-                                generateEffects.forEach(eff => {
-                                    dispatch({ type: 'RESOLVE_EFFECT', playerId: eff.sourcePlayerId, payload: { targetId: eff.targetId } });
-                                });
-
-                                // Send state to JOIN side (for any online mode where we're HOST)
-                                const isOnlineHost = isHost && gameMode !== 'CPU' && connected && adapter;
-                                if (isOnlineHost) {
-                                    setTimeout(() => {
-                                        const updatedState = gameStateRef.current;
-                                        adapter.send({ type: 'GAME_STATE', payload: updatedState });
-                                    }, 50);
-                                }
-                            }
+                            resolveEffects(generateEffects);
                             effectTimeoutRef.current = null;
                         }, 600);
                     }, 800); // Reduced from 1000ms for snappier feel
@@ -3993,13 +4121,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                     console.log(`[GameScreen] ${current.effect.type}: Playing effect for ${targetIds.length} targets:`, targetIds);
                     console.log(`[GameScreen] vBoard instanceIds:`, vBoard.map(v => v?.instanceId));
                     if (current.effect.type === 'RANDOM_DAMAGE_BY_TURN') {
-                        // RANDOM_DAMAGE_BY_TURN: 高速エフェクト再生（300ms間隔）
+                        // RANDOM_DAMAGE_BY_TURN: 高速エフェクト再生（発数が多いほど間隔を縮める）
+                        const interval = rapidDamageInterval(targetIds.length);
                         targetIds.forEach((tid: string, i: number) => {
                             setTimeout(() => {
                                 const vIdx = vBoard.findIndex(v => v?.instanceId === tid);
                                 console.log(`[GameScreen] RANDOM_DAMAGE_BY_TURN: tid=${tid}, vIdx=${vIdx}`);
                                 if (vIdx !== -1) playEffectWithSync(effectType, targetPid, vIdx, tid);
-                            }, i * 300); // 300ms間隔で連続再生
+                            }, i * interval);
                         });
                     } else {
                         // RANDOM_DAMAGE: 全ターゲットに同時にエフェクト再生
@@ -4151,33 +4280,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             const isDamageOrDestroy = isDamageEffect || isDestroyEffect || isSetHpEffect || isSetMaxHpEffect;
             const isRapidDamage = current.effect.type === 'RANDOM_DAMAGE_BY_TURN';
             const targetCount = isRapidDamage ? ((current as any).targetIds?.length || gameState.turnCount) : 1;
-            // RANDOM_DAMAGE_BY_TURN: エフェクト完了まで待機（300ms * ターン数 + 余裕300ms）
-            const rapidDamageDelay = isRapidDamage ? (targetCount * 300 + 300) : 0;
+            // RANDOM_DAMAGE_BY_TURN: 最終打の演出の後に解決する（間隔 × 発数 + 余裕300ms）。途中で切らない
+            const rapidDamageDelay = isRapidDamage ? (targetCount * rapidDamageInterval(targetCount) + 300) : 0;
             const stateUpdateDelay = isRapidDamage ? rapidDamageDelay : (isDamageOrDestroy ? 700 : delay);
             const postActionDelay = isRapidDamage ? 200 : (isDamageOrDestroy ? 700 : 0);
 
             effectTimeoutRef.current = setTimeout(() => {
-                // Online mode synchronization:
-                // - HOST (or CPU) processes RESOLVE_EFFECT and sends updated state to JOIN
-                // - JOIN waits for state sync from HOST to avoid RNG desync
-                // CRITICAL FIX: Use isHost instead of gameMode for CASUAL_MATCH/RANKED_MATCH support
-                const shouldProcessEffects = gameMode === 'CPU' || isHost;
-                if (shouldProcessEffects) {
-                    // HOST/CPU: dispatch locally and send updated state to network
-                    dispatch({ type: 'RESOLVE_EFFECT', playerId: current.sourcePlayerId, payload: { targetId: current.targetId } });
-
-                    // Send updated state to JOIN after processing (for any online mode where we're HOST)
-                    const isOnlineHost = isHost && gameMode !== 'CPU' && connected && adapter;
-                    if (isOnlineHost) {
-                        // Use setTimeout to ensure dispatch is processed first
-                        setTimeout(() => {
-                            const updatedState = gameStateRef.current;
-                            adapter.send({ type: 'GAME_STATE', payload: updatedState });
-                        }, 50);
-                    }
-                }
-                // JOIN mode: don't dispatch locally - wait for GAME_STATE from HOST
-                // The GAME_STATE message handler will update our state
+                resolveEffects([current]);
 
                 if (postActionDelay > 0) {
                     effectTimeoutRef.current = setTimeout(() => {
@@ -4191,15 +4300,28 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                     effectTimeoutRef.current = null;
                 }
             }, stateUpdateDelay);
-        } else {
-            // No more effects to process
-            processingHandledRef.current = null;
-            if (effectTimeoutRef.current) {
-                clearTimeout(effectTimeoutRef.current);
-                effectTimeoutRef.current = null;
-            }
+        } catch (error) {
+            console.warn('[GameScreen] Resolving effect after animation error', current.effect.type, error);
+            clearTimeout(effectTimeoutRef.current ?? undefined);
+            effectTimeoutRef.current = null;
+            setAnimatingCards([]);
+            setIsProcessingEffect(false);
+            isProcessingEffectRef.current = false;
+            resolveEffects([current]);
         }
-    }, [gameState.pendingEffects, isProcessingEffect, currentPlayerId, opponentPlayerId, gameMode, connected, adapter]);
+    }, [gameState.pendingEffects, gameState.winnerId, isProcessingEffect, currentPlayerId, opponentPlayerId, gameMode, connected, adapter, isJoinSide, isHost]);
+
+    // 連撃（RANDOM_DAMAGE_BY_TURN）の最終打の予定時刻。ターン終了の 3 秒の保険はここまで待つ（ホスト・ゲスト共通）
+    const rapidDamageUntilRef = useRef(0);
+    const rapidDamageHeadRef = useRef<unknown>();
+    React.useEffect(() => {
+        const head = gameState.pendingEffects?.[0];
+        if (!head || head === rapidDamageHeadRef.current || head.effect.type !== 'RANDOM_DAMAGE_BY_TURN') return;
+        rapidDamageHeadRef.current = head;
+        const count = head.targetIds?.length || gameState.turnCount;
+        // 解決までの時間（間隔 × 発数 + 300ms）＋解決後の 200ms＋余裕 500ms
+        rapidDamageUntilRef.current = Date.now() + count * rapidDamageInterval(count) + 300 + 200 + 500;
+    }, [gameState.pendingEffects, gameState.turnCount]);
 
     // Turn Notification Check
     React.useEffect(() => {
@@ -4467,7 +4589,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
     // Helper: Start rematch (shared between CPU and online modes)
     // newDeckType: Optional - if provided, use this deck type for the rematch
-    const startRematch = useCallback((newDeckType?: ClassType) => {
+    const startRematch = useCallback((newDeckType?: ClassType, rematchOpponentClass?: ClassType) => {
+        roundVersionRef.current++;
         // 1. Reset visual and logic artifacts IMMEDIATELY
         setDamageNumbers([]);
         setActiveEffects([]);
@@ -4476,6 +4599,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
         setEvolveAnimation(null);
         setDrawAnimation(null);
         setSummonedCardIds(new Set());
+        clearTimeout(effectTimeoutRef.current ?? undefined);
+        effectTimeoutRef.current = null;
+        processingHandledRef.current = null;
+        isProcessingEffectRef.current = false;
+        setIsProcessingEffect(false);
+        setTargetingState(null);
+        cardPlayLockRef.current = false;
+        isEndingTurnRef.current = false;
+        setIsEndingTurn(false);
+        pendingEvolveRef.current = null;
+        clearTimeout(introTimerRef.current);
+        introCompletedRef.current = false;
+        setTimerStarted(false);
+        setShowDuelStart(false);
+        setSyncNotice(false);
+        lastRepairRef.current = 0;
+        behindSinceRef.current = undefined;
         aiProcessing.current = false;
         lastProcessedTurn.current = null;
 
@@ -4501,6 +4641,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
         // 3. Reset rematch states
         setMyRematchRequested(false);
         setOpponentRematchRequested(false);
+        setOpponentDisconnected(false);
+        rematchDeckRef.current = null;
+        opponentRematchRef.current = false;
 
         // 4. Reset rating states for RANKED_MATCH
         setRatingResult(null);
@@ -4515,7 +4658,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
         // 6. Determine opponent class based on new player class
         // CPUは自分と違うクラスをランダムで選択（YORUKAの場合はSENKAかAJA）
-        let newOpponentClass: ClassType = opponentClass;
+        // オンライン対戦では相手が再戦で選び直したクラスを使う（届かなければ前回のまま）
+        let newOpponentClass: ClassType = rematchOpponentClass || opponentClass;
         if (opponentType === 'CPU') {
             if (deckToUse === 'YORUKA') {
                 newOpponentClass = Math.random() < 0.5 ? 'SENKA' : 'AJA';
@@ -4525,8 +4669,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
         }
 
         // 7. Suppress immediate diff detection by clearing and then resetting the Ref
-        const opponentDefaultName = opponentType === 'ONLINE' ? '対戦相手' : 'CPU';
-        const freshState = initializeGame(playerName, deckToUse, opponentDefaultName, newOpponentClass);
+        const opponentDefaultName = opponentType === 'ONLINE' ? opponentNameRef.current || '対戦相手' : 'CPU';
+        const freshState = initializeGame(playerName, deckToUse, opponentDefaultName, newOpponentClass, undefined, Math.random() > 0.5);
+        if (isHost && gameMode !== 'CPU') {
+            freshState.actionSequence = ++sentActionSequence.current;
+            // The new round starts past this number without an outbox entry (not a dropped send).
+            sentOutboxRef.current = freshState.actionSequence;
+        }
         prevPlayersRef.current = freshState.players;
         prevHandSizeRef.current = { player: freshState.players.p1.hand.length, opponent: freshState.players.p2.hand.length };
 
@@ -4539,156 +4688,95 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
         setShowBattleIntro(!isOnline); // Online: wait for sync, CPU: show immediately
         // JOIN側はINIT_GAME受信まで待つ、HOST側のみランダム決定
         const isJoinSide = gameMode === 'JOIN' || (isCasualOrRankedMode && !isHost);
-        setIsFirstPlayer(isJoinSide ? false : Math.random() > 0.5);
         setCoinTossPhase('IDLE');
         setCoinTossResult(null);
-        setIsGameStartAnim(false);
 
         // 10. For online rematch, reset sync states for both sides
+        // HOST: needs to send new INIT_GAME / JOIN: needs to wait for new INIT_GAME
+        initialStateSentRef.current = false;
+        initialStateReceivedRef.current = false;
+        clearTimeout(initRetryTimerRef.current);
+        clearAwaitingEcho();
+        clearGuestQueue();
+        handledRequestsRef.current = [];
+        opponentRematchClassRef.current = undefined;
+        lastPlayedInstanceIdRef.current = null;
+        setHostResult(undefined);
+        setResultWaitExpired(false);
+        ratingSaveStartedRef.current = false;
+        if (isJoinSide) setGameSynced(false);
         if (isOnline) {
             introSyncSentRef.current = false;
             setIntroSyncSent(false);
-            setWaitingForIntroSync(true);
+            opponentReadyForIntroRef.current = false;
             setOpponentReadyForIntro(false);
+            setWaitingForIntroSync(true);
             setLeaderUiFadeIn(false);
-            setTimerStarted(false);
-            setShowDuelStart(false);
-            if (!isJoinSide) {
-                // HOST: needs to send new INIT_GAME
-                initialStateSentRef.current = false;
-            } else {
-                // JOIN: needs to wait for new INIT_GAME
-                setGameSynced(false);
-            }
         }
 
         // 11. Update Game State
+        hostSurrenderedRef.current = false;
+        spectatorHub?.startRematch(freshState);
         dispatch({ type: 'SYNC_STATE', payload: freshState });
-    }, [currentPlayerClass, opponentClass, opponentType, gameMode]);
+    }, [currentPlayerClass, opponentClass, opponentType, gameMode, spectatorHub, isHost, playerName, clearAwaitingEcho, clearGuestQueue]);
+
+    const acceptRematchAsHost = () => {
+        const deck = rematchDeckRef.current;
+        if (!isHost || !deck || !opponentRematchRef.current || rematchStartingRef.current || !adapter?.isConnected()) return;
+        rematchStartingRef.current = true;
+        adapter.send({ type: 'REMATCH_ACCEPT', playerClass: deck });
+        startRematch(deck, opponentRematchClassRef.current);
+    };
 
     // BattleIntro completion callback - useRefで安定化
     const handleBattleIntroComplete = useCallback(() => {
+        if (introCompletedRef.current) return;
+        introCompletedRef.current = true;
+        rematchStartingRef.current = false;
         setShowBattleIntro(false);
-        setBoardFadeIn(false); // リセット（次回のBattleIntro用）
-        setLeaderUiFadeIn(true); // リーダーUIをフェードイン
+        setBoardFadeIn(false);
+        setLeaderUiFadeIn(true);
         setCoinTossResult(isFirstPlayer ? 'FIRST' : 'SECOND');
-
-        // Use gameState.firstPlayerId if already set (CASUAL_MATCH/RANKED_MATCH)
-        // Otherwise calculate from isFirstPlayer (HOST/JOIN with coin toss)
-        const myPlayerId = currentPlayerId;
-        const opponentPlayerId = currentPlayerId === 'p1' ? 'p2' : 'p1';
-
-        const effectiveFirstPlayerId = gameState.firstPlayerId || (isFirstPlayer ? myPlayerId : opponentPlayerId);
-        const secondPlayerId = effectiveFirstPlayerId === myPlayerId ? opponentPlayerId : myPlayerId;
-
-        // Only update if activePlayerId is not already set, or if PP needs initialization
-        const needsUpdate = gameState.activePlayerId !== effectiveFirstPlayerId
-            || gameState.players[effectiveFirstPlayerId].pp !== 1
-            || gameState.players[secondPlayerId].pp !== 0;
-
-        if (needsUpdate) {
-            const newState = {
-                ...gameState,
-                activePlayerId: effectiveFirstPlayerId,
-                firstPlayerId: effectiveFirstPlayerId,
-                players: {
-                    [effectiveFirstPlayerId]: {
-                        ...gameState.players[effectiveFirstPlayerId],
-                        maxPp: 1,
-                        pp: 1
-                    },
-                    [secondPlayerId]: {
-                        ...gameState.players[secondPlayerId],
-                        maxPp: 0,
-                        pp: 0
-                    }
-                },
-                logs: gameState.logs.length === 0
-                    ? [`ターン 1 - ${gameState.players[effectiveFirstPlayerId].name} のターン`]
-                    : gameState.logs
-            };
-            dispatch({ type: 'SYNC_STATE', payload: newState });
-        }
-
         setCoinTossPhase('DONE');
-
-        // リーダーUIフェードイン完了後に「決闘 開始！」を表示（フェードイン0.5s + 少し待機）
-        setTimeout(() => {
+        introTimerRef.current = setTimeout(() => {
             setShowDuelStart(true);
-            // 「決闘 開始！」表示後、1.5秒後にタイマー開始
-            setTimeout(() => {
+            introTimerRef.current = setTimeout(() => {
                 setShowDuelStart(false);
                 setTimerStarted(true);
             }, 1500);
-        }, 600); // リーダーUIフェードイン完了を待つ
-    }, [gameState, isFirstPlayer, currentPlayerId]);
+        }, 600);
+    }, [isFirstPlayer]);
 
-    // Coin Toss and Game Start Animation Sequence - DISABLED (replaced by BattleIntro)
-    // JOIN mode: Skip coin toss, wait for INIT_GAME from HOST
-    // HOST mode: Wait for JOIN to connect before starting coin toss
     useEffect(() => {
-        // DISABLED: Now handled by BattleIntro component
-        return;
+        if (!showBattleIntro) return;
+        // 保険: 正常は約 10.5 秒。重い端末で正常な演出を切らないよう約 2 倍
+        const timeout = setTimeout(handleBattleIntroComplete, 20_000);
+        return () => clearTimeout(timeout);
+    }, [showBattleIntro, handleBattleIntroComplete]);
 
-        // CPU: Start immediately
-        // HOST: Wait for connection (so JOIN can see the coin toss)
-        // JOIN: Skip (will receive game state from HOST via INIT_GAME)
-        const canStartCoinToss = gameMode === 'CPU' || (gameMode === 'HOST' && connected);
-
-        if (gameState.phase === 'INIT' && coinTossPhase === 'IDLE' && canStartCoinToss && !showBattleIntro) {
-            // Start coin toss animation (HOST and CPU only)
-            setCoinTossPhase('TOSSING');
-            playSE('coin.mp3', 0.7); // Coin toss sound
-
-            // Determine result (random for all modes)
-            const isFirst = Math.random() > 0.5; // Random coin toss for all modes
-
-            // After toss animation, show result
-            setTimeout(() => {
-                setCoinTossResult(isFirst ? 'FIRST' : 'SECOND');
-                setCoinTossPhase('RESULT');
-
-                // If going second, swap turn order
-                if (!isFirst) {
-                    // Directly update game state to swap active player and PP
-                    // Also update firstPlayerId to 'p2' since p2 is now the first player
-                    const newState = {
-                        ...gameState,
-                        activePlayerId: 'p2',
-                        firstPlayerId: 'p2', // CRITICAL: Update firstPlayerId for evolve turn calculation
-                        players: {
-                            p1: {
-                                ...gameState.players.p1,
-                                maxPp: 0,
-                                pp: 0
-                            },
-                            p2: {
-                                ...gameState.players.p2,
-                                maxPp: 1,
-                                pp: 1
-                            }
-                        },
-                        logs: [`ターン 1 - ${gameState.players.p2.name} のターン`]
-                    };
-                    // Force update via a special action or direct state manipulation
-                    // Since we're using useReducer, we need to dispatch an action
-                    // For now, we'll use a workaround by re-initializing
-                    dispatch({ type: 'SYNC_STATE', payload: newState });
-                }
-
-                // After showing result, show GAME START
-                setTimeout(() => {
-                    setCoinTossPhase('DONE');
-                    setIsGameStartAnim(true);
-
-                    // Hide GAME START after short display
-                    setTimeout(() => {
-                        setIsGameStartAnim(false);
-                    }, 1200);
-                }, 1500);
-            }, 800);
+    const [introSyncFailed, setIntroSyncFailed] = useState(false);
+    useEffect(() => {
+        if (gameMode === 'CPU') return;
+        if (gameSynced && !waitingForIntroSync) {
+            setIntroSyncFailed(false);
+            return;
         }
-    }, [gameState.phase, coinTossPhase, gameMode, playSE, connected]);
+        const timeout = setTimeout(() => setIntroSyncFailed(true), 15_000);
+        return () => clearTimeout(timeout);
+    }, [gameMode, gameSynced, waitingForIntroSync]);
+
+    const finishBattleOutro = useCallback(() => {
+        setShowBattleOutro(false);
+        setOutroCompleted(true);
+        setOutroPhase(null);
+        setOutroShakeIntensity(0);
+        if (isCasualOrRanked) adapter?.disconnect();
+    }, [isCasualOrRanked, adapter]);
+    useEffect(() => {
+        if (!showBattleOutro) return;
+        const timeout = setTimeout(finishBattleOutro, 12_000);
+        return () => clearTimeout(timeout);
+    }, [showBattleOutro, finishBattleOutro]);
 
 
     // BGM Auto-Play - Initialize based on player class and game start
@@ -4804,6 +4892,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
             // INIT_GAME: JOIN side receives initial game state from HOST
             if (msg.type === 'INIT_GAME') {
+                if (!isJoinSide) return;
+                if (initialStateReceivedRef.current) {
+                    if (introSyncSentRef.current) adapter.send({ type: 'READY_FOR_INTRO' });
+                    return;
+                }
+                initialStateReceivedRef.current = true;
                 console.log('[GameScreen] JOIN side: Received initial game state from HOST');
                 dispatch({ type: 'SYNC_STATE', payload: msg.payload as GameState });
 
@@ -4838,7 +4932,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                     isJoinSideFirst,
                     'comparison': `${receivedFirstPlayerId} === ${currentPlayerId} = ${isJoinSideFirst}`
                 });
-                setIsFirstPlayer(isJoinSideFirst);
 
                 // All online modes: Don't show BattleIntro immediately, wait for READY_FOR_INTRO/START_INTRO sync
                 console.log('[GameScreen] JOIN side: Waiting for intro sync');
@@ -4848,23 +4941,102 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             // READY_FOR_INTRO: Opponent is ready to start BattleIntro (CASUAL_MATCH/RANKED_MATCH only)
             if (msg.type === 'READY_FOR_INTRO') {
                 console.log('[GameScreen] Received READY_FOR_INTRO from opponent');
+                opponentReadyForIntroRef.current = true;
                 setOpponentReadyForIntro(true);
                 return;
             }
 
             // START_INTRO: Host signals to start BattleIntro simultaneously
             if (msg.type === 'START_INTRO') {
+                if (!isJoinSide || introCompletedRef.current) return;
                 console.log('[GameScreen] Received START_INTRO - starting BattleIntro now');
                 setWaitingForIntroSync(false);
                 setShowBattleIntro(true);
                 return;
             }
 
-            // GAME_STATE: Full state sync from HOST
-            // JOIN relies on this for pendingEffects resolution to avoid RNG desync
+            if (msg.type === 'STATE_CHECK') {
+                if (!isHost || !initialStateSentRef.current || !introCompletedRef.current) return;
+                const check = msg.payload as StateCheck;
+                if (!check || !Number.isSafeInteger(check.action) || !Number.isSafeInteger(check.effect) ||
+                    typeof check.hash !== 'string') return;
+                const state = gameStateRef.current;
+                if (state.pendingEffects.length && !state.winnerId) return;
+                if ((state.actionSequence ?? 0) !== sentActionSequence.current) return;
+                const action = state.actionSequence ?? 0;
+                const effect = state.effectSequence ?? 0;
+                if (check.resync === true && state.winnerId) {
+                    // The guest is holding its result screen until it matches ours: answer now, not after the lag allowance.
+                    if (check.action !== action || check.effect !== effect || check.hash !== getStateCheck(state).hash) {
+                        sendStateRepair(state);
+                    }
+                    adapter.send({ type: 'GAME_RESULT', winnerId: state.winnerId, sequence: action });
+                    return;
+                }
+                if (check.action !== action || check.effect !== effect) {
+                    const behind = behindSinceRef.current;
+                    if (!behind || behind.action !== check.action || behind.effect !== check.effect) {
+                        behindSinceRef.current = { action: check.action, effect: check.effect, since: Date.now() };
+                        return;
+                    }
+                    if (Date.now() - behind.since >= 4500) sendStateRepair(state);
+                    return;
+                }
+                behindSinceRef.current = undefined;
+                if (check.resync === true || check.hash !== getStateCheck(state).hash) sendStateRepair(state);
+                return;
+            }
+
+            if (msg.type === 'GAME_RESULT') {
+                if (!isJoinSide || (msg.winnerId !== 'p1' && msg.winnerId !== 'p2')) return;
+                setHostResult(msg.winnerId);
+                return;
+            }
+
+            if (msg.type === 'BATTLE_EFFECTS') {
+                if (!isJoinSide || !initialStateReceivedRef.current || !Number.isSafeInteger(msg.sequence) ||
+                    !Number.isSafeInteger(msg.through) || msg.through <= 0) return;
+                dispatch({ type: 'BATTLE_EFFECTS', sequence: msg.sequence, through: msg.through });
+                return;
+            }
+
+            // GAME_STATE: Full state repair from the host.
             if (msg.type === 'GAME_STATE') {
+                if (!isJoinSide) return;
                 console.log('[GameScreen] JOIN: Received GAME_STATE sync from HOST');
                 dispatch({ type: 'SYNC_STATE', payload: msg.payload as GameState });
+                // The host keeps a shortened guest name, so restore both names as after INIT_GAME.
+                dispatch({ type: 'UPDATE_PLAYER_NAME', payload: { playerId: currentPlayerId, name: playerName } });
+                if (opponentNameRef.current) {
+                    dispatch({ type: 'UPDATE_PLAYER_NAME', payload: { playerId: opponentPlayerId, name: opponentNameRef.current } });
+                }
+                if (msg.repair === true) {
+                    console.warn('[GameScreen] Restored battle state from host');
+                    setTargetingState(null);
+                    playingCardAnimRef.current = null;
+                    evolveAnimationRef.current = null;
+                    setPlayingCardAnim(null);
+                    setEvolveAnimation(null);
+                    pendingEvolveRef.current = null;
+                    cardPlayLockRef.current = false;
+                    // The interrupted play never reached the board, so the card may be used again.
+                    clearGuestQueue();
+                    lastPlayedInstanceIdRef.current = null;
+                    clearAwaitingEcho();
+                    isEndingTurnRef.current = false;
+                    setIsEndingTurn(false);
+                    if (!msg.payload.winnerId) {
+                        setShowBattleOutro(false);
+                        setOutroCompleted(false);
+                    }
+                    if (syncNoticeTimer.current === undefined) {
+                        setSyncNotice(true);
+                        syncNoticeTimer.current = setTimeout(() => {
+                            setSyncNotice(false);
+                            syncNoticeTimer.current = undefined;
+                        }, 3000);
+                    }
+                }
                 // Reset processing flags since state is now synced from HOST
                 setIsProcessingEffect(false);
                 isProcessingEffectRef.current = false;
@@ -4887,6 +5059,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             // EFFECT: Visual effect sync from HOST to JOIN
             // This ensures JOIN sees the same effects that HOST plays during pendingEffects processing
             if (msg.type === 'EFFECT') {
+                if (!isJoinSide) return;
                 const { effectType, targetPlayerId, targetIndex, targetInstanceId, isBuff, atkBuff, hpBuff } = msg.payload;
                 console.log('[GameScreen] JOIN: Received EFFECT from HOST:', effectType, targetPlayerId, targetIndex, targetInstanceId);
 
@@ -5026,46 +5199,25 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
             // REMATCH_REQUEST: Opponent wants a rematch
             if (msg.type === 'REMATCH_REQUEST') {
+                if (!gameStateRef.current.winnerId || rematchStartingRef.current) return;
                 console.log('[GameScreen] Opponent requested rematch');
+                opponentRematchRef.current = true;
+                opponentRematchClassRef.current = isClassType(msg.playerClass) ? msg.playerClass : undefined;
                 setOpponentRematchRequested(true);
+                acceptRematchAsHost();
                 return;
             }
 
             // REMATCH_ACCEPT: Opponent accepted rematch - start new game
             if (msg.type === 'REMATCH_ACCEPT') {
+                const deck = rematchDeckRef.current;
+                if (!isJoinSide || !deck || rematchStartingRef.current || !gameStateRef.current.winnerId) return;
+                rematchStartingRef.current = true;
                 console.log('[GameScreen] Opponent accepted rematch - starting new game');
-                // Both players agreed - start rematch with currently selected deck
-                startRematch(currentPlayerClass);
+                startRematch(deck, isClassType(msg.playerClass) ? msg.playerClass : undefined);
                 return;
             }
 
-            // SURRENDER: Opponent surrendered - we win
-            if (msg.type === 'SURRENDER') {
-                const surrenderedPlayerId = msg.payload?.playerId;
-
-                // セキュリティ: 既にゲーム終了している場合は無視
-                if (gameState.phase === 'GAME_OVER') {
-                    console.warn('[GameScreen] Ignoring SURRENDER - game already over');
-                    return;
-                }
-
-                // セキュリティ: 自分自身のIDが来た場合は不正なので無視
-                if (surrenderedPlayerId === currentPlayerId) {
-                    console.warn(`[GameScreen] Security Alert: Received SURRENDER message targeting self (${currentPlayerId}). Ignoring.`);
-                    return;
-                }
-
-                // セキュリティ: 相手のIDでない場合も無視
-                if (surrenderedPlayerId !== opponentPlayerId) {
-                    console.warn(`[GameScreen] Security Alert: Invalid playerId in SURRENDER: ${surrenderedPlayerId}. Expected: ${opponentPlayerId}. Ignoring.`);
-                    return;
-                }
-
-                console.log('[GameScreen] Opponent surrendered:', surrenderedPlayerId);
-                setVictoryReason('surrender');
-                dispatch({ type: 'CONCEDE', playerId: surrenderedPlayerId });
-                return;
-            }
 
             // STAMP: Opponent sent a stamp
             // ※ スタンプはゲーム状態に一切影響を与えない独立した処理
@@ -5090,6 +5242,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                     playerClass: msg.playerClass || opponent?.class || 'SENKA',
                     timestamp: Date.now()
                 };
+                spectatorHub?.stamp(stamp);
                 // 一度nullにしてから設定（連続受信時のアニメーションリセット用）
                 setDisplayedStamp(null);
                 requestAnimationFrame(() => {
@@ -5105,22 +5258,51 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
             // ACTION: Individual game actions
             if (msg.type === 'ACTION') {
-                const action = msg.payload;
+                const action = msg.payload as BattleAction;
+                if (!action || !['PLAY_CARD', 'ATTACK', 'EVOLVE', 'END_TURN', 'TOGGLE_EXTRA_PP', 'CONCEDE'].includes(action.type)) return;
+                if (action.type === 'TOGGLE_EXTRA_PP' && action.active !== undefined && typeof action.active !== 'boolean') return;
+                if (isHost) {
+                    if (action.playerId !== opponentPlayerId || !initialStateSentRef.current || msg.sequence != null) return;
+                    const request = Number.isSafeInteger(msg.request) ? msg.request : undefined;
+                    if (request !== undefined) {
+                        if (handledRequestsRef.current.includes(request)) {
+                            // Already applied: only answer again (the guest may have stopped waiting for the first reply).
+                            const done = gameStateRef.current.netOutbox?.find(entry => entry.request === request);
+                            if (done) adapter.send({
+                                type: 'ACTION', payload: done.action, sequence: done.sequence,
+                                effectsBefore: done.effectsBefore, request,
+                            });
+                            console.warn('[GameScreen] Repeated request ignored', request);
+                            return;
+                        }
+                        handledRequestsRef.current = [...handledRequestsRef.current, request].slice(-64);
+                    }
+                    sendBattleAction(action, true, request);
+                } else {
+                    if (!initialStateReceivedRef.current || !Number.isSafeInteger(msg.sequence) ||
+                        (action.playerId !== currentPlayerId && action.playerId !== opponentPlayerId)) return;
+                    const effectsBefore = Number.isSafeInteger(msg.effectsBefore) && msg.effectsBefore >= 0 ? msg.effectsBefore : undefined;
+                    dispatch({ type: 'BATTLE_ACTION', action, sequence: msg.sequence, remote: action.playerId !== currentPlayerId, effectsBefore });
+                    if (action.playerId === currentPlayerId) {
+                        if (msg.request != null && msg.request === awaitingEchoRef.current?.request) clearAwaitingEcho();
+                        return;
+                    }
+                }
                 console.log('[GameScreen] Processing remote action:', action.type, 'from player:', action.playerId);
 
-                // Dispatch the action with isRemote flag
-                dispatch({ ...action, isRemote: true } as any);
-
                 // Handle Remote Visual Effects
-                if (action.type === 'ATTACK') {
+                if (action.type === 'CONCEDE') {
+                    if (!gameStateRef.current.winnerId) setVictoryReason('surrender');
+                } else if (action.type === 'ATTACK') {
                     const { playerId, payload } = action;
-                    const attackerPlayer = gameState.players[playerId];
+                    const remoteState = gameStateRef.current;
+                    const attackerPlayer = remoteState.players[playerId];
                     const attackerCard = attackerPlayer?.board[payload.attackerIndex];
                     const targetIdx = payload.targetIsLeader ? -1 : payload.targetIndex;
                     const targetPid = playerId === 'p1' ? 'p2' : 'p1';
                     if (attackerCard) {
                         // Get target instanceId for accurate visual positioning
-                        const targetPlayer = gameState.players[targetPid];
+                        const targetPlayer = remoteState.players[targetPid];
                         const targetCard = payload.targetIsLeader ? null : targetPlayer?.board[payload.targetIndex];
                         const targetInstanceId = targetCard ? (targetCard as any).instanceId : undefined;
                         playEffect(attackerCard.attackEffectType, targetPid, targetIdx, targetInstanceId);
@@ -5137,12 +5319,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                     // CRITICAL FIX: Reset isEndingTurnRef when receiving remote END_TURN
                     // This prevents a stuck handleEndTurn from dispatching END_TURN again
                     // after the turn has already switched
-                    isEndingTurnRef.current = false;
+                    // Only reset if it's currently set (handleEndTurn was in progress)
+                    if (isEndingTurnRef.current && gameStateRef.current.activePlayerId === action.playerId) {
+                        isEndingTurnRef.current = false;
+                        setIsEndingTurn(false);
+                        console.log('[GameScreen] Reset isEndingTurnRef due to remote END_TURN');
+                    }
                 }
             }
         };
 
-        adapter.onMessage(handleMessage);
+        const unsubscribeMessages = adapter.onMessage(handleMessage);
 
         // Send HANDSHAKE to opponent with player name (for online play only)
         // Use handshakeSentRef to prevent re-sending on useEffect re-runs (triggered by gameState changes)
@@ -5155,7 +5342,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             console.log('[GameScreen] Sent HANDSHAKE:', playerName, playerClass);
         }
 
-        adapter.onClose(() => {
+        const unsubscribeClose = adapter.onClose(() => {
+            clearAwaitingEcho();
+            clearGuestQueue();
             // Use ref to get latest gameState (avoid stale closure)
             const currentGameState = gameStateRef.current;
 
@@ -5165,9 +5354,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
             // For CASUAL_MATCH/RANKED_MATCH, don't show alert if game is already over
             // The player will naturally go back to title after viewing results
-            if ((gameMode === 'CASUAL_MATCH' || gameMode === 'RANKED_MATCH') && isGameOver) {
-                console.log('[GameScreen] Connection closed after game over (casual match) - silent disconnect');
-                return; // Don't force return to title, let player view results
+            if (isGameOver) {
+                setMyRematchRequested(false);
+                setOpponentRematchRequested(false);
+                setOpponentDisconnected(true);
+                return;
+            }
+            if ((isJoinSide && !initialStateReceivedRef.current) || (isOnlineMode && !introCompletedRef.current)) {
+                setIntroSyncFailed(true);
+                return;
             }
 
             // For online play: If game is still in progress, treat disconnect as opponent surrender
@@ -5177,6 +5372,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
                 // Set victory reason to disconnect (切断による勝利)
                 setVictoryReason('disconnect');
+                setOpponentDisconnected(true);
 
                 // Set game state to game over with current player as winner
                 const newState = {
@@ -5194,12 +5390,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             onLeave();
         });
 
-        // Cleanup: PeerJS doesn't have removeListener, but we can set a new one
         return () => {
-            // Note: PeerJS replaces the callback when onMessage is called again
+            unsubscribeMessages();
+            unsubscribeClose();
         };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [adapter, playSE, playEffect, gameMode, onLeave, currentPlayerId]);  // gameState removed to prevent infinite loop - accessed via ref instead
+    }, [adapter, playSE, playEffect, gameMode, onLeave, currentPlayerId, isJoinSide, isOnlineMode, spectatorHub]);  // gameState removed to prevent infinite loop - accessed via ref instead
 
     // AI Logic State
     const aiProcessing = React.useRef(false);
@@ -5268,6 +5464,24 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
         evolveAnimationRef.current = evolveAnimation;
     }, [activeEffects, animatingCards, playingCardAnim, evolveAnimation]);
 
+    const finishCardAnimation = useCallback((animation: NonNullable<typeof playingCardAnim>) => {
+        if (playingCardAnimRef.current !== animation) return;
+        playingCardAnimRef.current = null;
+        try {
+            animation.onComplete();
+        } catch (error) {
+            console.warn('[GameScreen] Card animation completion failed', error);
+        } finally {
+            cardPlayLockRef.current = false;
+            setPlayingCardAnim(null);
+        }
+    }, []);
+    useEffect(() => {
+        if (!playingCardAnim) return;
+        const timeout = setTimeout(() => finishCardAnimation(playingCardAnim), 2500);
+        return () => clearTimeout(timeout);
+    }, [playingCardAnim, finishCardAnimation]);
+
     // --- Final Cannon Special SE ---
     useEffect(() => {
         if (playingCardAnim && playingCardAnim.card.name === '天下布舞・ファイナルキャノン') {
@@ -5322,6 +5536,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
     // Handle Evolve with Animation
     // CRITICAL: Use instanceId to ensure animation and processing target the same card
     const handleEvolveWithAnimation = (visualIndex: number, useSep: boolean, targetId?: string, instanceId?: string) => {
+        if (isAwaitingEcho()) return;
         const playerBoard = playerRef.current.board;
 
         // Find actual board index using instanceId (critical for correct targeting)
@@ -5400,33 +5615,38 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             const currentAnim = evolveAnimationRef.current;
             if (currentAnim && !currentAnim.isRemote) {
                 const executePlayerId = currentAnim.sourcePlayerId || currentPlayerId;
-                const action = {
-                    type: 'EVOLVE' as const,
-                    playerId: executePlayerId,
-                    payload: {
-                        followerIndex: currentAnim.followerIndex,
-                        useSep: currentAnim.useSep,
-                        targetId: currentAnim.targetId
-                    }
-                };
-
-                // Local Apply
-                dispatch(action as any);
-
-                // Network Send
-                if (adapter && gameMode !== 'CPU') {
-                    adapter.send({ type: 'ACTION', payload: action });
+                const state = gameStateRef.current;
+                const followerIndex = state.players[executePlayerId].board.findIndex(card =>
+                    card?.instanceId === currentAnim.card.instanceId);
+                if (followerIndex >= 0 && !state.winnerId && state.activePlayerId === executePlayerId) {
+                    sendBattleAction({
+                        type: 'EVOLVE',
+                        playerId: executePlayerId,
+                        payload: { followerIndex, useSep: currentAnim.useSep, targetId: currentAnim.targetId },
+                    });
                 }
             }
             // Clear animation
+            evolveAnimationRef.current = null;
             setEvolveAnimation(null);
         } else {
             setEvolveAnimation(prev => prev ? { ...prev, phase: newPhase } : null);
         }
-    }, [adapter, dispatch, gameMode, currentPlayerId, playSE]);
+    }, [sendBattleAction, currentPlayerId, playSE]);
+
+    const evolvingCard = evolveAnimation?.card;
+    useEffect(() => {
+        if (!evolvingCard) return;
+        // 保険: 正常は約 5.2 秒（タイマーの遅延で延びる）。約 2 倍
+        const timeout = setTimeout(() => {
+            if (evolveAnimationRef.current?.card === evolvingCard) handleEvolvePhaseChange('DONE');
+        }, 12_000);
+        return () => clearTimeout(timeout);
+    }, [evolvingCard, handleEvolvePhaseChange]);
 
     // Handle Play Card with Animation
     const handlePlayCard = (index: number, startX: number, startY: number) => {
+        if (isAwaitingEcho()) return;
         // Use Ref to ensure we have the latest player state
         const currentPlayer = playerRef.current;
         const card = currentPlayer.hand[index];
@@ -5568,26 +5788,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             onComplete
         });
 
-        // Safety fallback (2s)
-        setTimeout(() => {
-            setPlayingCardAnim(prev => {
-                if (prev?.card.id === card.id) {
-                    // If still playing same card, force complete
-                    onComplete();
-                    return null;
-                }
-                return prev;
-            });
-        }, 2000);
     };
 
     // Dispatch Helper
-    const dispatchAndSend = (action: any) => {
-        dispatch(action);
-        if (gameMode !== 'CPU' && connected && !action.isRemote) {
-            adapter?.send({ type: 'ACTION', payload: action });
-        }
-    };
+    const dispatchAndSend = sendBattleAction;
 
     // Process pending evolve action when animation completes
     React.useEffect(() => {
@@ -5610,13 +5814,74 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
     // Refs for stable access in event handlers
     const playerRef = React.useRef(player);
     const gameStateRef = React.useRef(gameState);
-    React.useEffect(() => {
+    useLayoutEffect(() => {
         playerRef.current = player;
         gameStateRef.current = gameState;
     }, [player, gameState]);
 
-    // Removed Duplicate gameStateRef
-    // gameStateRef is defined above now.
+    const sendStateRepair = useCallback((state: GameState) => {
+        if (!adapter?.isConnected() || Date.now() - lastRepairRef.current < 1500) return;
+        lastRepairRef.current = Date.now();
+        console.warn('[GameScreen] Sending battle state repair', state.turnCount, state.actionSequence);
+        adapter.send({ type: 'GAME_STATE', payload: { ...state, rejectedEndTurn: false, netOutbox: undefined }, repair: true });
+    }, [adapter]);
+
+    const sendStateCheck = useCallback((state: GameState) => {
+        if (!adapter?.isConnected()) return;
+        adapter.send({ type: 'STATE_CHECK', payload: {
+            ...getStateCheck(state), resync: state.rejectedEndTurn || undefined
+        } });
+    }, [adapter]);
+
+    // ゲスト: 手元の勝敗とホストの確定（GAME_RESULT）が食い違う間は接続を保ち、照合（修復）を求める。
+    // ふだんは確定がすぐ届くので、1 秒待ってから求める。10 秒待っても確定しなければ切断時と同じ扱いにする。
+    useEffect(() => {
+        if (!isJoinSide || resultWaitExpired || opponentDisconnected) return;
+        const local = gameState.winnerId;
+        if ((!local && !hostResult) || local === hostResult) return;
+        const ask = () => {
+            if (!adapter?.isConnected()) return;
+            adapter.send({ type: 'STATE_CHECK', payload: { ...getStateCheck(gameStateRef.current), resync: true } });
+        };
+        let retry: ReturnType<typeof setInterval> | undefined;
+        const first = setTimeout(() => {
+            ask();
+            retry = setInterval(ask, 2000);
+        }, 1000);
+        const giveUp = setTimeout(() => {
+            const state = gameStateRef.current;
+            console.warn('[GameScreen] Host result did not settle', state.winnerId, hostResult);
+            if (hostResult && state.winnerId !== hostResult) {
+                // ホストの確定は届いている: ホストの勝敗に合わせて終える（ホストの保存と食い違わない）
+                dispatch({ type: 'SYNC_STATE', payload: { ...state, phase: 'GAME_OVER', winnerId: hostResult } });
+            } else {
+                setResultWaitExpired(true);
+            }
+        }, 10_000);
+        return () => {
+            clearTimeout(first);
+            clearInterval(retry);
+            clearTimeout(giveUp);
+        };
+    }, [isJoinSide, gameState.winnerId, hostResult, resultWaitExpired, opponentDisconnected, adapter]);
+
+    useEffect(() => {
+        if (!isJoinSide || !gameSynced || !timerStarted) return;
+        // Periodic checks also detect a stalled turn when neither player sends actions.
+        const interval = setInterval(() => sendStateCheck(gameStateRef.current), 2500);
+        return () => clearInterval(interval);
+    }, [isJoinSide, gameSynced, timerStarted, sendStateCheck]);
+
+    useEffect(() => {
+        if (!timerStarted || !connected || gameMode === 'CPU') return;
+        if (gameState.rejectedEndTurn && lastRejectedAction.current !== gameState.actionSequence) {
+            lastRejectedAction.current = gameState.actionSequence;
+            if (isHost) sendStateRepair(gameState);
+            else sendStateCheck(gameState);
+        } else if (isJoinSide && gameSynced && !gameState.pendingEffects.length) {
+            sendStateCheck(gameState);
+        }
+    }, [gameState, gameMode, gameSynced, connected, timerStarted, isJoinSide, isHost, sendStateCheck, sendStateRepair]);
 
 
 
@@ -5651,20 +5916,32 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
     // Reset card play lock when turn changes to player's turn
     // Also reset isEndingTurn to prevent stale state from blocking next turn
     useEffect(() => {
-        if (gameState.activePlayerId === currentPlayerId) {
-            // Reset locks at the start of player's turn
-            console.log('[GameScreen] Player turn started - resetting card play lock and ending turn state');
-            cardPlayLockRef.current = false;
-            lastPlayedInstanceIdRef.current = null;
-            // CRITICAL FIX: Also reset isEndingTurnRef to prevent stale async handlers
-            isEndingTurnRef.current = false;
-        }
-    }, [gameState.activePlayerId, gameState.turnCount, currentPlayerId]);
+        cardPlayLockRef.current = false;
+        // Guest: moves queued for the previous turn no longer apply.
+        clearGuestQueue();
+        lastPlayedInstanceIdRef.current = null;
+        isEndingTurnRef.current = false;
+        setIsEndingTurn(false);
+        setTargetingState(null);
+    }, [gameState.activePlayerId, gameState.turnCount, currentPlayerId, clearGuestQueue]);
 
-    // Additional safety: Reset lock if it's been stuck for too long (failsafe for online play)
     useEffect(() => {
-        if (gameMode === 'CPU') return; // Only for online play
+        if (!targetingState) return;
+        const { allowedTargetPlayerId, excludeInstanceId, sourceInstanceId, type } = targetingState;
+        const source = gameState.players[currentPlayerId];
+        const sourceCards = type === 'PLAY' ? source.hand : source.board;
+        const targetId = allowedTargetPlayerId ?? opponentPlayerId;
+        const hasTarget = gameState.players[targetId].board.some(card => card &&
+            card.instanceId !== excludeInstanceId && (targetId === currentPlayerId ||
+                (!card.passiveAbilities?.includes('STEALTH') && !card.passiveAbilities?.includes('AURA'))));
+        if (!gameState.winnerId && hasTarget && (!sourceInstanceId || sourceCards.some(card => card?.instanceId === sourceInstanceId))) return;
+        setTargetingState(null);
+        cardPlayLockRef.current = false;
+        lastPlayedInstanceIdRef.current = null;
+    }, [targetingState, gameState, currentPlayerId, opponentPlayerId]);
 
+    // Release a lock left behind by an interrupted interaction.
+    useEffect(() => {
         const lockCheckInterval = setInterval(() => {
             // If lock is held but no animations are running, release it
             if (cardPlayLockRef.current &&
@@ -5678,10 +5955,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
         }, 3000); // Check every 3 seconds
 
         return () => clearInterval(lockCheckInterval);
-    }, [gameMode, targetingState, gameState.activePlayerId, currentPlayerId]);
+    }, [targetingState, gameState.activePlayerId, currentPlayerId]);
 
     useEffect(() => {
-        if (gameMode !== 'CPU') return;
+        if (gameMode !== 'CPU' || !timerStarted) return;
 
         // ゲーム終了後はAI処理を停止
         if (gameState.winnerId) {
@@ -5704,7 +5981,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             // Check if already running or already processed this specific turn instance
             if (aiProcessing.current || lastProcessedTurn.current === currentTurnKey) return;
 
+            const round = roundVersionRef.current;
+            let cancelled = false;
+            const turnIsCurrent = () => !cancelled && roundVersionRef.current === round &&
+                gameStateRef.current.turnCount === gameState.turnCount &&
+                gameStateRef.current.activePlayerId === opponentPlayerId && !gameStateRef.current.winnerId;
+            const finishAiTurn = () => {
+                if (!turnIsCurrent()) return;
+                cancelled = true;
+                aiProcessing.current = false;
+                dispatch({ type: 'END_TURN', playerId: opponentPlayerId });
+            };
+            const applyAiAction = (action: Parameters<typeof dispatch>[0]) => {
+                if (turnIsCurrent()) dispatch(action);
+            };
             const runAiTurn = async () => {
+                const dispatch = applyAiAction;
+                const dispatchAndSend = applyAiAction;
                 aiProcessing.current = true;
                 lastProcessedTurn.current = currentTurnKey;
 
@@ -5730,19 +6023,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                         await new Promise(r => setTimeout(r, 100));
                         waitCount++;
 
-                        // pendingEffectsが滞留している場合、useEffectが発火していない可能性があるので
-                        // 強制的にRESOLVE_EFFECTをdispatchして処理を進める
-                        const state = gameStateRef.current;
-                        if (state.pendingEffects && state.pendingEffects.length > 0 && !isProcessingEffectRef.current) {
-                            console.log('[waitForIdle] Forcing RESOLVE_EFFECT for stuck pending effect');
-                            const current = state.pendingEffects[0];
-                            dispatch({
-                                type: 'RESOLVE_EFFECT',
-                                playerId: current.sourcePlayerId,
-                                payload: { targetId: current.targetId }
-                            });
-                            await new Promise(r => setTimeout(r, 200)); // 処理待ち
-                        }
                     }
                 };
 
@@ -6698,18 +6978,25 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                 // ターン終了前にすべてのpendingEffects（ラストワード等）が処理されるまで待機
                 await waitForIdle(300);
 
-                // ゲーム終了していたらEND_TURNを発行しない
-                if (gameStateRef.current.winnerId) {
-                    aiProcessing.current = false;
-                    return;
-                }
-
-                dispatch({ type: 'END_TURN', playerId: opponentPlayerId });
+            };
+            const timeout = setTimeout(() => {
+                console.warn('[GameScreen] CPU turn timed out');
+                finishAiTurn();
+            }, 20_000);
+            void runAiTurn().catch(error => {
+                console.warn('[GameScreen] CPU turn failed', error);
+            }).finally(() => {
+                clearTimeout(timeout);
+                finishAiTurn();
+            });
+            return () => {
+                cancelled = true;
+                clearTimeout(timeout);
                 aiProcessing.current = false;
             };
-            runAiTurn();
         }
-    }, [gameState.activePlayerId, gameState.turnCount, gameMode, gameState.phase, aiDifficulty, gameState.winnerId]);
+    // phase は対戦中は変わらず、終了は winnerId で分かる。依存に入れると片付けで進行中の CPU の手番を止めてしまう
+    }, [gameState.activePlayerId, gameState.turnCount, gameMode, aiDifficulty, gameState.winnerId, timerStarted]);
 
 
 
@@ -6744,6 +7031,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
         // Only allow drag (to play) on player's turn
         if (gameState.activePlayerId !== currentPlayerId) return;
+
+        // ゲスト: 送った操作の返事を待つ間は手札を見るだけ（届いて手札が詰まると、ドラッグ中の添字がずれる）
+        if (isAwaitingEcho()) return;
 
         // --- PREVENTION: Block drag if card play is in progress ---
         if (cardPlayLockRef.current) {
@@ -6823,6 +7113,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             return;
         }
 
+        // 返事待ち・カードを出す演出・進化の演出の間は攻撃を始めない（その後に送る操作を追い越さない）
+        if (isAwaitingEcho() || playingCardAnimRef.current || evolveAnimationRef.current || pendingEvolveRef.current) return;
+
         if (currentState.activePlayerId === currentPlayerId && (currentCard as any)?.canAttack) {
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
             // Use Screen Coords directly
@@ -6865,6 +7158,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             console.log("UI: Evolve drag blocked - pendingEffects still processing");
             return;
         }
+
+        // 返事待ち・カードを出す演出・進化の演出の間は進化を始めない
+        if (isAwaitingEcho() || playingCardAnimRef.current || evolveAnimationRef.current || pendingEvolveRef.current) return;
 
         // Client-side visual check
         const isFirstPlayer = currentPlayerId === gameState.firstPlayerId;
@@ -6929,13 +7225,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
         if (opponentType === 'ONLINE' && adapter) {
             adapter.send({ type: 'STAMP', stampId, playerClass: currentPlayerClass });
         }
+        spectatorHub?.stamp(stamp);
 
         // 一定時間後に非表示
         stampDisplayTimerRef.current = setTimeout(() => {
             setDisplayedStamp(prev => prev?.timestamp === stamp.timestamp ? null : prev);
             stampDisplayTimerRef.current = null;
         }, 3000);
-    }, [currentPlayerId, currentPlayerClass, opponentType, adapter]);
+    }, [currentPlayerId, currentPlayerClass, opponentType, adapter, spectatorHub]);
 
     // リーダードラッグ開始（スタンプ選択UI表示）
     const handleLeaderMouseDown = useCallback((e: React.MouseEvent) => {
@@ -7122,6 +7419,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                 setHoveredTarget(null);
                 return;
             }
+            // ゲスト: 送った操作の返事を待つ間は新しい操作を出さない
+            if (currentDrag && isAwaitingEcho()) {
+                setDragState(null);
+                dragStateRef.current = null;
+                setHoveredTarget(null);
+                return;
+            }
 
             if (currentDrag) {
                 // Hand Drag Logic (Arrow to Board)
@@ -7141,9 +7445,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                     const isOverBoard = currentDrag.currentY < (window.innerHeight - (200 * scale)); // Hand area height is 200*scale
 
                     // Threshold for action > 30px to prevent accidental clicks becoming drags
+                    // 開始時のカードを今の手札から引き直す（手札が詰まると開始時の添字は別のカードを指す）
+                    const handIndex = currentDrag.sourceInstanceId
+                        ? playerRef.current.hand.findIndex(c => c.instanceId === currentDrag.sourceInstanceId)
+                        : currentDrag.sourceIndex;
+                    if (handIndex < 0) {
+                        dragStateRef.current = null;
+                        setDragState(null);
+                        setHoveredTarget(null);
+                        return;
+                    }
                     if ((currentDrag as any).canDrag && dragDistanceTotal > 30 && isOverBoard) {
-                        const card = playerRef.current.hand[currentDrag.sourceIndex];
-                        if (playerRef.current.pp >= card.cost) {
+                        const card = playerRef.current.hand[handIndex];
+                        if (card && playerRef.current.pp >= card.cost) {
                             // Check for Target Selection Requirement (Play Trigger)
                             const needsEnemyTarget = card.triggerAbilities?.FANFARE?.targetType === 'SELECT_FOLLOWER' ||
                                 card.triggers?.some(t => t.trigger === 'FANFARE' && t.effects.some(e => e.targetType === 'SELECT_FOLLOWER'));
@@ -7179,7 +7493,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                                     // CRITICAL: Set lock when entering targeting mode to prevent other cards from being played
                                     cardPlayLockRef.current = true;
                                     lastPlayedInstanceIdRef.current = card.instanceId || null;
-                                    setTargetingState({ type: 'PLAY', sourceIndex: currentDrag.sourceIndex, sourceInstanceId: card.instanceId, allowedTargetPlayerId });
+                                    setTargetingState({ type: 'PLAY', sourceIndex: handIndex, sourceInstanceId: card.instanceId, allowedTargetPlayerId });
                                     // Don't collapse hand - only collapse on background click
                                     // Keep selected card visible during targeting
                                     ignoreClickRef.current = true; // Prevent quick close
@@ -7187,13 +7501,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                                 } else {
                                     // No valid targets - skip target selection and play card directly
                                     console.log('[handleGlobalMouseUp] No valid targets, skipping target selection');
-                                    handlePlayCard(currentDrag.sourceIndex, currentDrag.startX, currentDrag.startY);
+                                    handlePlayCard(handIndex, currentDrag.startX, currentDrag.startY);
                                     setSelectedCard(null);
                                     ignoreClickRef.current = true;
                                     setTimeout(() => { ignoreClickRef.current = false; }, 100);
                                 }
                             } else {
-                                handlePlayCard(currentDrag.sourceIndex, currentDrag.startX, currentDrag.startY);
+                                handlePlayCard(handIndex, currentDrag.startX, currentDrag.startY);
                                 // Don't collapse hand - only collapse on background click
                                 // Clear selection after playing a card
                                 setSelectedCard(null);
@@ -7238,7 +7552,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                         const actualTargetIndex = currentHover.type === 'LEADER' ? -1 : getActualBoardIndex(currentHover.instanceId);
 
                         // Check Attacker for STEALTH or hadStealth (Ignores Ward even after Stealth is removed)
-                        const visualAttackerCard = playerRef.current.board[currentDrag.sourceIndex] as any;
+                        const visualAttackerCard = playerRef.current.board.find(c => c?.instanceId === currentDrag.sourceInstanceId) as any;
                         const ignoresWard = visualAttackerCard?.passiveAbilities?.includes('STEALTH') || visualAttackerCard?.hadStealth;
 
                         if (wardUnits.length > 0 && !ignoresWard) {
@@ -7278,6 +7592,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                                 // Check if we have valid attacker
                                 if (actualAttackerIndex < 0 || !attackerCard) {
                                     console.log("UI: Attack blocked - invalid attacker");
+                                    setDragState(null);
+                                    dragStateRef.current = null;
+                                    setHoveredTarget(null);
                                     return;
                                 }
 
@@ -7365,7 +7682,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                         : visualFollowerIndex;
 
                     const card = actualFollowerIndex >= 0 ? playerBoard[actualFollowerIndex] : null;
-                    if (!card) return;
+                    if (!card) {
+                        setDragState(null);
+                        dragStateRef.current = null;
+                        setHoveredTarget(null);
+                        return;
+                    }
 
                     // Already evolved cards cannot evolve or super-evolve again
                     if (card.hasEvolved) {
@@ -7537,7 +7859,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
     // --- Target Selection Handler ---
     const handleTargetClick = (targetType: 'LEADER' | 'FOLLOWER', targetIndex: number, targetPlayerId: string, instanceId?: string) => {
-        if (!targetingState) return;
+        if (!targetingState || isAwaitingEcho()) return;
 
         // Note: cardPlayLockRef is intentionally set when entering targeting mode,
         // so we should NOT block here. The lock prevents NEW card plays, not target selection.
@@ -7613,6 +7935,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                 } else {
                     console.error('[handleTargetClick] Card not found with instanceId:', targetingState.sourceInstanceId);
                     setTargetingState(null);
+                    cardPlayLockRef.current = false;
                     return;
                 }
             }
@@ -7782,17 +8105,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                 onComplete
             });
 
-            // Safety fallback (2s) - Same as handlePlayCard
-            setTimeout(() => {
-                setPlayingCardAnim(prev => {
-                    if (prev?.card.id === animCard.id) {
-                        // If still playing same card, force complete
-                        onComplete();
-                        return null;
-                    }
-                    return prev;
-                });
-            }, 2000);
         } else if (targetingState.type === 'EVOLVE') {
             // Start evolution animation with target
             // Use sourceVisualIndex for position and sourceInstanceId for correct targeting
@@ -7806,7 +8118,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
     // --- Use Button Handler ---
     const handleUseButtonClick = () => {
-        if (!selectedCard || selectedCard.owner !== 'PLAYER') return;
+        if (!selectedCard || selectedCard.owner !== 'PLAYER' || isAwaitingEcho()) return;
 
         // CRITICAL: Block if card play is in progress
         if (cardPlayLockRef.current) {
@@ -7915,12 +8227,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
 
     const handleEndTurn = async () => {
         // ゲーム終了後は何もしない
-        if (gameState.winnerId) {
+        if (gameStateRef.current.winnerId) {
             console.log('[handleEndTurn] Game is over, ignoring');
             return;
         }
         // CRITICAL: Check using ref for accurate async state
-        if (gameState.activePlayerId !== currentPlayerId) {
+        if (gameStateRef.current.activePlayerId !== currentPlayerId) {
             console.log('[handleEndTurn] Not my turn, ignoring');
             return;
         }
@@ -7935,6 +8247,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
         // Capture the turn count at the start of the operation
         const turnCountAtStart = gameStateRef.current.turnCount;
         const activePlayerAtStart = gameStateRef.current.activePlayerId;
+        const round = roundVersionRef.current;
+        const stillMyTurn = () => roundVersionRef.current === round &&
+            gameStateRef.current.turnCount === turnCountAtStart &&
+            gameStateRef.current.activePlayerId === activePlayerAtStart && !gameStateRef.current.winnerId;
 
         // Wait for all animations and effects to complete
         const waitForAllProcessing = async () => {
@@ -7948,9 +8264,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                 // CRITICAL: Use ref instead of state to get current value in async context
                 const isProcessing = isProcessingEffectRef.current;
                 const hasCardLock = cardPlayLockRef.current;
+                // ゲスト: 前の操作の返事を待つ（届けば手番が変わったか分かり、二重のターン終了を送らない）
+                const awaitingHost = isAwaitingEcho();
 
                 // Debug log to help identify what's blocking
-                if (!hasPending && !hasActiveEffects && !isAnimatingCards && !isPlayingCard && !isEvolving && !isProcessing && !hasCardLock) {
+                if (!hasPending && !hasActiveEffects && !isAnimatingCards && !isPlayingCard && !isEvolving && !isProcessing && !hasCardLock && !awaitingHost) {
                     return true; // All idle
                 }
                 return false;
@@ -7962,10 +8280,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             let waited = 0;
             let consecutiveIdleCount = 0;
 
-            while (waited < maxWait) {
+            // The host reply wait has its own 8 s limit, so keep waiting for it past maxWait.
+            // A rapid multi-hit effect also keeps the wait going until its last hit (it must not spill into the next turn).
+            while (waited < maxWait || isAwaitingEcho() || Date.now() < rapidDamageUntilRef.current) {
                 // CRITICAL: Abort if turn has changed during wait (e.g., remote END_TURN received)
-                if (gameStateRef.current.turnCount !== turnCountAtStart ||
-                    gameStateRef.current.activePlayerId !== activePlayerAtStart) {
+                if (!stillMyTurn()) {
                     console.log('[handleEndTurn] Turn changed during wait, aborting local END_TURN');
                     return false; // Signal to abort
                 }
@@ -7989,29 +8308,21 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             return true; // Signal to proceed
         };
 
-        const shouldProceed = await waitForAllProcessing();
-
-        // CRITICAL: Re-check turn state before dispatching
-        // This prevents double END_TURN when remote END_TURN is received during wait
-        if (!shouldProceed ||
-            gameStateRef.current.turnCount !== turnCountAtStart ||
-            gameStateRef.current.activePlayerId !== activePlayerAtStart ||
-            gameStateRef.current.activePlayerId !== currentPlayerId) {
-            console.log('[handleEndTurn] Turn state changed, aborting END_TURN dispatch');
-            isEndingTurnRef.current = false;
-            setIsEndingTurn(false);
-            return;
+        try {
+            if (await waitForAllProcessing() && stillMyTurn() && !isAwaitingEcho()) {
+                dispatchAndSend({ type: 'END_TURN', playerId: currentPlayerId });
+            }
+        } finally {
+            if (roundVersionRef.current === round && gameStateRef.current.turnCount === turnCountAtStart) {
+                isEndingTurnRef.current = false;
+                setIsEndingTurn(false);
+            }
         }
-
-        // Now dispatch END_TURN
-        console.log('[handleEndTurn] Dispatching END_TURN');
-        dispatchAndSend({ type: 'END_TURN', playerId: currentPlayerId });
-        isEndingTurnRef.current = false;
-        setIsEndingTurn(false);
     };
 
     // タイムアップ時のハンドラ（パーティクルエフェクト＋SE＋ターン終了）
     const handleTimerTimeUp = useCallback(() => {
+        void handleEndTurn();
         // SE再生
         playSE('sisiodosi.mp3', 0.6);
 
@@ -8022,8 +8333,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
             triggerEndTurnEffect(rect.left + rect.width / 2, rect.top + rect.height / 2);
         }
 
-        // ターン終了処理
-        handleEndTurn();
     }, [playSE, handleEndTurn]);
 
     const remainingEvolves = 2 - (player?.evolutionsUsed || 0);
@@ -8109,7 +8418,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
     // This must be AFTER all hooks to maintain consistent hook order
     const needsSync = (gameMode === 'JOIN' && !gameSynced) ||
                       (isCasualOrRanked && isJoinSide && !gameSynced);
-    if (needsSync) {
+    if (introSyncFailed || needsSync) {
         return (
             <div style={{
                 height: '100dvh',
@@ -8121,15 +8430,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                 color: 'white',
                 gap: '1rem'
             }}>
-                <div style={{
+                {!introSyncFailed && <div style={{
                     width: '50px',
                     height: '50px',
                     border: '4px solid rgba(233, 69, 96, 0.3)',
                     borderTop: '4px solid #e94560',
                     borderRadius: '50%',
                     animation: 'spin 1s linear infinite'
-                }} />
-                <p>ゲーム状態を同期中...</p>
+                }} />}
+                <p>{introSyncFailed ? '対戦を開始できませんでした。' : 'ゲーム状態を同期中…'}</p>
                 <button onClick={onLeave} style={{
                     marginTop: '1rem',
                     padding: '0.5rem 1rem',
@@ -8139,7 +8448,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                     cursor: 'pointer',
                     borderRadius: '4px'
                 }}>
-                    キャンセル
+                    {introSyncFailed ? 'タイトルに戻る' : 'キャンセル'}
                 </button>
                 <style>{`
                     @keyframes spin {
@@ -8183,6 +8492,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                     animation: 'spin 1s linear infinite'
                 }} />
                 <p style={{ color: '#a0aec0' }}>対戦を開始しています...</p>
+                <button type="button" onClick={onLeave}>タイトルに戻る</button>
                 <style>{`
                     @keyframes spin {
                         0% { transform: rotate(0deg); }
@@ -8208,6 +8518,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                 position: 'relative'
             }}
         >
+            {syncNotice && <div role="status" style={{
+                position: 'fixed', top: '0.75rem', left: '50%', transform: 'translateX(-50%)',
+                zIndex: 10000, padding: '0.35rem 0.75rem', background: '#24243b', color: '#fff',
+                borderRadius: '0.3rem', pointerEvents: 'none'
+            }}>同期し直しました</div>}
             {/* Battle Intro Animation */}
             {showBattleIntro && (
                 <BattleIntro
@@ -8582,6 +8897,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                             <div style={{ width: (isMobile ? 22 : 30) * scale, height: (isMobile ? 2 : 3) * scale, background: '#cbd5e0', marginBottom: (isMobile ? 4 : 6) * scale }}></div>
                             <div style={{ width: (isMobile ? 22 : 30) * scale, height: (isMobile ? 2 : 3) * scale, background: '#cbd5e0' }}></div>
                         </button>
+                        {spectatorCount > 0 && (
+                            <span style={{ marginLeft: 10 * scale, color: '#eecb79', fontSize: `${0.85 * scale}rem` }}>
+                                観戦 {spectatorCount}
+                            </span>
+                        )}
                     </div>
 
                     <h3 style={{ color: '#a0aec0', borderBottom: '1px solid #4a5568', paddingBottom: (isMobile ? 4 : 8) * scale, marginTop: 0, marginBottom: 0, flexShrink: 0, fontSize: isMobile ? `${0.85 * scale}rem` : undefined }}>カード情報</h3>
@@ -9490,8 +9810,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                                     disabled={isDisabled}
                                     onClick={(e) => {
                                         e.stopPropagation(); // 手札折りたたみを防止
-                                        if (!isDisabled) {
-                                            dispatchAndSend({ type: 'TOGGLE_EXTRA_PP', playerId: currentPlayerId });
+                                        if (!isDisabled && !isAwaitingEcho()) {
+                                            // 望む状態を載せる（返事が遅れて押し直しても反転を重ねない）
+                                            dispatchAndSend({ type: 'TOGGLE_EXTRA_PP', playerId: currentPlayerId, active: !playerRef.current.extraPpActive });
                                         }
                                     }}
                                     style={{
@@ -9965,39 +10286,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                         </div>
                     )}
 
-                    {/* GAME START overlay - Rich Animation */}
-                    {isGameStartAnim && (
-                        <div style={{
-                            position: 'absolute', inset: 0, zIndex: 3000,
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            background: 'rgba(0,0,0,0.7)',
-                            pointerEvents: 'none',
-                            animation: 'fadeIn 0.2s ease-out'
-                        }}>
-                            <div style={{
-                                fontSize: `${3.5 * scale}rem`, fontWeight: 900,
-                                fontFamily: 'Tamanegi, sans-serif',
-                                background: 'linear-gradient(135deg, #ffd700, #ff6b6b, #ffd700)',
-                                WebkitBackgroundClip: 'text',
-                                WebkitTextFillColor: 'transparent',
-                                textShadow: 'none',
-                                filter: `drop-shadow(0 0 ${15 * scale}px rgba(255,215,0,0.8)) drop-shadow(0 0 ${30 * scale}px rgba(255,107,107,0.5))`,
-                                animation: 'gameStartPop 0.8s ease-out',
-                                letterSpacing: '0.2em'
-                            }}>
-                                決闘 開始！
-                            </div>
-
-                            <style>{`
-                            @keyframes gameStartPop {
-                                0% { transform: scale(0.3) rotate(-10deg); opacity: 0; }
-                                50% { transform: scale(1.2) rotate(5deg); opacity: 1; }
-                                70% { transform: scale(0.95) rotate(-2deg); }
-                                100% { transform: scale(1) rotate(0deg); opacity: 1; }
-                            }
-                        `}</style>
-                        </div>
-                    )}
 
                     {/* ========================================== */}
                     {/* PLAYER LEADER - Bottom center */}
@@ -10186,7 +10474,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                     }}>
                         {player.hand.map((c, i) => {
                             // Hide card in hand if it's currently being animated (playing)
-                            const isBeingPlayed = playingCardAnim !== null && playingCardAnim.sourceIndex === i;
+                            // Also keep a sent card hidden until the host's reply removes it from the hand.
+                            const isBeingPlayed = (playingCardAnim !== null && playingCardAnim.sourceIndex === i) ||
+                                (!!echoPending?.cardId && c.instanceId === echoPending.cardId) ||
+                                guestQueue.some(entry => entry.action.type === 'PLAY_CARD' && entry.sourceId === c.instanceId);
                             if (isBeingPlayed) {
                                 return null; // Don't render this card - it's shown in the animation overlay
                             }
@@ -11132,7 +11423,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                             {/* 3D Flip Card Container - This element receives the animation */}
                             <div
                                 className="play-card-flipper"
-                                onAnimationEnd={playingCardAnim.onComplete}
+                                onAnimationEnd={event => {
+                                    if (event.target === event.currentTarget) finishCardAnimation(playingCardAnim);
+                                }}
                                 style={{
                                     position: 'absolute',
                                     left: playingCardAnim.targetX,
@@ -11333,19 +11626,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                     <BattleOutro
                         isVictory={gameState.winnerId === currentPlayerId}
                         loserLeaderRef={gameState.winnerId === currentPlayerId ? opponentLeaderRef : playerLeaderRef}
-                        onComplete={() => {
-                            setShowBattleOutro(false);
-                            setOutroCompleted(true);
-                            setOutroPhase(null);
-                            setOutroShakeIntensity(0);
-
-                            // For CASUAL_MATCH/RANKED_MATCH, disconnect after game over
-                            // This prevents the "connection closed" alert when opponent leaves
-                            if ((gameMode === 'CASUAL_MATCH' || gameMode === 'RANKED_MATCH') && adapter) {
-                                console.log('[GameScreen] Disconnecting after game over (casual match)');
-                                adapter.disconnect();
-                            }
-                        }}
+                        onComplete={finishBattleOutro}
                         onPhaseChange={setOutroPhase}
                         onShakeIntensityChange={setOutroShakeIntensity}
                         scale={scale}
@@ -11361,6 +11642,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                             playerClass={player?.class || 'SENKA'}
                             isOnline={opponentType === 'ONLINE'}
                             isRoomMatch={gameMode === 'HOST' || gameMode === 'JOIN'}
+                            canRematch={!(opponentDisconnected && (gameMode === 'HOST' || gameMode === 'JOIN'))}
                             myRematchRequested={myRematchRequested}
                             opponentRematchRequested={opponentRematchRequested}
                             battleStats={{
@@ -11379,20 +11661,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTyp
                             scale={scale}
                             onRematch={(deckType: ClassType) => {
                                 if (opponentType === 'ONLINE') {
-                                    // Online mode: Send rematch request to opponent
+                                    if (!adapter?.isConnected() || rematchDeckRef.current) return;
+                                    rematchStartingRef.current = false;
+                                    rematchDeckRef.current = deckType;
                                     setMyRematchRequested(true);
-
-                                    if (opponentRematchRequested) {
-                                        // Both players want rematch - send accept and start
-                                        adapter?.send({ type: 'REMATCH_ACCEPT' });
-                                        startRematch(deckType);
-                                    } else {
-                                        // Only I want rematch - send request and wait
-                                        // Note: In online mode, deck change may need additional sync
-                                        adapter?.send({ type: 'REMATCH_REQUEST' });
-                                        // Store the selected deck for when opponent accepts
-                                        setCurrentPlayerClass(deckType);
-                                    }
+                                    adapter.send({ type: 'REMATCH_REQUEST', playerClass: deckType });
+                                    acceptRematchAsHost();
                                 } else {
                                     // CPU mode: Start new game with selected deck
                                     startRematch(deckType);

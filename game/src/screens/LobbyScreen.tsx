@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ClassType } from '../core/types';
 import { P2PAdapter } from '../network/P2PAdapter';
 import { NetworkAdapter } from '../network/types';
+import { PEER_TIMEOUT_MS } from '../network/peerConfig';
 
 interface LobbyScreenProps {
     gameMode: 'HOST' | 'JOIN';
@@ -22,104 +23,128 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     const [connected, setConnected] = useState(false);
     const [connecting, setConnecting] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [copied, setCopied] = useState(false);
-    const [opponentClass, setOpponentClass] = useState<ClassType | null>(null);
-    const [classSent, setClassSent] = useState(false);
+    const [copied, setCopied] = useState<string>();
+    const [attempt, setAttempt] = useState(0);
 
     const adapterRef = useRef<P2PAdapter | null>(null);
 
-    // Initialize network connection
     useEffect(() => {
-        const adapter = new P2PAdapter();
+        const adapter = new P2PAdapter(gameMode === 'HOST');
         adapterRef.current = adapter;
+        let handedOff = false;
+        let classTimer: ReturnType<typeof setTimeout> | undefined;
+        let startTimer: ReturnType<typeof setTimeout> | undefined;
+        const isCurrent = () => adapterRef.current === adapter && !handedOff;
 
-        const init = async () => {
-            try {
-                const id = await adapter.connect(gameMode === 'JOIN' ? targetRoomId : undefined);
+        const showError = (message: string) => {
+            if (!isCurrent()) return;
+            clearTimeout(classTimer);
+            clearTimeout(startTimer);
+            adapterRef.current = null;
+            adapter.disconnect();
+            setError(message);
+            setConnecting(false);
+            setConnected(false);
+        };
+
+        // Host before hand-off: an opponent who leaves (or never sends a class) frees only the seat.
+        // Keep the room and its spectators and wait for the next opponent.
+        const releaseSeat = () => {
+            if (!isCurrent()) return;
+            clearTimeout(classTimer);
+            clearTimeout(startTimer);
+            classTimer = undefined;
+            startTimer = undefined;
+            adapter.releaseOpponent();
+            setConnected(false);
+        };
+
+        const unsubscribeMessages = adapter.onMessage((message) => {
+            if (message.type !== 'CLASS_INFO' || !isCurrent() || startTimer !== undefined) return;
+            clearTimeout(classTimer);
+            startTimer = setTimeout(() => {
+                if (!isCurrent() || !adapter.isConnected()) return;
+                handedOff = true;
+                detachLobby();
+                onGameStart(adapter, message.playerClass);
+            }, 500);
+        }, (message) => message.type === 'CLASS_INFO');
+        const unsubscribeClose = adapter.onClose(() => {
+            if (gameMode === 'HOST') releaseSeat();
+            else showError('対戦相手との接続が切れました。');
+        });
+        const detachLobby = () => {
+            unsubscribeMessages();
+            unsubscribeClose();
+            adapter.onConnection(null);
+            adapter.onError(null);
+        };
+
+        adapter.onError((error) => showError(error.message));
+        adapter.onConnection(() => {
+            setConnected(true);
+            classTimer = setTimeout(() => {
+                if (gameMode === 'HOST') releaseSeat();
+                else showError('対戦相手の情報を受け取れませんでした。');
+            }, PEER_TIMEOUT_MS);
+            adapter.send({ type: 'CLASS_INFO', playerClass });
+        });
+
+        const roomId = targetRoomId?.trim();
+        if (gameMode === 'JOIN' && !roomId) {
+            showError('ルームIDを入力してください。');
+        } else {
+            void adapter.connect(gameMode === 'JOIN' ? roomId : undefined).then((id) => {
+                if (!isCurrent()) return;
                 setMyId(id);
                 setConnecting(false);
-
-                // Set up message handler for class exchange
-                adapter.onMessage((msg: any) => {
-                    console.log('[LobbyScreen] Received message:', msg);
-                    if (msg.type === 'CLASS_INFO') {
-                        console.log('[LobbyScreen] Received opponent class:', msg.playerClass);
-                        setOpponentClass(msg.playerClass as ClassType);
-                    }
-                });
-
-                // Set up connection callback
-                adapter.onConnection(() => {
-                    console.log('[LobbyScreen] Connection established!');
-                    setConnected(true);
-                });
-            } catch (e: any) {
-                console.error('[LobbyScreen] Connection error:', e);
-                setError(e.toString());
-                setConnecting(false);
-            }
-        };
-
-        init();
+            }).catch((error: Error) => showError(error.message));
+        }
 
         return () => {
-            // Only disconnect if not connected (i.e., user backed out before connecting)
-            // If connected, the adapter will be passed to GameScreen
-            if (!adapterRef.current?.isConnected()) {
-                adapter.disconnect();
-            }
+            clearTimeout(classTimer);
+            clearTimeout(startTimer);
+            if (adapterRef.current === adapter) adapterRef.current = null;
+            detachLobby();
+            if (!handedOff) adapter.disconnect();
         };
-    }, [gameMode, targetRoomId]);
+    }, [attempt, gameMode, targetRoomId, playerClass, onGameStart]);
 
-    // Send class info when connected
-    useEffect(() => {
-        if (connected && adapterRef.current && !classSent) {
-            console.log('[LobbyScreen] Sending class info:', playerClass);
-            // Small delay to ensure both sides have their message handlers ready
-            setTimeout(() => {
-                adapterRef.current?.send({ type: 'CLASS_INFO', playerClass });
-                setClassSent(true);
-            }, 100);
-        }
-    }, [connected, playerClass, classSent]);
+    const handleRetry = () => {
+        setMyId('');
+        setCopied(undefined);
+        setConnected(false);
+        setConnecting(true);
+        setError(null);
+        setAttempt(previous => previous + 1);
+    };
 
-    // When connection is established AND class info exchanged, start the game
-    useEffect(() => {
-        if (connected && adapterRef.current && opponentClass) {
-            // Short delay to show "Connected!" message before transitioning
-            const timer = setTimeout(() => {
-                console.log('[LobbyScreen] Starting game with opponent class:', opponentClass);
-                onGameStart(adapterRef.current!, opponentClass);
-            }, 500);
-            return () => clearTimeout(timer);
-        }
-    }, [connected, onGameStart, opponentClass]);
-
-    const handleCopy = async () => {
-        if (myId) {
+    const handleCopy = async (id: string) => {
+        if (id) {
             try {
                 // Try modern Clipboard API first
                 if (navigator.clipboard && window.isSecureContext) {
-                    await navigator.clipboard.writeText(myId);
+                    await navigator.clipboard.writeText(id);
                 } else {
                     // Fallback for non-HTTPS or older browsers
                     const textArea = document.createElement('textarea');
-                    textArea.value = myId;
+                    textArea.value = id;
                     textArea.style.position = 'fixed';
                     textArea.style.left = '-999999px';
                     textArea.style.top = '-999999px';
                     document.body.appendChild(textArea);
                     textArea.focus();
                     textArea.select();
-                    document.execCommand('copy');
+                    const didCopy = document.execCommand('copy');
                     document.body.removeChild(textArea);
+                    if (!didCopy) throw new Error('Clipboard copy failed');
                 }
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2000);
+                setCopied(id);
+                setTimeout(() => setCopied(current => current === id ? undefined : current), 2000);
             } catch (e) {
                 console.error('Failed to copy:', e);
                 // Show ID in alert as last resort
-                alert(`Room ID: ${myId}\n\n(コピーに失敗しました。手動でコピーしてください)`);
+                alert(`${id}\n\n手動でコピーしてください。`);
             }
         }
     };
@@ -151,7 +176,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 fontFamily: 'Tamanegi, sans-serif',
                 letterSpacing: '2px'
             }}>
-                {gameMode === 'HOST' ? '対戦相手を待っています' : '接続中...'}
+                {error ? '接続できませんでした' : gameMode === 'HOST' ? '対戦相手を待っています' : '接続中...'}
             </h1>
 
             {/* Status Display */}
@@ -168,8 +193,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 {/* Error State */}
                 {error && (
                     <div style={{ color: '#ff6b6b', fontSize: '1.2rem', textAlign: 'center', fontFamily: 'Tamanegi, sans-serif' }}>
-                        <p>接続エラーが発生しました</p>
                         <p style={{ fontSize: '0.9rem', opacity: 0.7 }}>{error}</p>
+                        <button type="button" onClick={handleRetry} style={{
+                            fontSize: '1rem', padding: '0.8rem 2rem', marginTop: '0.5rem',
+                            background: 'transparent', border: '1px solid #e94560', color: '#fff',
+                            cursor: 'pointer', borderRadius: '4px', fontFamily: 'Tamanegi, sans-serif'
+                        }}>
+                            {gameMode === 'HOST' ? 'ルームを作り直す' : 'もう一度接続する'}
+                        </button>
                     </div>
                 )}
 
@@ -193,44 +224,18 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 {/* HOST: Waiting for opponent with Room ID */}
                 {gameMode === 'HOST' && myId && !connecting && !connected && !error && (
                     <>
-                        <div style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: '0.5rem'
-                        }}>
-                            <p style={{ fontSize: '1rem', opacity: 0.7, fontFamily: 'Tamanegi, sans-serif' }}>ルームID:</p>
-                            <div style={{
-                                fontSize: '2rem',
-                                fontFamily: 'monospace',
-                                fontWeight: 'bold',
-                                padding: '0.5rem 1rem',
-                                background: 'rgba(233, 69, 96, 0.2)',
-                                borderRadius: '8px',
-                                border: '1px solid #e94560',
-                                letterSpacing: '2px'
-                            }}>
-                                {myId}
+                        {[
+                            ['対戦用ID', adapterRef.current?.getBattleInvite(myId) ?? ''],
+                            ['観戦用ID', myId],
+                        ].map(([label, id]) => (
+                            <div key={label} style={{ display: 'grid', gap: '0.4rem', justifyItems: 'center' }}>
+                                <strong>{label}</strong>
+                                <code style={{ userSelect: 'text', overflowWrap: 'anywhere' }}>{id}</code>
+                                <button type="button" onClick={() => void handleCopy(id)}>
+                                    {copied === id ? 'コピーしました' : `${label}をコピー`}
+                                </button>
                             </div>
-                        </div>
-
-                        <button
-                            onClick={handleCopy}
-                            style={{
-                                fontSize: '1rem',
-                                padding: '0.8rem 2rem',
-                                background: copied ? '#48bb78' : 'transparent',
-                                border: '2px solid ' + (copied ? '#48bb78' : '#e94560'),
-                                color: '#fff',
-                                cursor: 'pointer',
-                                transition: 'all 0.3s',
-                                borderRadius: '4px',
-                                fontWeight: 'bold',
-                                fontFamily: 'Tamanegi, sans-serif'
-                            }}
-                        >
-                            {copied ? '✓ コピーしました！' : 'ルームIDをコピー'}
-                        </button>
+                        ))}
 
                         <div style={{
                             display: 'flex',
@@ -252,20 +257,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     </>
                 )}
 
-                {/* JOIN: Waiting for connection */}
-                {gameMode === 'JOIN' && !connecting && !connected && !error && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <div className="loading-spinner" style={{
-                            width: '20px',
-                            height: '20px',
-                            border: '2px solid rgba(233, 69, 96, 0.3)',
-                            borderTop: '2px solid #e94560',
-                            borderRadius: '50%',
-                            animation: 'spin 1s linear infinite'
-                        }} />
-                        <span style={{ fontFamily: 'Tamanegi, sans-serif' }}>ルーム {targetRoomId} に接続中...</span>
-                    </div>
-                )}
 
                 {/* Connected State */}
                 {connected && (

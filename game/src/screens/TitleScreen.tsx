@@ -6,6 +6,7 @@ import { GalleryRelatedCardScreen } from './GalleryRelatedCardScreen';
 import { MOCK_CARDS, SENKA_DECK_TEMPLATE, AJA_DECK_TEMPLATE, YORUKA_DECK_TEMPLATE, TSUBUMARU_DECK_TEMPLATE } from '../core/engine';
 import { getAllClassRatings, updatePlayerName, getAllClassRankings, RankingEntry } from '../firebase/playerData';
 import { getRankFromRating, RANK_DISPLAY_NAMES, ClassRating, RankType } from '../firebase/rating';
+import { parseBattleInvite } from '../network/peerConfig';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
 const getAssetUrl = (path: string): string => {
@@ -45,6 +46,7 @@ type GalleryView = 'class' | 'card-list' | 'card-detail' | 'related-card';
 
 interface TitleScreenProps {
     onStartConfig: (mode: 'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH' | 'RANDOM_MATCH', roomId?: string, classType?: ClassType, aiDifficulty?: AIDifficulty, opponentClass?: ClassType) => void;
+    onSpectate: (roomId: string) => void;
     audioSettings: AudioSettings;
     onAudioSettingsChange: (settings: Partial<AudioSettings>) => void;
     playerId?: string | null; // 将来的にレート表示等で使用予定
@@ -63,6 +65,7 @@ interface TitleScreenProps {
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
     onStartConfig,
+    onSpectate,
     audioSettings,
     onAudioSettingsChange,
     playerId,
@@ -105,6 +108,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     const [isFading, setIsFading] = useState(false); // タブ切り替えのフェードアニメーション用
     const [showJoinInput, setShowJoinInput] = useState(false);
     const [joinId, setJoinId] = useState('');
+    const [joinNotice, setJoinNotice] = useState('');
+    const trimmedJoinId = joinId.trim();
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
     // ギャラリーの状態
@@ -519,7 +524,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     // クラス選択完了ハンドラー（非CPU戦用：1クラス選択で即開始）
     const handleClassSelected = (classType: ClassType) => {
         setShowingClassSelect(false);
-        const roomIdToPass = classSelectMode === 'JOIN' ? joinId : undefined;
+        const roomIdToPass = classSelectMode === 'JOIN' ? trimmedJoinId : undefined;
         const difficultyToPass = classSelectMode === 'CPU' ? classSelectDifficulty : undefined;
         onStartConfig(classSelectMode, roomIdToPass, classType, difficultyToPass);
         setShowJoinInput(false);
@@ -1282,9 +1287,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: `${1 * scale}rem`, alignItems: 'center' }}>
                                     <input
                                         type="text"
-                                        placeholder="ルームIDを入力"
+                                        placeholder="対戦用ID・観戦用ID"
                                         value={joinId}
-                                        onChange={(e) => setJoinId(e.target.value)}
+                                        onChange={(e) => { setJoinId(e.target.value); setJoinNotice(''); }}
                                         style={{
                                             padding: `${0.8 * scale}rem`,
                                             fontSize: `${1 * scale}rem`,
@@ -1313,22 +1318,51 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                                             戻る
                                         </button>
                                         <button
-                                            onClick={() => handleStartClassSelect('JOIN', joinId)}
-                                            disabled={!joinId}
+                                            onClick={() => {
+                                                if (!parseBattleInvite(trimmedJoinId)) {
+                                                    setJoinNotice('観戦用IDなら「観戦する」を選んでください。');
+                                                    return;
+                                                }
+                                                handleStartClassSelect('JOIN', trimmedJoinId);
+                                            }}
+                                            disabled={!trimmedJoinId}
                                             style={{
                                                 padding: `${0.6 * scale}rem ${1.5 * scale}rem`,
                                                 fontSize: `${1 * scale}rem`,
-                                                background: joinId ? '#a855f7' : '#333',
+                                                background: trimmedJoinId ? '#a855f7' : '#333',
                                                 border: 'none',
                                                 borderRadius: 6 * scale,
                                                 color: 'white',
-                                                cursor: joinId ? 'pointer' : 'not-allowed',
-                                                opacity: joinId ? 1 : 0.5,
+                                                cursor: trimmedJoinId ? 'pointer' : 'not-allowed',
+                                                opacity: trimmedJoinId ? 1 : 0.5,
                                             }}
                                         >
                                             接続
                                         </button>
+                                        <button
+                                            onClick={() => {
+                                                if (parseBattleInvite(trimmedJoinId)) {
+                                                    setJoinNotice('観戦用IDを入力してください。');
+                                                    return;
+                                                }
+                                                onSpectate(trimmedJoinId);
+                                            }}
+                                            disabled={!trimmedJoinId}
+                                            style={{
+                                                padding: `${0.6 * scale}rem ${1.5 * scale}rem`,
+                                                fontSize: `${1 * scale}rem`,
+                                                background: 'transparent',
+                                                border: '1px solid #a855f7',
+                                                borderRadius: 6 * scale,
+                                                color: 'white',
+                                                cursor: trimmedJoinId ? 'pointer' : 'not-allowed',
+                                                opacity: trimmedJoinId ? 1 : 0.5,
+                                            }}
+                                        >
+                                            観戦する
+                                        </button>
                                     </div>
+                                    {joinNotice && <p role="status">{joinNotice}</p>}
                                 </div>
                             )}
                         </div>

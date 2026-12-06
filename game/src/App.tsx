@@ -50,7 +50,7 @@ const loadAudioSettings = (): AudioSettings => {
     }
 };
 
-type Screen = 'TITLE' | 'CLASS_SELECT' | 'LOBBY' | 'MATCHMAKING' | 'GAME' |
+type Screen = 'TITLE' | 'CLASS_SELECT' | 'LOBBY' | 'MATCHMAKING' | 'GAME' | 'SPECTATE' |
                 'REGISTER' | 'LOGIN' | 'PROFILE';
 type GameMode = 'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH' | 'RANDOM_MATCH';
 
@@ -544,6 +544,10 @@ function App() {
             {currentScreen === 'TITLE' && (
                 <TitleScreen
                     onStartConfig={handleTitleConfig}
+                    onSpectate={id => {
+                        setRoomId(id);
+                        setCurrentScreen('SPECTATE');
+                    }}
                     audioSettings={audioSettings}
                     onAudioSettingsChange={updateAudioSettings}
                     playerId={playerId}
@@ -619,6 +623,9 @@ function App() {
                     opponentRating={opponentRating}
                     opponentName={opponentName}
                 />
+            )}
+            {currentScreen === 'SPECTATE' && (
+                <GameScreen gameMode="SPECTATE" targetRoomId={roomId} onLeave={() => backToTitle(true)} />
             )}
             {currentScreen === 'REGISTER' && (
                 <RegisterScreen

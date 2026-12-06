@@ -1,0 +1,180 @@
+.spectator-screen {
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    color: #f7f2e7;
+    background: radial-gradient(ellipse at center, #263c48, #131a29 78%);
+    font-size: clamp(12px, 2.6dvh, 16px);
+}
+
+.spectator-header {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    padding: 6px clamp(10px, 2vw, 32px);
+    border-bottom: 1px solid #ffffff26;
+    background: #151c2b;
+}
+
+.spectator-header span {
+    justify-self: end;
+    font-variant-numeric: tabular-nums;
+}
+
+.spectator-header button {
+    justify-self: start;
+    padding: 4px 12px;
+    color: inherit;
+    font: inherit;
+    background: #263343;
+    border: 1px solid #ffffff38;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.spectator-waiting {
+    align-self: center;
+    justify-self: center;
+}
+
+.spectator-table {
+    --spectator-card-height: min(23dvh, 18vw, 180px);
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+    width: min(100%, 1180px);
+    justify-self: center;
+}
+
+.spectator-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-items: center;
+    padding-inline: clamp(6px, 1.8vw, 24px);
+    gap: 0 clamp(5px, 1.3vw, 16px);
+}
+
+.spectator-side:not(.spectator-side-near) {
+    grid-template-rows: auto minmax(0, 1fr);
+}
+
+.spectator-side:not(.spectator-side-near) .spectator-hand {
+    grid-row: 1;
+}
+
+.spectator-side:not(.spectator-side-near) > :is(.spectator-board, .spectator-leader, .spectator-piles) {
+    grid-row: 2;
+}
+
+.spectator-leader {
+    grid-column: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.spectator-leader > img:first-child {
+    width: clamp(28px, 10dvh, 74px);
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 2px solid #687583;
+}
+
+.spectator-side-active .spectator-leader > img:first-child {
+    border-color: #eecb79;
+    box-shadow: 0 0 10px #eecb7980;
+}
+
+.spectator-board {
+    grid-column: 2;
+    display: flex;
+    gap: clamp(3px, .7vw, 10px);
+}
+
+.spectator-slot {
+    width: calc(var(--spectator-card-height) * .7);
+    height: var(--spectator-card-height);
+    box-sizing: border-box;
+    border: 1px solid #ffffff31;
+    border-radius: 8px;
+    background: #080b1433;
+    pointer-events: none;
+}
+
+.spectator-piles {
+    grid-column: 3;
+    justify-self: end;
+    position: relative;
+    white-space: nowrap;
+}
+
+.spectator-piles summary {
+    cursor: pointer;
+}
+
+.spectator-piles details > :is(ul, span) {
+    position: absolute;
+    z-index: 2;
+    right: 0;
+    width: max-content;
+    max-width: min(55vw, 22em);
+    max-height: 29dvh;
+    overflow: auto;
+    margin: 2px 0;
+    padding: 8px 12px;
+    list-style: none;
+    white-space: normal;
+    background: #131c2c;
+    border: 1px solid #687583;
+    border-radius: 6px;
+}
+
+.spectator-side-near .spectator-piles details > :is(ul, span) {
+    bottom: 100%;
+}
+
+.spectator-hand {
+    grid-column: 2;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 3px;
+    min-height: 8dvh;
+    padding-block: 2px;
+}
+
+.spectator-hand span {
+    margin-right: 5px;
+}
+
+.spectator-hand img {
+    height: min(9dvh, 46px);
+    aspect-ratio: .7;
+    object-fit: cover;
+    border: 1px solid #b1a78e;
+    border-radius: 4px;
+}
+
+.spectator-turn {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 12px;
+    padding: 3px 8px;
+    border-block: 1px solid #ffffff27;
+    background: #101a26bb;
+    color: #f8daa3;
+}
+
+.spectator-stamp {
+    position: absolute;
+    z-index: 1;
+    left: 55%;
+    width: clamp(48px, 20dvh, 148px);
+    pointer-events: none;
+}

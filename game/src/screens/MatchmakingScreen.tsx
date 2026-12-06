@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import Peer, { DataConnection } from 'peerjs';
+import { PeerErrorType, type PeerError } from 'peerjs';
+import type Peer from 'peerjs';
+import type { DataConnection } from 'peerjs';
 import { ClassType } from '../core/types';
-import { matchmakingManager, MatchResult, MatchmakingStatus, MatchType } from '../firebase/matchmaking';
+import { MatchmakingManager, MatchmakingStatus, MatchType } from '../firebase/matchmaking';
 import { NetworkAdapter } from '../network/types';
 import { PeerJSAdapter } from '../network/PeerJSAdapter';
+import { createMatchPeer, PEER_TIMEOUT_MS } from '../network/peerConfig';
 import { getClassRating } from '../firebase/playerData';
 import { getRankFromRating, RANK_DISPLAY_NAMES, RankType } from '../firebase/rating';
 
@@ -42,11 +45,8 @@ export const MatchmakingScreen: React.FC<MatchmakingScreenProps> = ({
     const [statusMessage, setStatusMessage] = useState('接続準備中...');
     const [surrenderCooldownRemaining, setSurrenderCooldownRemaining] = useState<number>(0); // Task 4: 降参クールダウン残り時間（秒）
     const [searchTime, setSearchTime] = useState(0);
-    const peerRef = useRef<Peer | null>(null);
-    const connectionRef = useRef<DataConnection | null>(null);
-    const matchResultRef = useRef<MatchResult | null>(null);
-    const isHostRef = useRef(false);
-    const isGameStartingRef = useRef(false); // ゲーム開始フラグ（cleanup時にPeer破棄をスキップするため）
+    const [attempt, setAttempt] = useState(0);
+    const stopAttemptRef = useRef<(() => void) | null>(null);
 
     // レーティング（ランクマッチ用）
     const [myRating, setMyRating] = useState<number>(0);
@@ -88,241 +88,208 @@ export const MatchmakingScreen: React.FC<MatchmakingScreenProps> = ({
         return () => clearInterval(interval);
     }, [surrenderCooldownRemaining > 0]);
 
-    // 検索時間のカウントアップ + タイムアウト処理
     useEffect(() => {
-        if (status !== 'searching') return;
+        const manager = new MatchmakingManager();
+        let active = true;
+        let handedOff = false;
+        let peer: Peer | undefined;
+        let connection: DataConnection | undefined;
+        let adapter: PeerJSAdapter | undefined;
+        let unsubscribeInfo: (() => void) | undefined;
+        let phaseTimer: ReturnType<typeof setTimeout> | undefined;
+        let retryTimer: ReturnType<typeof setTimeout> | undefined;
+        let searchTicker: ReturnType<typeof setInterval> | undefined;
+        let currentMyRating = 0;
+        let connectingToOpponent = false;
+        let peerReady = false;
 
-        const interval = setInterval(() => {
-            setSearchTime(prev => {
-                const newTime = prev + 1;
-                // 60秒でタイムアウト
-                if (newTime >= 60) {
-                    setStatus('error');
-                    setStatusMessage('マッチングがタイムアウトしました');
-                    matchmakingManager.cancelMatchmaking();
-                    if (connectionRef.current) {
-                        connectionRef.current.close();
-                    }
-                    if (peerRef.current) {
-                        peerRef.current.destroy();
-                    }
-                }
-                return newTime;
+        const stop = () => {
+            clearTimeout(retryTimer);
+            if (!active) return;
+            active = false;
+            clearTimeout(phaseTimer);
+            clearInterval(searchTicker);
+            unsubscribeInfo?.();
+            peer?.off('error', onPeerError);
+            peer?.off('disconnected', onPeerDisconnected);
+            void manager.cancelMatchmaking();
+            if (!handedOff) {
+                if (adapter) adapter.disconnect();
+                else peer?.destroy();
+            }
+        };
+        stopAttemptRef.current = stop;
+
+        const finishWithError = (message: string) => {
+            if (!active) return;
+            stop();
+            setStatus('error');
+            setStatusMessage(message);
+        };
+        const retry = (message = '接続できなかったため、対戦相手を探し直します…') => {
+            if (!active) return;
+            stop();
+            setStatus('idle');
+            setStatusMessage(message);
+            retryTimer = setTimeout(() => setAttempt(previous => previous + 1), 800);
+        };
+        const onPeerError = (error: PeerError<string>) => {
+            console.warn('[Matchmaking] Peer error:', error);
+            if (error.type === PeerErrorType.WebRTC) return;
+            if (peerReady) retry();
+            else finishWithError('通信サーバーに接続できませんでした。');
+        };
+        const onPeerDisconnected = () => {
+            if (peerReady) retry();
+            else finishWithError('通信サーバーとの接続が切れました。');
+        };
+        const waitForOpponentConnection = (message: string) => {
+            setStatus('matched');
+            setStatusMessage(message);
+            if (connectingToOpponent) return;
+            connectingToOpponent = true;
+            clearInterval(searchTicker);
+            clearTimeout(phaseTimer);
+            phaseTimer = setTimeout(retry, PEER_TIMEOUT_MS);
+        };
+
+        const attachConnection = (currentPeer: Peer, conn: DataConnection, isHost: boolean) => {
+            connection = conn;
+            waitForOpponentConnection('対戦相手に接続中…');
+            const gameAdapter = new PeerJSAdapter(currentPeer, conn, isHost);
+            adapter = gameAdapter;
+            const sendPlayerInfo = () => gameAdapter.send({
+                type: 'PLAYER_INFO',
+                playerName,
+                playerClass,
+                playerId: matchType === 'ranked' ? playerId ?? undefined : undefined,
+                rating: matchType === 'ranked' ? currentMyRating : undefined,
             });
-        }, 1000);
 
-        return () => clearInterval(interval);
-    }, [status]);
+            const onConnectionError = (error: Error) => {
+                console.warn('[Matchmaking] Data connection error:', error);
+                retry();
+            };
+            conn.on('error', onConnectionError);
+            conn.on('close', retry);
+            if (!isHost) conn.once('open', sendPlayerInfo);
 
-    // PeerJS初期化とマッチメイキング開始
-    useEffect(() => {
-        let isMounted = true;
-        let currentMyRating = 0; // 自分のレート（ランクマッチ用）
+            unsubscribeInfo = gameAdapter.onMessage((info) => {
+                if (!active) return;
+                if (info.type === 'MATCH_FULL' && !isHost) {
+                    retry('対戦席が埋まったため、探し直します…');
+                    return;
+                }
+                if (info.type !== 'PLAYER_INFO') return;
+                handedOff = true;
+                if (isHost) sendPlayerInfo();
+                conn.off('close', retry);
+                conn.off('error', onConnectionError);
+                if (matchType === 'ranked') setOpponentRating(info.rating);
+                stop();
+                onGameStart(gameAdapter, info.playerClass, isHost, info.playerId, info.rating, info.playerName);
+            }, (message) => message.type === 'PLAYER_INFO' || message.type === 'MATCH_FULL');
+        };
 
         const initMatchmaking = async () => {
-            try {
-                // Task 4: ランクマッチの場合、降参クールダウンをチェック
-                if (matchType === 'ranked') {
-                    const cooldownEndStr = localStorage.getItem('rankedSurrenderCooldownEnd');
-                    if (cooldownEndStr) {
-                        const cooldownEnd = parseInt(cooldownEndStr, 10);
-                        const remaining = cooldownEnd - Date.now();
-                        if (remaining > 0) {
-                            setStatus('error');
-                            const remainingSeconds = Math.ceil(remaining / 1000);
-                            setSurrenderCooldownRemaining(remainingSeconds);
-                            setStatusMessage(`降参ペナルティ中です。残り${Math.ceil(remainingSeconds / 60)}分お待ちください。`);
-                            console.log('%c[Matchmaking] Surrender cooldown active', 'background: #ff0000; color: #ffffff;', {
-                                remainingMs: remaining,
-                                remainingMin: Math.ceil(remaining / 60000)
-                            });
-                            return;
-                        } else {
-                            // クールダウン終了、データをクリア
-                            localStorage.removeItem('rankedSurrenderCooldownEnd');
-                            localStorage.removeItem('rankedSurrenderTimestamps');
-                        }
-                    }
+            setStatus('idle');
+            setStatusMessage('接続準備中…');
+            if (matchType === 'ranked') {
+                const cooldownEnd = localStorage.getItem('rankedSurrenderCooldownEnd');
+                const remaining = Number(cooldownEnd) - Date.now();
+                if (remaining > 0) {
+                    const seconds = Math.ceil(remaining / 1000);
+                    setSurrenderCooldownRemaining(seconds);
+                    finishWithError(`降参ペナルティ中です。残り${Math.ceil(seconds / 60)}分お待ちください。`);
+                    return;
                 }
-
-                // ランクマッチの場合、自分のレートを取得
-                if (matchType === 'ranked' && playerId) {
-                    try {
-                        const classRating = await getClassRating(playerId, playerClass);
-                        currentMyRating = classRating.rating;
-                        setMyRating(currentMyRating);
-                    } catch (error) {
-                        console.error('[Matchmaking] Failed to get rating:', error);
-                    }
+                if (cooldownEnd) {
+                    localStorage.removeItem('rankedSurrenderCooldownEnd');
+                    localStorage.removeItem('rankedSurrenderTimestamps');
                 }
+            }
 
-                // PeerJS初期化
-                const peer = new Peer({
-                    debug: 1,
-                    config: {
-                        iceServers: [
-                            { urls: 'stun:stun.l.google.com:19302' },
-                            { urls: 'stun:stun1.l.google.com:19302' }
-                        ]
-                    }
-                });
+            setSearchTime(0);
+            setOpponentRating(undefined);
+            phaseTimer = setTimeout(() => finishWithError('接続の準備がタイムアウトしました。'), PEER_TIMEOUT_MS);
+            if (matchType === 'ranked' && playerId) {
+                try {
+                    const classRating = await getClassRating(playerId, playerClass);
+                    if (!active) return;
+                    currentMyRating = classRating.rating;
+                    setMyRating(currentMyRating);
+                } catch (error) {
+                    console.error('[Matchmaking] Failed to get rating:', error);
+                }
+            }
+            if (!active) return;
 
-                peerRef.current = peer;
-
-                // Peer準備完了を待つ
-                await new Promise<void>((resolve, reject) => {
-                    peer.on('open', () => resolve());
-                    peer.on('error', (err) => reject(err));
-                });
-
-                if (!isMounted) return;
-
-                const myPeerId = peer.id;
-                console.log('[Matchmaking] My PeerJS ID:', myPeerId);
-
-                // HOSTとして待っている場合、相手からの接続を受け付ける
-                peer.on('connection', (conn) => {
-                    console.log('[Matchmaking] Incoming connection from:', conn.peer);
-                    connectionRef.current = conn;
-
-                    conn.on('open', () => {
-                        console.log('[Matchmaking] Connection opened (as HOST)');
-                        // 相手の情報を受信
-                        conn.on('data', (data: any) => {
-                            if (data.type === 'PLAYER_INFO') {
-                                console.log('[Matchmaking] Received player info:', data);
-                                // 自分の情報を送信
-                                conn.send({
-                                    type: 'PLAYER_INFO',
-                                    playerName,
-                                    playerClass,
-                                    playerId: matchType === 'ranked' ? playerId : undefined,
-                                    rating: matchType === 'ranked' ? currentMyRating : undefined
-                                });
-
-                                // 相手のレートを保存
-                                if (isMounted && matchType === 'ranked') {
-                                    setOpponentRating(data.rating);
-                                }
-
-                                // ゲーム開始
-                                isGameStartingRef.current = true; // cleanup時にPeer破棄をスキップ
-                                const adapter = new PeerJSAdapter(peer, conn, true);
-                                onGameStart(adapter, data.playerClass, true, data.playerId, data.rating, data.playerName);
-                            }
+            const currentPeer = createMatchPeer();
+            peer = currentPeer;
+            currentPeer.on('error', onPeerError);
+            currentPeer.on('disconnected', onPeerDisconnected);
+            currentPeer.on('connection', (conn) => {
+                if (conn.metadata?.role === 'spectator' || !active || !peerReady || connection) {
+                    if ((active || handedOff) && peerReady && connection && conn.metadata?.role === 'matchmaking') {
+                        const timeout = setTimeout(() => conn.close(), PEER_TIMEOUT_MS);
+                        conn.on('close', () => clearTimeout(timeout));
+                        conn.on('error', () => { clearTimeout(timeout); conn.close(); });
+                        conn.once('open', () => {
+                            conn.send({ type: 'MATCH_FULL' });
+                            conn.close({ flush: true });
                         });
-                    });
-                });
+                    } else {
+                        conn.close();
+                    }
+                    return;
+                }
+                attachConnection(currentPeer, conn, true);
+            });
 
-                // マッチメイキング開始
-                matchmakingManager.startMatchmaking(
-                    myPeerId,
-                    playerName,
-                    playerClass,
-                    matchType,
+            currentPeer.once('open', (id) => {
+                if (!active) return;
+                peerReady = true;
+                void manager.startMatchmaking(
+                    id, playerName, playerClass, matchType,
                     (newStatus) => {
-                        if (!isMounted) return;
-                        setStatus(newStatus);
+                        if (!active) return;
                         switch (newStatus) {
                             case 'searching':
-                                setStatusMessage('対戦相手を探しています...');
+                                setStatus('searching');
+                                setStatusMessage('対戦相手を探しています…');
+                                clearTimeout(phaseTimer);
+                                phaseTimer = setTimeout(() => finishWithError('マッチングがタイムアウトしました。'), 60_000);
+                                searchTicker = setInterval(() => setSearchTime(previous => previous + 1), 1000);
                                 break;
                             case 'matched':
-                                setStatusMessage('マッチング成功！接続中...');
+                                if (!connection) waitForOpponentConnection('対戦相手の接続を待っています…');
                                 break;
                             case 'error':
-                                setStatusMessage('エラーが発生しました');
+                                finishWithError('対戦相手を探せませんでした。');
                                 break;
                         }
                     },
-                    async (result) => {
-                        if (!isMounted) return;
-                        console.log('[Matchmaking] Match found:', result);
-                        matchResultRef.current = result;
-                        isHostRef.current = result.isHost;
-
-                        if (result.isHost) {
-                            // HOST側: 相手からの接続を待つ（上のpeer.on('connection')で処理）
-                            setStatusMessage('相手の接続を待っています...');
-                        } else {
-                            // JOIN側: 相手に接続
-                            setStatusMessage('相手に接続中...');
-                            const conn = peer.connect(result.peerId, { reliable: true });
-                            connectionRef.current = conn;
-
-                            conn.on('open', () => {
-                                console.log('[Matchmaking] Connection opened (as JOIN)');
-                                // 自分の情報を送信
-                                conn.send({
-                                    type: 'PLAYER_INFO',
-                                    playerName,
-                                    playerClass,
-                                    playerId: matchType === 'ranked' ? playerId : undefined,
-                                    rating: matchType === 'ranked' ? currentMyRating : undefined
-                                });
-
-                                // 相手の情報を受信
-                                conn.on('data', (data: any) => {
-                                    if (data.type === 'PLAYER_INFO') {
-                                        console.log('[Matchmaking] Received player info:', data);
-
-                                        // 相手のレートを保存
-                                        if (isMounted && matchType === 'ranked') {
-                                            setOpponentRating(data.rating);
-                                        }
-
-                                        isGameStartingRef.current = true; // cleanup時にPeer破棄をスキップ
-                                        const adapter = new PeerJSAdapter(peer, conn, false);
-                                        onGameStart(adapter, data.playerClass, false, data.playerId, data.rating, data.playerName);
-                                    }
-                                });
-                            });
-
-                            conn.on('error', (err) => {
-                                console.error('[Matchmaking] Connection error:', err);
-                                setStatus('error');
-                                setStatusMessage('接続に失敗しました');
-                            });
-                        }
+                    (result) => {
+                        if (!active || connection) return;
+                        const conn = currentPeer.connect(result.peerId, { reliable: true, metadata: { role: 'matchmaking' } });
+                        if (conn && active) attachConnection(currentPeer, conn, false);
+                        else retry();
                     },
-                    matchType === 'ranked' && playerId ? playerId : undefined,
+                    matchType === 'ranked' ? playerId ?? undefined : undefined,
                     matchType === 'ranked' ? currentMyRating : undefined
                 );
-
-            } catch (error) {
-                console.error('[Matchmaking] Init error:', error);
-                if (isMounted) {
-                    setStatus('error');
-                    setStatusMessage('初期化に失敗しました');
-                }
-            }
+            });
         };
 
-        initMatchmaking();
+        void initMatchmaking().catch((error) => {
+            console.error('[Matchmaking] Init error:', error);
+            finishWithError('接続の準備に失敗しました。');
+        });
+        return stop;
+    }, [attempt, matchType, playerClass, playerName, playerId, onGameStart]);
 
-        return () => {
-            isMounted = false;
-            matchmakingManager.cancelMatchmaking();
-            // ゲーム開始時はPeer接続を維持（GameScreenに引き継ぐため）
-            if (!isGameStartingRef.current) {
-                if (connectionRef.current) {
-                    connectionRef.current.close();
-                }
-                if (peerRef.current) {
-                    peerRef.current.destroy();
-                }
-            }
-        };
-    }, [matchType, playerClass, playerName, playerId, onGameStart]);
-
-    const handleCancel = async () => {
-        await matchmakingManager.cancelMatchmaking();
-        if (connectionRef.current) {
-            connectionRef.current.close();
-        }
-        if (peerRef.current) {
-            peerRef.current.destroy();
-        }
+    const handleCancel = () => {
+        stopAttemptRef.current?.();
         onCancel();
     };
 
@@ -482,6 +449,12 @@ export const MatchmakingScreen: React.FC<MatchmakingScreenProps> = ({
             )}
 
             {/* エラー時の戻るボタン */}
+            {status === 'error' && surrenderCooldownRemaining === 0 && (
+                <button type="button" onClick={() => setAttempt(previous => previous + 1)}
+                    style={{ padding: '0.8rem 2rem', marginBottom: '0.7rem', cursor: 'pointer' }}>
+                    もう一度探す
+                </button>
+            )}
             {status === 'error' && (
                 <button
                     onClick={onCancel}

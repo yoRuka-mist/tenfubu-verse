@@ -1,16 +1,18 @@
 import Peer, { DataConnection } from 'peerjs';
 import { NetworkAdapter, NetworkMessage } from './types';
+import { MessageInbox } from './MessageInbox';
 
 /**
- * PeerJSAdapter - 既存のPeerとDataConnectionを使ってNetworkAdapterを実装
- * MatchmakingScreenなど、外部で既にPeer接続が確立されている場合に使用
+ * 外部で用意したPeerとDataConnectionを使い、チャネルが開く前から受信を準備する。
  */
 export class PeerJSAdapter implements NetworkAdapter {
     private peer: Peer;
     private conn: DataConnection;
     public isHost: boolean = false;
-    private messageCallback: ((msg: NetworkMessage) => void) | null = null;
+    private readonly inbox = new MessageInbox();
     private closeCallback: (() => void) | null = null;
+    private closedBeforeListener = false;
+    private disposed = false;
 
     constructor(peer: Peer, conn: DataConnection, isHost: boolean = false) {
         this.peer = peer;
@@ -19,15 +21,15 @@ export class PeerJSAdapter implements NetworkAdapter {
 
         // Setup connection event handlers
         conn.on('data', (data) => {
-            if (this.messageCallback) {
-                this.messageCallback(data as NetworkMessage);
-            }
+            if (!this.disposed) this.inbox.receive(data as NetworkMessage);
         });
 
         conn.on('close', () => {
-            console.log('[PeerJSAdapter] Connection closed');
+            if (this.disposed) return;
             if (this.closeCallback) {
                 this.closeCallback();
+            } else {
+                this.closedBeforeListener = true;
             }
         });
 
@@ -35,16 +37,24 @@ export class PeerJSAdapter implements NetworkAdapter {
     }
 
     async connect(_targetId?: string): Promise<string> {
-        // Already connected - just return the peer ID
+        // The caller owns signaling and DataConnection setup.
         return this.peer.id;
     }
 
-    onConnection(_callback: () => void): void {
-        // Already connected, no-op
+    onConnection(callback: () => void): void {
+        if (this.conn.open) callback();
+        else this.conn.once('open', callback);
     }
 
-    onClose(callback: () => void): void {
+    onClose(callback: () => void): () => void {
         this.closeCallback = callback;
+        if (this.closedBeforeListener) {
+            this.closedBeforeListener = false;
+            callback();
+        }
+        return () => {
+            if (this.closeCallback === callback) this.closeCallback = null;
+        };
     }
 
     isConnected(): boolean {
@@ -59,11 +69,15 @@ export class PeerJSAdapter implements NetworkAdapter {
         }
     }
 
-    onMessage(callback: (msg: NetworkMessage) => void): void {
-        this.messageCallback = callback;
+    onMessage(callback: (msg: NetworkMessage) => void, accepts?: (msg: NetworkMessage) => boolean): () => void {
+        return this.inbox.subscribe(callback, accepts);
     }
 
     disconnect(): void {
+        this.disposed = true;
+        this.inbox.clear();
+        this.closeCallback = null;
+        this.closedBeforeListener = false;
         this.conn?.close();
         this.peer?.destroy();
     }

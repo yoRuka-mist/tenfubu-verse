@@ -150,6 +150,11 @@ export interface GameState {
     rngSeed: number;
     firstPlayerId: string;
     lastHash?: string;
+    actionSequence?: number;
+    effectSequence?: number;
+    rejectedEndTurn?: boolean;
+    // Host only: battle actions waiting to be sent after render (never sent over the wire).
+    netOutbox?: { action: GameAction; sequence: number; effectsBefore: number; request?: number }[];
     pendingEffects: {
         sourceCard: Card | BoardCard;
         effect: AbilityEffect;
@@ -169,7 +174,7 @@ export type GameAction =
     | { type: 'CONCEDE'; playerId: string }
     | { type: 'SYNC_STATE'; payload: GameState }
     | { type: 'REINIT_GAME'; payload: { p1Class: ClassType; p2Class: ClassType } }
-    | { type: 'TOGGLE_EXTRA_PP'; playerId: string } // エクストラPPの有効化/無効化
+    | { type: 'TOGGLE_EXTRA_PP'; playerId: string; active?: boolean } // エクストラPPの有効化/無効化（active: 望む状態。無ければ反転）
     | { type: 'UPDATE_PLAYER_NAME'; payload: { playerId: string; name: string } } // プレイヤー名の更新
     | { type: 'SET_FIRST_PLAYER_ID'; payload: { firstPlayerId: string } }; // 先攻プレイヤーIDの設定
 

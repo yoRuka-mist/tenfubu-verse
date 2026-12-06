@@ -121,7 +121,7 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
                     intervalRef.current = null;
                 }
                 // Refからコールバックを呼ぶ（依存配列に含めない）
-                setTimeout(() => onTimeUpRef.current(), 0);
+                onTimeUpRef.current();
             }
         }, 16); // 約60fpsで滑らかに更新
 
@@ -131,7 +131,7 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
                 intervalRef.current = null;
             }
         };
-    }, [timerEnabled, isMyTurn, isGameOver, isPaused, timerDuration]);
+    }, [timerEnabled, isMyTurn, isGameOver, isPaused, timerDuration, turnKey]);
 
     // タイマー無効時 or 一時停止中は何も表示しない
     if (!timerEnabled || isPaused) {
