@@ -1,190 +1,991 @@
+/* 観戦画面。大きさは --u（横長: 高さの 1/100。16:9 より細い画面は幅に合わせる）で決める。
+   --card-h は SpectatorScreen.tsx の cardHeight と同じ計算。 */
+
 .spectator-screen {
+    --u: min(1dvh, 0.5625vw);
+    --card-h: calc(23 * var(--u));
+    --hand-h: calc(10.5 * var(--u));
+    --portrait: calc(20 * var(--u));
+    --gold-rim: linear-gradient(160deg, #fff1c2 0%, #d9b25a 22%, #8a6426 50%, #e8c877 74%, #6b4a1b 100%);
+    --plate: linear-gradient(180deg, #1c2450, #0b0f28);
+    position: relative;
     height: 100dvh;
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
     color: #f7f2e7;
-    background: radial-gradient(ellipse at center, #263c48, #131a29 78%);
-    font-size: clamp(12px, 2.6dvh, 16px);
+    font-size: max(calc(2.1 * var(--u)), 9px);
+    /* 暗い紺に、ひし形の模様と光のにじみ */
+    background:
+        radial-gradient(55% 42% at 50% 52%, rgba(72, 112, 200, 0.3), transparent 72%),
+        radial-gradient(38% 36% at 0% 0%, rgba(176, 30, 62, 0.34), transparent 72%),
+        radial-gradient(38% 36% at 100% 0%, rgba(176, 30, 62, 0.34), transparent 72%),
+        radial-gradient(42% 34% at 0% 100%, rgba(120, 40, 150, 0.26), transparent 72%),
+        radial-gradient(42% 34% at 100% 100%, rgba(120, 40, 150, 0.26), transparent 72%),
+        repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px calc(3.6 * var(--u))),
+        repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px calc(3.6 * var(--u))),
+        linear-gradient(180deg, #0d1434 0%, #0a0f28 50%, #060918 100%);
 }
 
+/* 縦長: 幅に合わせ、リーダーと盤面を上下に分ける */
+@media (max-aspect-ratio: 1/1) {
+    .spectator-screen {
+        --u: min(0.6dvh, 1.3vw);
+        --card-h: calc(18.4 * var(--u));
+        --portrait: calc(18 * var(--u));
+    }
+}
+
+/* ---- 上の帯 ---- */
+
 .spectator-header {
+    position: relative;
+    z-index: 3;
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    padding: 6px clamp(10px, 2vw, 32px);
-    border-bottom: 1px solid #ffffff26;
-    background: #151c2b;
+    gap: calc(2 * var(--u));
+    min-height: calc(6.2 * var(--u));
+    padding: calc(0.7 * var(--u)) calc(2.4 * var(--u));
+    background:
+        linear-gradient(180deg, rgba(255, 236, 170, 0.1), transparent 40%),
+        linear-gradient(180deg, #3b1022 0%, #1d0a19 60%, #0d0814 100%);
+    box-shadow: 0 calc(0.6 * var(--u)) calc(1.8 * var(--u)) rgba(0, 0, 0, 0.6);
+    white-space: nowrap;
 }
 
-.spectator-header span {
+.spectator-header::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: linear-gradient(90deg, #5b3f18, #d9b25a 14%, #fff1c2 50%, #d9b25a 86%, #5b3f18);
+    box-shadow: 0 0 calc(1.2 * var(--u)) rgba(255, 214, 120, 0.45);
+}
+
+.spectator-back {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: calc(0.6 * var(--u));
+    padding: calc(0.7 * var(--u)) calc(2 * var(--u)) calc(0.7 * var(--u)) calc(1.2 * var(--u));
+    border: max(calc(0.2 * var(--u)), 1px) solid transparent;
+    border-radius: 999px;
+    background: var(--plate) padding-box, var(--gold-rim) border-box;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.25),
+        inset 0 calc(-0.4 * var(--u)) calc(0.8 * var(--u)) rgba(0, 0, 0, 0.45),
+        0 calc(0.3 * var(--u)) 0 #05050c,
+        0 calc(0.5 * var(--u)) calc(1 * var(--u)) rgba(0, 0, 0, 0.5);
+    transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.spectator-back svg {
+    width: calc(2.2 * var(--u));
+    height: calc(2.2 * var(--u));
+    color: #ffe9b0;
+}
+
+@media (hover: hover) {
+    .spectator-back:hover {
+        transform: translateY(calc(-0.1 * var(--u)));
+        filter: brightness(1.25);
+    }
+}
+
+.spectator-back:active {
+    transform: translateY(calc(0.25 * var(--u)));
+    filter: brightness(0.9);
+    box-shadow: inset 0 calc(0.4 * var(--u)) calc(0.8 * var(--u)) rgba(0, 0, 0, 0.7), 0 1px 0 #05050c;
+    transition-duration: 0.06s;
+}
+
+.spectator-title {
+    font-family: var(--font-tamanegi);
+    font-size: calc(3 * var(--u));
+    font-weight: normal;
+    letter-spacing: 0.08em;
+    color: #ffe9b0;
+    background: linear-gradient(180deg, #fff6d8, #e8c877 55%, #b98a35);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 calc(0.2 * var(--u)) calc(0.2 * var(--u)) rgba(0, 0, 0, 0.8));
+}
+
+.spectator-meta {
     justify-self: end;
+    display: flex;
+    align-items: center;
+    gap: calc(1.8 * var(--u));
     font-variant-numeric: tabular-nums;
 }
 
-.spectator-header button {
-    justify-self: start;
-    padding: 4px 12px;
-    color: inherit;
-    font: inherit;
-    background: #263343;
-    border: 1px solid #ffffff38;
-    border-radius: 5px;
-    cursor: pointer;
+.spectator-meta b {
+    font-size: 1.15em;
 }
+
+.spectator-live {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(0.7 * var(--u));
+    padding: calc(0.35 * var(--u)) calc(1.4 * var(--u));
+    border: 1px solid #ffb3bd;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #f24a60, #b0162b);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 calc(1.6 * var(--u)) rgba(242, 74, 96, 0.6);
+    transition: background 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+.spectator-live::before {
+    content: '';
+    width: calc(1.1 * var(--u));
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #fff;
+    animation: spectator-live 1.4s ease-in-out infinite;
+}
+
+.spectator-live.is-off {
+    border-color: #8b93a8;
+    background: linear-gradient(180deg, #4a5268, #262b3c);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    letter-spacing: 0.04em;
+}
+
+.spectator-live.is-off::before {
+    background: #aab1c4;
+    animation: none;
+}
+
+@keyframes spectator-live {
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.7); }
+    50% { opacity: 0.45; box-shadow: 0 0 0 calc(0.6 * var(--u)) rgba(255, 255, 255, 0); }
+}
+
+.spectator-turn-count {
+    padding-left: calc(1.8 * var(--u));
+    border-left: 1px solid rgba(232, 200, 119, 0.55);
+    font-family: var(--font-tamanegi);
+    font-size: calc(2.7 * var(--u));
+    color: #ffe9b0;
+    text-shadow: 0 calc(0.2 * var(--u)) calc(0.2 * var(--u)) rgba(0, 0, 0, 0.8);
+}
+
+/* ---- 対戦の開始待ち ---- */
 
 .spectator-waiting {
     align-self: center;
     justify-self: center;
+    margin: 0;
+    padding: calc(2.2 * var(--u)) calc(5 * var(--u));
+    border: max(calc(0.25 * var(--u)), 1.5px) solid transparent;
+    border-radius: calc(1.6 * var(--u));
+    background: var(--plate) padding-box, var(--gold-rim) border-box;
+    font-size: calc(2.6 * var(--u));
+    letter-spacing: 0.06em;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 calc(1 * var(--u)) calc(3 * var(--u)) rgba(0, 0, 0, 0.6);
+    animation: spectator-rise 0.35s ease-out backwards, spectator-wait 2.4s ease-in-out 0.35s infinite;
 }
 
+@keyframes spectator-wait {
+    0%, 100% { filter: brightness(1); }
+    50% { filter: brightness(1.25); }
+}
+
+@keyframes spectator-rise {
+    from { opacity: 0; translate: 0 calc(1.6 * var(--u)); }
+    to { opacity: 1; translate: 0 0; }
+}
+
+/* ---- 卓 ---- */
+
 .spectator-table {
-    --spectator-card-height: min(23dvh, 18vw, 180px);
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
-    width: min(100%, 1180px);
+    width: min(100%, calc(178 * var(--u)));
+    min-height: 0;
     justify-self: center;
+    padding: calc(1 * var(--u)) calc(1.6 * var(--u)) calc(1.8 * var(--u));
+    animation: spectator-rise 0.4s ease-out backwards;
 }
 
 .spectator-side {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    /* 盤面は画面の真ん中。枚数が多くて入らない時だけ右へ寄る */
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas:
+        'leader board piles'
+        'hand hand hand';
     align-items: center;
-    padding-inline: clamp(6px, 1.8vw, 24px);
-    gap: 0 clamp(5px, 1.3vw, 16px);
+    column-gap: calc(2 * var(--u));
+    min-height: 0;
+    padding: calc(1 * var(--u)) calc(2.6 * var(--u)) 0;
 }
 
 .spectator-side:not(.spectator-side-near) {
     grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+        'hand hand hand'
+        'leader board piles';
+    padding: 0 calc(2.6 * var(--u)) calc(1 * var(--u));
 }
 
-.spectator-side:not(.spectator-side-near) .spectator-hand {
-    grid-row: 1;
+/* 場の枠。手札は枠の縁にかかる */
+.spectator-side::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 calc(var(--hand-h) * 0.5) 0;
+    border: max(calc(0.2 * var(--u)), 1px) solid transparent;
+    border-radius: calc(2.6 * var(--u));
+    background:
+        radial-gradient(70% 90% at 50% 50%, rgba(60, 86, 170, 0.22), transparent 75%) padding-box,
+        linear-gradient(180deg, rgba(20, 28, 68, 0.78), rgba(10, 14, 40, 0.78)) padding-box,
+        linear-gradient(160deg, rgba(255, 241, 194, 0.75), rgba(138, 100, 38, 0.5) 50%, rgba(232, 200, 119, 0.7)) border-box;
+    box-shadow: inset 0 0 calc(4 * var(--u)) rgba(0, 0, 0, 0.5), 0 calc(0.6 * var(--u)) calc(2 * var(--u)) rgba(0, 0, 0, 0.45);
+    opacity: 0.72;
+    transition: opacity 0.4s ease, box-shadow 0.4s ease;
+    pointer-events: none;
 }
 
-.spectator-side:not(.spectator-side-near) > :is(.spectator-board, .spectator-leader, .spectator-piles) {
-    grid-row: 2;
+.spectator-side:not(.spectator-side-near)::before {
+    inset: calc(var(--hand-h) * 0.5) 0 0 0;
 }
+
+/* 手番の側: 枠が明るく光る */
+.spectator-side-active::before {
+    opacity: 1;
+    box-shadow:
+        inset 0 0 calc(4 * var(--u)) rgba(0, 0, 0, 0.35),
+        inset 0 0 calc(2.4 * var(--u)) rgba(255, 214, 120, 0.22),
+        0 0 calc(2.2 * var(--u)) rgba(255, 214, 120, 0.4),
+        0 calc(0.6 * var(--u)) calc(2 * var(--u)) rgba(0, 0, 0, 0.45);
+}
+
+/* ---- リーダー ---- */
 
 .spectator-leader {
-    grid-column: 1;
+    grid-area: leader;
+    justify-self: start;
     position: relative;
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 4px 8px;
     min-width: 0;
-    overflow-wrap: anywhere;
 }
 
-.spectator-leader > img:first-child {
-    width: clamp(28px, 10dvh, 74px);
+/* 丸い絵に金属の枠 */
+.spectator-portrait {
+    position: relative;
+    flex: none;
+    width: var(--portrait);
     aspect-ratio: 1;
-    object-fit: cover;
+    padding: calc(0.6 * var(--u));
     border-radius: 50%;
-    border: 2px solid #687583;
+    background: conic-gradient(from 215deg, #fff1c2, #b98a35 12%, #6b4a1b 26%, #e8c877 42%, #fff6d8 52%, #8a6426 68%, #d9b25a 84%, #fff1c2);
+    box-shadow:
+        0 0 0 1px #140c1c,
+        inset 0 0 0 1px rgba(255, 255, 255, 0.45),
+        0 calc(0.7 * var(--u)) calc(1.8 * var(--u)) rgba(0, 0, 0, 0.7);
+    filter: brightness(0.86) saturate(0.9);
+    transition: box-shadow 0.4s ease, filter 0.4s ease;
 }
 
-.spectator-side-active .spectator-leader > img:first-child {
-    border-color: #eecb79;
-    box-shadow: 0 0 10px #eecb7980;
+.spectator-portrait img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: calc(0.3 * var(--u)) solid #140c1c;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #140c1c;
+}
+
+.spectator-side-active .spectator-portrait {
+    filter: none;
+    box-shadow:
+        0 0 0 1px #140c1c,
+        inset 0 0 0 1px rgba(255, 255, 255, 0.6),
+        0 0 calc(2.2 * var(--u)) rgba(255, 214, 120, 0.8),
+        0 0 calc(5 * var(--u)) rgba(255, 214, 120, 0.35),
+        0 calc(0.7 * var(--u)) calc(1.8 * var(--u)) rgba(0, 0, 0, 0.7);
 }
 
 /* つぶまる（人の姿）の超進化後: 対戦画面と同じ緑の光 */
-.spectator-leader-storm > img:first-child {
-    border-color: #48bb78;
-    box-shadow: 0 0 10px #48bb7899, 0 0 20px #48bb7844;
+.spectator-leader-storm .spectator-portrait {
+    filter: none;
+    background: conic-gradient(from 215deg, #d6ffe4, #48bb78 14%, #1f6b40 30%, #7be0a2 46%, #eafff0 54%, #2f8f58 70%, #48bb78 86%, #d6ffe4);
+    box-shadow:
+        0 0 0 1px #0c1c14,
+        inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+        0 0 calc(1.6 * var(--u)) rgba(72, 187, 120, 0.85),
+        0 0 calc(3.6 * var(--u)) rgba(72, 187, 120, 0.4),
+        0 calc(0.7 * var(--u)) calc(1.8 * var(--u)) rgba(0, 0, 0, 0.7);
+}
+
+/* バリア: 絵の上に青い膜 */
+.spectator-leader-barrier .spectator-portrait::after {
+    content: '';
+    position: absolute;
+    inset: calc(-0.6 * var(--u));
+    border: max(calc(0.3 * var(--u)), 1.5px) solid rgba(140, 205, 255, 0.9);
+    border-radius: 50%;
+    background: radial-gradient(circle, transparent 55%, rgba(99, 179, 237, 0.3));
+    box-shadow: 0 0 calc(1.6 * var(--u)) rgba(99, 179, 237, 0.8), inset 0 0 calc(1.6 * var(--u)) rgba(99, 179, 237, 0.5);
+    pointer-events: none;
+}
+
+.spectator-info {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: calc(0.9 * var(--u));
+    min-width: 0;
+    margin-left: calc(-2.4 * var(--u));
+}
+
+/* 名前の板（右が矢じり） */
+.spectator-name {
+    max-width: calc(30 * var(--u));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-left: calc(1.6 * var(--u));
+    padding: calc(0.55 * var(--u)) calc(3.4 * var(--u)) calc(0.55 * var(--u)) calc(2.4 * var(--u));
+    font-size: calc(2.5 * var(--u));
+    letter-spacing: 0.06em;
+    text-shadow: 0 calc(0.15 * var(--u)) calc(0.2 * var(--u)) rgba(0, 0, 0, 0.9);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 50%),
+        linear-gradient(180deg, #86192d, #4a0c18);
+    box-shadow: inset 0 max(calc(0.2 * var(--u)), 1px) 0 #e8c877, inset 0 min(calc(-0.2 * var(--u)), -1px) 0 #b98a35;
+    clip-path: polygon(0 0, calc(100% - 1.6 * var(--u)) 0, 100% 50%, calc(100% - 1.6 * var(--u)) 100%, 0 100%);
+    filter: drop-shadow(0 calc(0.3 * var(--u)) calc(0.4 * var(--u)) rgba(0, 0, 0, 0.6));
+}
+
+.spectator-stats {
+    display: flex;
+    align-items: center;
+    gap: calc(0.8 * var(--u));
+}
+
+/* 体力: 六角の赤い宝石 */
+.spectator-hp {
+    position: relative;
+    flex: none;
+    width: calc(11 * var(--u));
+    height: calc(11.9 * var(--u));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 calc(0.4 * var(--u)) calc(0.5 * var(--u)) rgba(0, 0, 0, 0.7));
+}
+
+.spectator-hp::before,
+.spectator-hp::after {
+    content: '';
+    position: absolute;
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+
+.spectator-hp::before {
+    inset: 0;
+    background: linear-gradient(160deg, #fff1c2, #b98a35 38%, #6b4a1b 66%, #e8c877);
+}
+
+.spectator-hp::after {
+    inset: calc(0.5 * var(--u));
+    background:
+        linear-gradient(150deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 34%),
+        conic-gradient(from 30deg, #ff6176, #c0182f 17%, #e63a52 33%, #8d0f22 50%, #d62943 67%, #a51429 83%, #ff6176);
+}
+
+.spectator-hp small,
+.spectator-hp b {
+    position: relative;
+    z-index: 1;
+    line-height: 1;
+    text-shadow: 0 calc(0.2 * var(--u)) calc(0.3 * var(--u)) rgba(60, 0, 10, 0.9);
+}
+
+.spectator-hp small {
+    font-size: calc(1.6 * var(--u));
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: #ffe3e7;
+}
+
+.spectator-hp b {
+    font-size: calc(5.3 * var(--u));
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+}
+
+/* 数字が変わった時に軽く弾む */
+.spectator-pop {
+    display: inline-block;
+    animation: spectator-pop 0.32s cubic-bezier(0.2, 0.8, 0.3, 1.3);
+}
+
+@keyframes spectator-pop {
+    0% { scale: 1.45; filter: brightness(1.8); }
+    100% { scale: 1; filter: brightness(1); }
+}
+
+.spectator-pp {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: calc(0.6 * var(--u));
+    min-width: 0;
+    padding: calc(0.8 * var(--u)) calc(1.4 * var(--u));
+    border: max(calc(0.15 * var(--u)), 1px) solid transparent;
+    border-radius: calc(1.2 * var(--u));
+    background: var(--plate) padding-box, var(--gold-rim) border-box;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 calc(1.4 * var(--u)) rgba(0, 0, 0, 0.5), 0 calc(0.4 * var(--u)) calc(0.9 * var(--u)) rgba(0, 0, 0, 0.5);
+    white-space: nowrap;
+}
+
+.spectator-pp-num {
+    font-size: calc(2.2 * var(--u));
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+    color: #ffe9b0;
+}
+
+.spectator-pp-num b {
+    font-size: 1.25em;
+    color: #fff;
+}
+
+/* PP: 光る点の列 */
+.spectator-pp-dots {
+    display: flex;
+    gap: calc(0.45 * var(--u));
+}
+
+.spectator-pp-dots i {
+    width: calc(1.5 * var(--u));
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #474d66, #161a2c);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+    transition: background 0.3s ease, box-shadow 0.3s ease;
+}
+
+.spectator-pp-dots i.is-on {
+    background: radial-gradient(circle at 35% 30%, #fffbe0, #ffd84a 45%, #c8891a);
+    box-shadow: inset 0 0 0 1px rgba(120, 70, 0, 0.5), 0 0 calc(0.9 * var(--u)) rgba(255, 216, 74, 0.9);
+}
+
+.spectator-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(0.6 * var(--u));
+    /* 点の列（10 個）より広げない。3 つ並ぶ時は 2 行に */
+    max-width: calc(19.5 * var(--u));
+}
+
+.spectator-chip {
+    padding: calc(0.25 * var(--u)) calc(1 * var(--u));
+    border: 1px solid rgba(232, 200, 119, 0.45);
+    border-radius: calc(0.6 * var(--u));
+    background: rgba(255, 255, 255, 0.07);
+    font-size: calc(1.7 * var(--u));
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.spectator-combo {
+    border-color: rgba(251, 191, 36, 0.6);
 }
 
 .spectator-combo b {
     color: #fbbf24;
 }
 
-.spectator-board {
-    grid-column: 2;
-    display: flex;
-    gap: clamp(3px, .7vw, 10px);
+.spectator-barrier {
+    border-color: rgba(140, 205, 255, 0.8);
+    color: #bfe3ff;
 }
 
-.spectator-slot {
-    width: calc(var(--spectator-card-height) * .7);
-    height: var(--spectator-card-height);
-    box-sizing: border-box;
-    border: 1px solid #ffffff31;
-    border-radius: 8px;
-    background: #080b1433;
+.spectator-stamp {
+    /* リーダーの絵に重ねて出す（数値と盤面を隠さない）。体力の宝石は手前 */
+    position: absolute;
+    left: calc(-0.5 * var(--u));
+    top: 50%;
+    width: calc(var(--portrait) + 1 * var(--u));
+    aspect-ratio: 1;
+    object-fit: cover;
+    border: max(calc(0.3 * var(--u)), 1.5px) solid #e8c877;
+    border-radius: calc(2.4 * var(--u));
+    translate: 0 -50%;
+    rotate: -4deg;
+    pointer-events: none;
+    box-shadow: 0 calc(0.6 * var(--u)) calc(1.6 * var(--u)) rgba(0, 0, 0, 0.65), 0 0 calc(1.6 * var(--u)) rgba(255, 214, 120, 0.5);
+    animation: spectator-stamp 0.3s cubic-bezier(0.2, 0.8, 0.3, 1.4) backwards;
+}
+
+@keyframes spectator-stamp {
+    from { opacity: 0; scale: 0.5; }
+    to { opacity: 1; scale: 1; }
+}
+
+/* ---- 盤面 ---- */
+
+.spectator-board {
+    grid-area: board;
+    position: relative;
+    z-index: 1;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: calc(1.2 * var(--u));
+    min-height: var(--card-h);
+}
+
+/* 場の真ん中のうすい紋 */
+.spectator-board::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(13 * var(--u));
+    aspect-ratio: 1;
+    border: max(calc(0.3 * var(--u)), 1px) solid rgba(160, 185, 255, 0.1);
+    background: rgba(160, 185, 255, 0.04);
+    box-shadow: inset 0 0 0 calc(1.6 * var(--u)) rgba(10, 14, 40, 0.5), inset 0 0 0 calc(1.8 * var(--u)) rgba(160, 185, 255, 0.08);
+    transform: translate(-50%, -50%) rotate(45deg);
     pointer-events: none;
 }
 
+.spectator-slot {
+    position: relative;
+    flex: none;
+    width: calc(var(--card-h) * 0.75);
+    height: var(--card-h);
+    border-radius: 8px;
+    box-shadow: 0 calc(0.8 * var(--u)) calc(1.6 * var(--u)) rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+    animation: spectator-card-in 0.34s cubic-bezier(0.2, 0.8, 0.3, 1.2) backwards;
+}
+
+@keyframes spectator-card-in {
+    from { opacity: 0; scale: 1.18; }
+    to { opacity: 1; scale: 1; }
+}
+
+/* ---- 山札と墓地 ---- */
+
 .spectator-piles {
-    grid-column: 3;
+    grid-area: piles;
     justify-self: end;
     position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: calc(1 * var(--u));
     white-space: nowrap;
 }
 
-.spectator-piles summary {
+/* 墓地の一覧を開いている間は、もう一方の側や真ん中の帯より手前に */
+.spectator-piles:has(details[open]) {
+    z-index: 6;
+}
+
+.spectator-pile {
+    position: relative;
+    min-width: calc(15 * var(--u));
+    border: max(calc(0.15 * var(--u)), 1px) solid transparent;
+    border-radius: calc(1.2 * var(--u));
+    background: var(--plate) padding-box, var(--gold-rim) border-box;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 calc(1.4 * var(--u)) rgba(0, 0, 0, 0.5), 0 calc(0.4 * var(--u)) calc(0.9 * var(--u)) rgba(0, 0, 0, 0.5);
+}
+
+.spectator-pile,
+.spectator-pile summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(1.4 * var(--u));
+}
+
+div.spectator-pile,
+.spectator-pile summary {
+    padding: calc(0.8 * var(--u)) calc(1.8 * var(--u)) calc(0.8 * var(--u)) calc(1.4 * var(--u));
+}
+
+.spectator-pile summary {
+    flex: 1;
+    list-style: none;
     cursor: pointer;
+}
+
+.spectator-pile summary::-webkit-details-marker {
+    display: none;
+}
+
+.spectator-pile small,
+.spectator-pile b {
+    display: block;
+    text-align: right;
+    line-height: 1.05;
+}
+
+.spectator-pile small {
+    font-size: calc(1.7 * var(--u));
+    color: #cfc8ba;
+}
+
+.spectator-pile b {
+    font-size: calc(3.4 * var(--u));
+    font-variant-numeric: tabular-nums;
+}
+
+/* 重ねたカードの束 */
+.spectator-deck-icon {
+    width: calc(3.8 * var(--u));
+    aspect-ratio: 0.72;
+    margin: calc(0.2 * var(--u)) calc(0.9 * var(--u)) calc(0.7 * var(--u)) calc(0.3 * var(--u));
+    border: 1px solid #e8c877;
+    border-radius: calc(0.4 * var(--u));
+    background: #2a1a2e center / cover;
+    box-shadow:
+        calc(0.25 * var(--u)) calc(0.25 * var(--u)) 0 #3b2a14,
+        calc(0.5 * var(--u)) calc(0.5 * var(--u)) 0 #8a6426,
+        calc(0.75 * var(--u)) calc(0.75 * var(--u)) 0 #3b2a14,
+        calc(1 * var(--u)) calc(1 * var(--u)) calc(0.6 * var(--u)) rgba(0, 0, 0, 0.6);
+    transform: rotate(-6deg);
+}
+
+.spectator-grave-icon {
+    display: grid;
+    width: calc(4.6 * var(--u));
+    color: #d6cdea;
+    filter: drop-shadow(0 0 calc(0.6 * var(--u)) rgba(170, 130, 255, 0.6));
+}
+
+.spectator-pile[open] {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 calc(1.4 * var(--u)) rgba(170, 130, 255, 0.55);
 }
 
 .spectator-piles details > :is(ul, span) {
     position: absolute;
-    z-index: 2;
+    z-index: 4;
     right: 0;
+    top: calc(100% + 0.6 * var(--u));
     width: max-content;
-    max-width: min(55vw, 22em);
-    max-height: 29dvh;
+    max-width: min(60vw, 22em);
+    max-height: 30dvh;
     overflow: auto;
-    margin: 2px 0;
-    padding: 8px 12px;
+    margin: 0;
+    padding: calc(1.2 * var(--u)) calc(1.8 * var(--u));
     list-style: none;
     white-space: normal;
-    background: #131c2c;
-    border: 1px solid #687583;
-    border-radius: 6px;
+    border: 1px solid #e8c877;
+    border-radius: calc(1 * var(--u));
+    background: #0e1330f2;
+    box-shadow: 0 calc(0.8 * var(--u)) calc(2.4 * var(--u)) rgba(0, 0, 0, 0.7);
+    animation: spectator-rise 0.2s ease-out backwards;
 }
 
 .spectator-side-near .spectator-piles details > :is(ul, span) {
-    bottom: 100%;
+    top: auto;
+    bottom: calc(100% + 0.6 * var(--u));
 }
 
+/* ---- 手札 ---- */
+
 .spectator-hand {
-    grid-column: 2;
+    --dir: 1;
+    grid-area: hand;
+    position: relative;
+    z-index: 2;
     display: flex;
     justify-content: center;
     align-items: center;
-    gap: 3px;
-    min-height: 8dvh;
-    padding-block: 2px;
+    gap: calc(2.4 * var(--u));
+    height: calc(var(--hand-h) + 2.4 * var(--u));
 }
 
-.spectator-hand span {
-    margin-right: 5px;
+/* 上の側は扇を下向きに */
+.spectator-side:not(.spectator-side-near) .spectator-hand {
+    --dir: -1;
+    padding-top: calc(1.6 * var(--u));
 }
 
-.spectator-hand img {
-    height: min(9dvh, 46px);
-    aspect-ratio: .7;
+.spectator-hand-count {
+    padding: calc(0.4 * var(--u)) calc(1.8 * var(--u));
+    border: max(calc(0.15 * var(--u)), 1px) solid transparent;
+    border-radius: calc(0.9 * var(--u));
+    background:
+        linear-gradient(180deg, #86192d, #4a0c18) padding-box,
+        var(--gold-rim) border-box;
+    font-weight: 700;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 calc(0.4 * var(--u)) calc(0.8 * var(--u)) rgba(0, 0, 0, 0.55);
+}
+
+.spectator-hand-count b {
+    font-size: 1.3em;
+}
+
+.spectator-fan {
+    display: flex;
+    align-items: center;
+    height: var(--hand-h);
+}
+
+.spectator-fan img {
+    height: var(--hand-h);
+    aspect-ratio: 0.72;
+    margin-left: calc(var(--hand-h) * -0.72 * var(--overlap));
+    border: 1px solid #e8c877;
+    border-radius: calc(0.7 * var(--u));
     object-fit: cover;
-    border: 1px solid #b1a78e;
-    border-radius: 4px;
+    box-shadow: calc(-0.2 * var(--u)) calc(0.4 * var(--u)) calc(0.8 * var(--u)) rgba(0, 0, 0, 0.6);
+    transform: translateY(calc(var(--drop) * var(--dir) * var(--u))) rotate(calc(var(--rot) * var(--dir)));
+    transition: transform 0.3s ease, margin 0.3s ease;
+    animation: spectator-draw 0.3s ease-out backwards;
 }
+
+.spectator-fan img:first-child {
+    margin-left: 0;
+}
+
+@keyframes spectator-draw {
+    from { opacity: 0; translate: calc(3 * var(--u)) 0; }
+    to { opacity: 1; translate: 0 0; }
+}
+
+/* ---- 真ん中の帯 ---- */
 
 .spectator-turn {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 4px 12px;
-    padding: 3px 8px;
-    border-block: 1px solid #ffffff27;
-    background: #101a26bb;
-    color: #f8daa3;
+    position: relative;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    height: calc(6.6 * var(--u));
 }
 
-.spectator-stamp {
+/* 画面を横切る光の線 */
+.spectator-turn::before {
+    content: '';
     position: absolute;
-    z-index: 1;
-    left: 55%;
-    width: clamp(48px, 20dvh, 148px);
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: max(calc(0.3 * var(--u)), 2px);
+    translate: 0 -50%;
+    background: linear-gradient(90deg, transparent, #e8425a 14%, #ffdca6 50%, #e8425a 86%, transparent);
+    box-shadow: 0 0 calc(1.8 * var(--u)) rgba(232, 66, 90, 0.85);
+}
+
+.spectator-turn-band {
+    --notch: calc(3.4 * var(--u));
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: calc(50 * var(--u));
+    max-width: 96%;
+    height: calc(6 * var(--u));
+    padding: 0 calc(8 * var(--u));
+    overflow: hidden;
+    background: linear-gradient(180deg, #fff1c2, #d9b25a 40%, #8a6426);
+    clip-path: polygon(var(--notch) 0, calc(100% - var(--notch)) 0, 100% 50%, calc(100% - var(--notch)) 100%, var(--notch) 100%, 0 50%);
+    filter: drop-shadow(0 0 calc(1.2 * var(--u)) rgba(255, 190, 120, 0.55));
+}
+
+.spectator-turn-band::before {
+    content: '';
+    position: absolute;
+    inset: max(calc(0.3 * var(--u)), 1.5px) max(calc(0.5 * var(--u)), 2.5px);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.2), transparent 46%),
+        linear-gradient(180deg, #ab1f38, #6f1124 55%, #470a17);
+    clip-path: polygon(var(--notch) 0, calc(100% - var(--notch)) 0, 100% 50%, calc(100% - var(--notch)) 100%, var(--notch) 100%, 0 50%);
+    transition: background 0.4s ease;
+}
+
+.spectator-turn-band.is-result::before {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.3), transparent 46%),
+        linear-gradient(180deg, #c98a1c, #8a5a0e 55%, #5a3906);
+}
+
+.spectator-turn-text {
+    --from: 0;
+    grid-area: 1 / 1;
+    position: relative;
+    display: flex;
+    align-items: baseline;
+    max-width: 100%;
+    font-family: var(--font-tamanegi);
+    font-size: calc(3.5 * var(--u));
+    line-height: 1.2;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+    color: #fff3d6;
+    text-shadow: 0 calc(0.25 * var(--u)) 0 #3a0610, 0 0 calc(1.4 * var(--u)) rgba(255, 200, 120, 0.85);
+    animation: spectator-turn-in 0.36s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+
+.spectator-turn-from-top { --from: -1; }
+.spectator-turn-from-bottom { --from: 1; }
+
+.spectator-turn-text.is-leaving {
+    animation: spectator-turn-out 0.28s ease-in forwards;
+}
+
+/* 名前は本文の書体（飾りの書体に無い漢字がある） */
+.spectator-turn-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: 'Helvetica Neue', sans-serif;
+    font-size: 0.92em;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+}
+
+.spectator-turn-text > span:last-child {
+    flex: none;
+}
+
+@keyframes spectator-turn-in {
+    from { opacity: 0; translate: 0 calc(var(--from) * 2.6 * var(--u)); filter: blur(calc(0.4 * var(--u))); }
+    to { opacity: 1; translate: 0 0; filter: blur(0); }
+}
+
+@keyframes spectator-turn-out {
+    from { opacity: 1; translate: 0 0; }
+    to { opacity: 0; translate: 0 calc(var(--from) * -2.6 * var(--u)); }
+}
+
+/* 切り替わる時に帯を流れる光 */
+.spectator-turn-sweep {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 30%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55) 50%, transparent);
+    transform: translateX(-120%) skewX(-20deg);
+    animation: spectator-turn-sweep 0.6s ease-out;
     pointer-events: none;
+}
+
+@keyframes spectator-turn-sweep {
+    from { transform: translateX(-120%) skewX(-20deg); }
+    to { transform: translateX(460%) skewX(-20deg); }
+}
+
+.spectator-status {
+    position: absolute;
+    top: calc(100% - 0.4 * var(--u));
+    padding: calc(0.3 * var(--u)) calc(1.8 * var(--u));
+    border: 1px solid rgba(232, 200, 119, 0.6);
+    border-radius: 999px;
+    background: #0e1330e6;
+    color: #f8daa3;
+    white-space: nowrap;
+    animation: spectator-rise 0.25s ease-out backwards;
+}
+
+/* ---- 縦長 ---- */
+
+@media (max-aspect-ratio: 1/1) {
+    .spectator-header {
+        grid-template-columns: auto 1fr;
+        padding-inline: calc(1.6 * var(--u));
+    }
+
+    .spectator-title {
+        display: none;
+    }
+
+    .spectator-meta {
+        gap: calc(1.4 * var(--u));
+    }
+
+    .spectator-turn-count {
+        padding-left: calc(1.4 * var(--u));
+    }
+
+    .spectator-table {
+        padding-inline: calc(1 * var(--u));
+    }
+
+    .spectator-side {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-rows: minmax(0, 1fr) auto auto;
+        grid-template-areas:
+            'board board'
+            'leader piles'
+            'hand hand';
+        row-gap: calc(1.4 * var(--u));
+        padding: calc(1.6 * var(--u)) calc(1.4 * var(--u)) 0;
+    }
+
+    .spectator-side:not(.spectator-side-near) {
+        grid-template-rows: auto auto minmax(0, 1fr);
+        grid-template-areas:
+            'hand hand'
+            'leader piles'
+            'board board';
+        padding: 0 calc(1.4 * var(--u)) calc(1.6 * var(--u));
+    }
+
+    .spectator-name {
+        max-width: calc(26 * var(--u));
+    }
+
+    .spectator-turn-band {
+        min-width: 70%;
+        padding: 0 calc(5 * var(--u));
+    }
+
+    .spectator-turn-text {
+        font-size: calc(3.1 * var(--u));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .spectator-live::before,
+    .spectator-waiting,
+    .spectator-table,
+    .spectator-pop,
+    .spectator-stamp,
+    .spectator-slot,
+    .spectator-fan img,
+    .spectator-turn-text,
+    .spectator-turn-sweep,
+    .spectator-status {
+        animation: none;
+    }
+
+    .spectator-turn-text.is-leaving,
+    .spectator-turn-sweep {
+        display: none;
+    }
 }
