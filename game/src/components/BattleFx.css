@@ -1,0 +1,345 @@
+/* 対戦の演出（BattleFx.tsx）。動かすのは transform と opacity を主にする */
+
+/* ---- 画面の揺れ: ダメージ量で 3 段階（減衰する・毎コマ乱数にしない） ---- */
+.bfx-shake-1 { animation: bfx-shake-1 220ms cubic-bezier(.36, .07, .19, .97) both; }
+.bfx-shake-2 { animation: bfx-shake-2 320ms cubic-bezier(.36, .07, .19, .97) both; }
+.bfx-shake-3 { animation: bfx-shake-3 460ms cubic-bezier(.36, .07, .19, .97) both; }
+@keyframes bfx-shake-1 {
+    0%, 100% { transform: translate3d(0, 0, 0); }
+    20% { transform: translate3d(-2.5px, 0, 0); }
+    45% { transform: translate3d(2px, 0, 0); }
+    70% { transform: translate3d(-1px, 0, 0); }
+}
+@keyframes bfx-shake-2 {
+    0%, 100% { transform: translate3d(0, 0, 0); }
+    12% { transform: translate3d(-5px, 1px, 0); }
+    28% { transform: translate3d(5px, -1px, 0); }
+    44% { transform: translate3d(-4px, 0, 0); }
+    60% { transform: translate3d(3px, 0, 0); }
+    78% { transform: translate3d(-1.5px, 0, 0); }
+}
+@keyframes bfx-shake-3 {
+    0%, 100% { transform: translate3d(0, 0, 0); }
+    8% { transform: translate3d(-11px, 4px, 0); }
+    20% { transform: translate3d(11px, -5px, 0); }
+    32% { transform: translate3d(-9px, 3px, 0); }
+    44% { transform: translate3d(7px, -2px, 0); }
+    58% { transform: translate3d(-5px, 1px, 0); }
+    72% { transform: translate3d(3px, 0, 0); }
+    86% { transform: translate3d(-1.5px, 0, 0); }
+}
+
+/* ---- 当たりの閃光 ---- */
+.bfx-impact {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 5200;
+    mix-blend-mode: screen;
+}
+.bfx-impact-core {
+    position: absolute;
+    inset: 10%;
+    border-radius: 50%;
+    background: radial-gradient(circle, #fff 0%, rgba(255, 250, 225, .96) 26%, rgba(255, 205, 120, .5) 52%, rgba(255, 160, 60, 0) 72%);
+    animation: bfx-impact-core 300ms cubic-bezier(.1, .8, .2, 1) both;
+}
+@keyframes bfx-impact-core {
+    0% { transform: scale(.25); opacity: 1; }
+    20% { transform: scale(1.1); opacity: 1; }
+    100% { transform: scale(1.4); opacity: 0; }
+}
+.bfx-impact-streak {
+    position: absolute;
+    left: -30%;
+    top: 46.5%;
+    width: 160%;
+    height: 7%;
+    border-radius: 50%;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 38%, #fff 62%, rgba(255, 255, 255, 0));
+    animation: bfx-impact-streak 280ms cubic-bezier(.1, .8, .2, 1) both;
+}
+.bfx-impact-streak-short { left: 0; width: 100%; height: 5%; top: 47.5%; }
+@keyframes bfx-impact-streak {
+    0% { transform: rotate(var(--r)) scale(.1, 1.6); opacity: 1; }
+    25% { transform: rotate(var(--r)) scale(1, 1); opacity: 1; }
+    100% { transform: rotate(var(--r)) scale(1.15, .1); opacity: 0; }
+}
+.bfx-impact-ring {
+    position: absolute;
+    inset: 8%;
+    border-radius: 50%;
+    border: 5px solid rgba(255, 245, 215, .95);
+    animation: bfx-impact-ring 400ms cubic-bezier(.1, .7, .3, 1) both;
+}
+@keyframes bfx-impact-ring {
+    0% { transform: scale(.2); opacity: 1; }
+    100% { transform: scale(1.25); opacity: 0; }
+}
+.bfx-impact-spark {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    border-radius: 2px;
+    background: linear-gradient(90deg, rgba(255, 220, 150, 0), #fff);
+    transform-origin: 0 50%;
+    animation: bfx-impact-spark 320ms cubic-bezier(.1, .7, .3, 1) both;
+}
+@keyframes bfx-impact-spark {
+    0% { transform: rotate(var(--r)) translateX(0) scaleX(.3); opacity: 1; }
+    60% { opacity: 1; }
+    100% { transform: rotate(var(--r)) translateX(var(--d)) scaleX(.1); opacity: 0; }
+}
+
+/* ---- 連番の当たりエフェクトに重ねる光 ---- */
+.bfx-sprite-glow {
+    position: absolute;
+    inset: 0;
+    mix-blend-mode: screen;
+    /* 明るさは足さず、ひと回り大きくぼかして外側ににじませる（明るい絵の中の描き込みを白く潰さない） */
+    opacity: .5;
+    filter: blur(8px);
+    transform: scale(1.12);
+    pointer-events: none;
+}
+
+/* ---- 破壊の破片 ---- */
+.bfx-shatter {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 5100;
+    perspective: 700px;
+}
+.bfx-shatter-flash {
+    position: absolute;
+    inset: -14%;
+    border-radius: 12px;
+    background: radial-gradient(ellipse, #fff 0%, rgba(255, 255, 255, .9) 45%, rgba(210, 230, 255, 0) 75%);
+    mix-blend-mode: screen;
+    animation: bfx-shatter-flash 260ms cubic-bezier(.1, .7, .3, 1) both;
+}
+@keyframes bfx-shatter-flash {
+    0% { transform: scale(.8); opacity: 0; }
+    25% { transform: scale(1); opacity: 1; }
+    40% { transform: scale(1.05); opacity: 1; }
+    100% { transform: scale(1.5); opacity: 0; }
+}
+.bfx-shard {
+    position: absolute;
+    inset: 0;
+    animation: bfx-shard-fly 640ms cubic-bezier(.08, .6, .3, 1) both;
+    will-change: transform, opacity;
+}
+.bfx-shard-side,
+.bfx-shard-face,
+.bfx-shard-rim {
+    position: absolute;
+    inset: 0;
+}
+.bfx-shard-side { background: linear-gradient(160deg, #e3e9ff 0%, #7384b6 50%, #293152 100%); }
+.bfx-shard-face { background: #2d3748 center / cover no-repeat; }
+.bfx-shard-rim {
+    background: linear-gradient(135deg, rgba(255, 255, 255, .8) 0%, rgba(255, 255, 255, 0) 32%, rgba(255, 255, 255, 0) 68%, rgba(190, 220, 255, .55) 100%);
+    mix-blend-mode: screen;
+}
+@keyframes bfx-shard-fly {
+    0% { transform: translate3d(0, 0, 0) rotate3d(var(--ax), var(--ay), .3, 0deg) scale(1); opacity: 1; filter: brightness(2.6); }
+    14% { filter: brightness(1.4); }
+    65% { opacity: 1; }
+    100% { transform: translate3d(var(--tx), var(--ty), 0) rotate3d(var(--ax), var(--ay), .3, var(--spin)) scale(.7); opacity: 0; filter: brightness(1); }
+}
+.bfx-shatter-light .bfx-shard { animation-name: bfx-shard-fly-light; }
+.bfx-shatter-light .bfx-shard-rim { display: none; }
+@keyframes bfx-shard-fly-light {
+    0% { transform: translate3d(0, 0, 0) rotate3d(var(--ax), var(--ay), .3, 0deg) scale(1); opacity: 1; }
+    65% { opacity: 1; }
+    100% { transform: translate3d(var(--tx), var(--ty), 0) rotate3d(var(--ax), var(--ay), .3, var(--spin)) scale(.7); opacity: 0; }
+}
+.bfx-mote {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 8px 2px rgba(255, 240, 200, .9);
+    animation: bfx-mote 580ms cubic-bezier(.1, .7, .3, 1) both;
+}
+@keyframes bfx-mote {
+    0% { transform: translate(-50%, -50%) scale(.2); opacity: 0; }
+    15% { transform: translate(-50%, -50%) scale(1.3); opacity: 1; }
+    100% { transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(0); opacity: 0; }
+}
+
+/* ---- ターン開始の帯 ---- */
+.bfx-turn {
+    position: fixed;
+    top: 46%;
+    height: 0;
+    display: flex;
+    align-items: center;
+    z-index: 8900;
+    pointer-events: none;
+}
+.bfx-turn-band {
+    position: relative;
+    width: 100%;
+    padding: .85em 0;
+    text-align: center;
+    overflow: hidden;
+    animation: bfx-turn-band 1050ms both;
+}
+.bfx-turn-band::before,
+.bfx-turn-band::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+}
+.bfx-turn-band::before { top: 0; }
+.bfx-turn-band::after { bottom: 0; }
+.bfx-turn-mine .bfx-turn-band {
+    background: linear-gradient(90deg, rgba(6, 18, 44, 0) 0%, rgba(8, 26, 62, .88) 20%, rgba(20, 60, 128, .94) 50%, rgba(8, 26, 62, .88) 80%, rgba(6, 18, 44, 0) 100%);
+}
+.bfx-turn-mine .bfx-turn-band::before,
+.bfx-turn-mine .bfx-turn-band::after {
+    background: linear-gradient(90deg, rgba(255, 220, 130, 0), #ffe08a 30%, #fff6d8 50%, #ffe08a 70%, rgba(255, 220, 130, 0));
+    box-shadow: 0 0 12px rgba(255, 215, 120, .9);
+}
+.bfx-turn-opp .bfx-turn-band {
+    background: linear-gradient(90deg, rgba(40, 6, 14, 0) 0%, rgba(58, 10, 22, .88) 20%, rgba(122, 22, 40, .94) 50%, rgba(58, 10, 22, .88) 80%, rgba(40, 6, 14, 0) 100%);
+}
+.bfx-turn-opp .bfx-turn-band::before,
+.bfx-turn-opp .bfx-turn-band::after {
+    background: linear-gradient(90deg, rgba(255, 150, 150, 0), #ff9a9a 30%, #ffe3e3 50%, #ff9a9a 70%, rgba(255, 150, 150, 0));
+    box-shadow: 0 0 12px rgba(255, 110, 110, .9);
+}
+@keyframes bfx-turn-band {
+    0% { opacity: 0; transform: translateX(-5%) scaleY(.12); animation-timing-function: cubic-bezier(.15, .8, .25, 1); }
+    19% { opacity: 1; transform: translateX(0) scaleY(1); animation-timing-function: linear; }
+    76% { opacity: 1; transform: translateX(1.2%) scaleY(1); animation-timing-function: cubic-bezier(.6, 0, .9, .4); }
+    100% { opacity: 0; transform: translateX(7%) scaleY(.12); }
+}
+.bfx-turn-text {
+    position: relative;
+    display: inline-block;
+    font-size: 3.4em;
+    font-weight: 900;
+    font-family: "YuMincho", "Yu Mincho", "Hiragino Mincho ProN", "MS Mincho", serif;
+    letter-spacing: .3em;
+    padding-left: .3em;
+    color: #fff;
+    white-space: nowrap;
+    animation: bfx-turn-text 1050ms both;
+}
+.bfx-turn-mine .bfx-turn-text { text-shadow: 0 0 .25em rgba(120, 190, 255, 1), 0 0 .6em rgba(60, 130, 255, .8), .04em .05em .08em rgba(0, 0, 0, .9); }
+.bfx-turn-opp .bfx-turn-text { text-shadow: 0 0 .25em rgba(255, 130, 130, 1), 0 0 .6em rgba(255, 60, 60, .8), .04em .05em .08em rgba(0, 0, 0, .9); }
+@keyframes bfx-turn-text {
+    0% { opacity: 0; transform: translateX(1.6em); animation-timing-function: cubic-bezier(.2, 1.3, .4, 1); }
+    19% { opacity: 1; transform: translateX(0); animation-timing-function: linear; }
+    76% { opacity: 1; transform: translateX(-.25em); animation-timing-function: cubic-bezier(.6, 0, .9, .4); }
+    100% { opacity: 0; transform: translateX(-1.8em); }
+}
+.bfx-turn-sheen {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 26%;
+    background: linear-gradient(100deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .34) 50%, rgba(255, 255, 255, 0));
+    animation: bfx-turn-sheen 620ms 160ms cubic-bezier(.3, 0, .3, 1) both;
+}
+@keyframes bfx-turn-sheen {
+    0% { transform: translateX(-120%); }
+    100% { transform: translateX(500%); }
+}
+
+/* ---- PP の丸が 1 個ずつ灯る ---- */
+.bfx-pp-ignite { animation: bfx-pp-ignite 300ms cubic-bezier(.2, 1.4, .4, 1) both; }
+@keyframes bfx-pp-ignite {
+    0% { transform: scale(.4); filter: brightness(.35); box-shadow: 0 0 0 rgba(255, 230, 120, 0); }
+    45% { transform: scale(1.7); filter: brightness(2.2); box-shadow: 0 0 10px 3px rgba(255, 230, 120, .95); }
+    100% { transform: scale(1); filter: brightness(1); box-shadow: 0 0 0 rgba(255, 230, 120, 0); }
+}
+
+/* ---- 回復・強化の光の柱 ---- */
+.bfx-pillar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    mix-blend-mode: screen;
+}
+.bfx-pillar-beam {
+    position: absolute;
+    left: 0;
+    background: linear-gradient(0deg, var(--c) 0%, rgba(255, 255, 255, .9) 10%, var(--c) 38%, rgba(255, 255, 255, 0) 100%);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 34%, #000 66%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 34%, #000 66%, transparent);
+    transform-origin: 50% 100%;
+    animation: bfx-pillar-beam 720ms both;
+}
+@keyframes bfx-pillar-beam {
+    0% { transform: scale(.25, 0); opacity: 0; animation-timing-function: cubic-bezier(.1, .8, .2, 1); }
+    20% { transform: scale(1, 1); opacity: 1; animation-timing-function: ease-in-out; }
+    55% { transform: scale(.75, 1.03); opacity: .9; animation-timing-function: ease-in; }
+    100% { transform: scale(.12, 1.1); opacity: 0; }
+}
+.bfx-pillar-base {
+    position: absolute;
+    left: 0;
+    border-radius: 50%;
+    background: radial-gradient(ellipse, #fff 0%, var(--g) 35%, rgba(255, 255, 255, 0) 70%);
+    animation: bfx-pillar-base 720ms cubic-bezier(.1, .8, .2, 1) both;
+}
+@keyframes bfx-pillar-base {
+    0% { transform: scale(.2); opacity: 0; }
+    20% { transform: scale(1.1); opacity: 1; }
+    100% { transform: scale(1.5); opacity: 0; }
+}
+.bfx-pillar-streak {
+    position: absolute;
+    border-radius: 2px;
+    background: linear-gradient(0deg, rgba(255, 255, 255, 0), #fff 60%, rgba(255, 255, 255, 0));
+    box-shadow: 0 0 6px var(--g);
+    animation: bfx-pillar-streak 640ms cubic-bezier(.2, .6, .3, 1) both;
+}
+@keyframes bfx-pillar-streak {
+    0% { transform: translateY(30px) scaleY(.3); opacity: 0; }
+    25% { opacity: 1; }
+    100% { transform: translateY(var(--rise)) scaleY(1); opacity: 0; }
+}
+
+/* ---- 「動きを減らす」設定: 揺れ・閃光を弱め、飛び散りを小さくする ---- */
+@media (prefers-reduced-motion: reduce) {
+    .bfx-shake-1, .bfx-shake-2, .bfx-shake-3 { animation: bfx-shake-calm 160ms ease-out both; }
+    .bfx-impact { opacity: .45; }
+    .bfx-impact-streak, .bfx-impact-spark { display: none; }
+    .bfx-shatter-flash { opacity: .5; animation-name: bfx-fade-out; }
+    .bfx-shard { animation-name: bfx-shard-calm; }
+    .bfx-mote { display: none; }
+    .bfx-turn-band, .bfx-turn-text { animation-name: bfx-turn-calm; }
+    .bfx-turn-sheen { display: none; }
+    .bfx-pp-ignite { animation: none; }
+    .bfx-pillar-streak { display: none; }
+}
+@keyframes bfx-shake-calm {
+    0%, 100% { transform: translate3d(0, 0, 0); }
+    40% { transform: translate3d(-1.5px, 0, 0); }
+    75% { transform: translate3d(1px, 0, 0); }
+}
+@keyframes bfx-fade-out {
+    0% { opacity: .5; }
+    100% { opacity: 0; }
+}
+@keyframes bfx-shard-calm {
+    0% { transform: translate3d(0, 0, 0); opacity: 1; }
+    100% { transform: translate3d(calc(var(--tx) * .2), calc(var(--ty) * .2), 0); opacity: 0; }
+}
+@keyframes bfx-turn-calm {
+    0% { opacity: 0; }
+    19% { opacity: 1; }
+    76% { opacity: 1; }
+    100% { opacity: 0; }
+}

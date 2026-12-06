@@ -15,6 +15,9 @@ import { usePerformanceMode } from '../hooks/usePerformanceMode';
 import { battleBgmPool, bgmPath, findBgm, isBgmAllowed, pickBgm } from '../audio/bgmCatalog';
 import { RatingCalculationResult, calculateWinRating, calculateLossRating, RANK_DISPLAY_NAMES, RankType, getRankFromRating, RANK_THRESHOLDS } from '../firebase/rating';
 import { getClassRating, updateRatingAfterMatch, saveMatchRecord, SaveMatchRecordParams } from '../firebase/playerData';
+import { BATTLE_SE, playSe, preloadSe } from '../audio/se';
+import { CardShatter, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
+import { type HitTier, animateFlash, animateHit, animateLeaderHit, animateLunge, hitTier, planAttack, raiseDuring, shakeTier } from '../components/battleFxMotion';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
 const getAssetUrl = (path: string): string => {
@@ -38,6 +41,9 @@ const tsubumaruSleeve = getAssetUrl('/sleeves/senka_sleeve.png'); // TODO: つ�
 
 // 連撃（RANDOM_DAMAGE_BY_TURN）の 1 発の間隔: 少ない発数は 300ms のまま、多い時は全体を約 4 秒に収める（最短 120ms）
 const rapidDamageInterval = (count: number) => Math.max(120, Math.min(300, Math.floor(4000 / Math.max(1, count))));
+
+// 「進化可能」の告知は、ターン開始の帯が抜けてから出す
+const EVOLVE_NOTICE_DELAY = TURN_BANNER_MS - 100;
 
 const isClassType = (value: unknown): value is ClassType =>
     value === 'SENKA' || value === 'AJA' || value === 'YORUKA' || value === 'TSUBUMARU';
@@ -187,10 +193,13 @@ const HealEffectVisual = ({ x, y, onComplete, scale = 1 }: { x: number, y: numbe
                 }
                 @keyframes healParticleRise {
                     0% { transform: translate(-50%, -50%) rotate(var(--angle)) translate(0, 0) scale(0); opacity: 0; }
-                    20% { transform: translate(-50%, -50%) rotate(var(--angle)) translate(0, 0) opacity: 0.7; }
+                    20% { transform: translate(-50%, -50%) rotate(var(--angle)) translate(0, 0) scale(1); opacity: 0.7; }
                     100% { transform: translate(-50%, -50%) rotate(var(--angle)) translate(calc(var(--dist) * 1px), 0) scale(1.5); opacity: 0; }
                 }
             `}</style>
+
+            {/* 光の柱と、上へ昇る光の筋 */}
+            <LightPillar color="rgba(150,255,210,0.85)" glow="rgba(120,255,190,0.9)" scale={scale} />
 
             {/* Core Glow */}
             <div style={{
@@ -222,7 +231,7 @@ const HealEffectVisual = ({ x, y, onComplete, scale = 1 }: { x: number, y: numbe
 };
 
 // --- Buff/Debuff Visual Effect (with +ATK/+HP or -ATK/-HP numbers) ---
-const BuffEffectVisual = ({ x, y, atkBuff, hpBuff, onComplete }: { x: number, y: number, atkBuff: number, hpBuff: number, onComplete: () => void }) => {
+const BuffEffectVisual = ({ x, y, atkBuff, hpBuff, onComplete, scale = 1 }: { x: number, y: number, atkBuff: number, hpBuff: number, onComplete: () => void, scale?: number }) => {
     React.useEffect(() => {
         const timer = setTimeout(onComplete, 1500);
         return () => clearTimeout(timer);
@@ -266,6 +275,9 @@ const BuffEffectVisual = ({ x, y, atkBuff, hpBuff, onComplete }: { x: number, y:
                     100% { transform: translate(-50%, -50%) scale(0.5); opacity: 0; }
                 }
             `}</style>
+
+            {/* 光の柱と、上へ昇る光の筋（弱体は出さない） */}
+            {!isDebuff && <LightPillar color="rgba(255,225,110,0.85)" glow="rgba(255,205,70,0.9)" scale={scale} streaks={6} />}
 
             {/* Core Glow */}
             <div style={{
@@ -395,7 +407,32 @@ const BaneEffectVisual = ({ x, y, onComplete, scale = 1 }: { x: number, y: numbe
     );
 };
 
-const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1 }: { type: string, x: number, y: number, onComplete: () => void, audioSettings: any, scale?: number }) => {
+// 攻撃エフェクトの連番の絵（8×8。1 枚が数 MB あるので、使うカードが場に出た時に先に読む）
+const SPRITE_SHEETS: Record<string, string> = {
+    LIGHTNING: '/effects/thunder.png', THUNDER: '/effects/thunder.png', IMPACT: '/effects/impact.png',
+    SUMI: '/effects/sumi.png', SHOT: '/effects/shot.png', ICE: '/effects/ice.png', WATER: '/effects/water.png',
+    RAY: '/effects/ray.png', FIRE: '/effects/fire.png', SLASH: '/effects/slash.png', BLUE_FIRE: '/effects/blue_fire.png',
+};
+const warmedSheets = new Map<string, HTMLImageElement>();
+/** 連番の絵を先に読んで decode しておく（最初の 1 回が当たりの瞬間に遅れない・コマ落ちしない） */
+const warmSpriteSheet = (type?: string) => {
+    const path = SPRITE_SHEETS[type || 'SLASH'];
+    if (!path || warmedSheets.has(path)) return;
+    const image = new Image();
+    image.src = getAssetUrl(path);
+    warmedSheets.set(path, image);
+    void image.decode?.().catch(() => undefined);
+};
+
+const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1, sizeMul = 1, loud = 1, light = false }: {
+    type: string, x: number, y: number, onComplete: () => void, audioSettings: any, scale?: number,
+    /** 大きさの掛け目（リーダーに当たる時は大きく） */
+    sizeMul?: number,
+    /** 音量の掛け目（相手の攻撃は自分の攻撃より大きく鳴らす） */
+    loud?: number,
+    /** 軽量モード: 重ねる光を省く */
+    light?: boolean,
+}) => {
     // Sprite Configuration (Updated for 8x8 standardization)
     const spriteConfig = React.useMemo(() => {
         let cols = 8;
@@ -426,11 +463,7 @@ const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1 }: { ty
         if (!audioSettings || !audioSettings.seEnabled) return;
 
         const playSE = (file: string, volume: number = 0.5, delay: number = 0) => {
-            setTimeout(() => {
-                const audio = new Audio(getAssetUrl(`/se/${file}`));
-                audio.volume = (audioSettings.se || 0.5) * volume;
-                audio.play().catch(e => console.warn("SE Play prevented", e));
-            }, delay);
+            playSe(file, (audioSettings.se || 0.5) * volume * loud, { delay });
         };
 
         if (type === 'SHOT') {
@@ -462,7 +495,9 @@ const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1 }: { ty
         } else if (type === 'BANE') {
             playSE('yami.mp3', 0.7); // Use dark/death sound for BANE
         }
-    }, [type, audioSettings]);
+    // 音は出た時に 1 回だけ（設定を動かしても鳴り直さない）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [type]);
 
     if (type === 'HEAL') {
         return <HealEffectVisual x={x} y={y} onComplete={onComplete} scale={scale} />;
@@ -480,24 +515,23 @@ const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1 }: { ty
         display: 'flex', alignItems: 'center', justifyContent: 'center',
     };
 
-    const isSpriteType = ['LIGHTNING', 'THUNDER', 'IMPACT', 'SUMI', 'SHOT', 'ICE', 'WATER', 'RAY', 'FIRE', 'SLASH', 'BLUE_FIRE'].includes(type);
+    const isSpriteType = type in SPRITE_SHEETS;
 
     if (isSpriteType) {
         // Map Type to Image
-        let bgImage = getAssetUrl('/effects/thunder.png');
-        if (type === 'IMPACT') bgImage = getAssetUrl('/effects/impact.png');
-        if (type === 'SUMI') bgImage = getAssetUrl('/effects/sumi.png');
-        if (type === 'SHOT') bgImage = getAssetUrl('/effects/shot.png');
-        if (type === 'ICE') bgImage = getAssetUrl('/effects/ice.png');
-        if (type === 'WATER') bgImage = getAssetUrl('/effects/water.png');
-        if (type === 'RAY') bgImage = getAssetUrl('/effects/ray.png');
-        if (type === 'FIRE') bgImage = getAssetUrl('/effects/fire.png');
-        if (type === 'SLASH') bgImage = getAssetUrl('/effects/slash.png');
-        if (type === 'BLUE_FIRE') bgImage = getAssetUrl('/effects/blue_fire.png');
+        const bgImage = getAssetUrl(SPRITE_SHEETS[type]);
 
         const steps = spriteConfig.cols * spriteConfig.rows;
-        // Scale sprite size based on screen scale (base size reduced from 256 to 160)
-        const scaledSpriteSize = Math.min(160, spriteConfig.size) * scale;
+        // カードより一回り大きく出す（カードは 90×120。SHOT は半分の絵なので小さめ）
+        const scaledSpriteSize = (spriteConfig.size >= 256 ? 240 : 150) * scale * sizeMul;
+        const spriteStyle: React.CSSProperties = {
+            width: '100%', height: '100%',
+            backgroundImage: `url(${bgImage})`,
+            backgroundSize: `${spriteConfig.cols * 100}% ${spriteConfig.rows * 100}%`,
+            animation: `spriteAnimation ${(steps / spriteConfig.fps)}s steps(1) forwards`
+        };
+        // 墨（黒い絵）以外は、同じ絵を加算で重ねて光らせる
+        const glows = type !== 'SUMI' && !light;
 
         return (
             <div style={{
@@ -505,12 +539,8 @@ const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1 }: { ty
                 width: scaledSpriteSize, height: scaledSpriteSize,
                 transform: `${style?.transform || ''}`
             }}>
-                <div style={{
-                    width: '100%', height: '100%',
-                    backgroundImage: `url(${bgImage})`,
-                    backgroundSize: `${spriteConfig.cols * 100}% ${spriteConfig.rows * 100}%`,
-                    animation: `spriteAnimation ${(steps / spriteConfig.fps)}s steps(1) forwards`
-                }} />
+                <div style={spriteStyle} />
+                {glows && <div className="bfx-sprite-glow" style={spriteStyle} />}
                 <style>{`
                     @keyframes spriteAnimation {
                         ${Array.from({ length: steps }).map((_, i) => {
@@ -603,10 +633,21 @@ const DamageText = ({ value, x, y, color, onComplete, scale = 1 }: { value: stri
             {value}
             <style>{`
                 @keyframes floatUp {
-                    0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0; }
-                    15% { transform: translate(-50%, -70%) scale(1.8); opacity: 1; }
-                    30% { transform: translate(-50%, -90%) scale(1.4); opacity: 1; }
-                    100% { transform: translate(-50%, -180%) scale(1); opacity: 0; }
+                    0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0; animation-timing-function: cubic-bezier(.1, .9, .2, 1); }
+                    6% { transform: translate(-50%, -62%) scale(2.3); opacity: 1; animation-timing-function: ease-in-out; }
+                    14% { transform: translate(-50%, -60%) scale(1.15); opacity: 1; animation-timing-function: ease-in-out; }
+                    21% { transform: translate(-50%, -62%) scale(1.5); opacity: 1; animation-timing-function: ease-out; }
+                    28% { transform: translate(-50%, -62%) scale(1.35); opacity: 1; animation-timing-function: linear; }
+                    55% { transform: translate(-50%, -68%) scale(1.35); opacity: 1; animation-timing-function: cubic-bezier(.5, 0, .9, .5); }
+                    100% { transform: translate(-50%, -190%) scale(1); opacity: 0; }
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    @keyframes floatUp {
+                        0% { transform: translate(-50%, -60%) scale(1.3); opacity: 0; }
+                        10% { transform: translate(-50%, -60%) scale(1.3); opacity: 1; }
+                        70% { transform: translate(-50%, -60%) scale(1.3); opacity: 1; }
+                        100% { transform: translate(-50%, -80%) scale(1.2); opacity: 0; }
+                    }
                 }
             `}</style>
         </div>
@@ -2495,13 +2536,19 @@ const DeckSelectButton = ({ deckType, label, onSelect, getStyle, scale = 1 }: De
 // NOTE: Deep copy passiveAbilities to ensure React detects changes correctly
 // This fixes the issue where effects (AURA, BARRIER) don't display during rapid updates
 // isProcessingEffectRef: 効果処理中は死んだカードの削除を遅延して位置ずれを防ぐ
-const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffectRef?: React.RefObject<boolean>) => {
+// holdsRef: 攻撃の演出の間だけ、そのカードの見た目の更新を当たりの時刻まで止める（エンジンの状態は止めない）
+type FxHolds = Map<string, { /** 数値の更新を止める時刻 */ stats: number; /** 破壊を見せ始める時刻 */ death: number }>;
+const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffectRef?: React.RefObject<boolean>, holdsRef?: React.RefObject<FxHolds>) => {
     const [visualBoard, setVisualBoard] = React.useState<(any & { isDying?: boolean })[]>([]);
     // Track dying cards that need cleanup after effects complete
     const pendingCleanupRef = React.useRef(false);
+    // 止めていた更新を、止めが解ける時刻にもう一度写す
+    const [holdTick, setHoldTick] = React.useState(0);
 
     // Track previous real board to detect removals
     React.useEffect(() => {
+        const now = performance.now();
+        const holds = holdsRef?.current;
         setVisualBoard(prev => {
             const next: (any & { isDying?: boolean })[] = [];
             const realMap = new Map((realBoard || []).filter(c => c).map(c => [(c as any).instanceId, c]));
@@ -2510,7 +2557,13 @@ const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffec
             prev.forEach(v => {
                 if (!v) return;
                 const real = realMap.get((v as any).instanceId);
+                const hold = holds?.get((v as any).instanceId);
                 if (real) {
+                    realMap.delete((v as any).instanceId);
+                    if (hold && hold.stats > now && !v.isDying) {
+                        next.push(v); // 当たりの瞬間まで前の数値のまま
+                        return;
+                    }
                     // Deep copy passiveAbilities and explicitly copy hasBarrier to ensure React detects changes
                     next.push({
                         ...real,
@@ -2518,7 +2571,8 @@ const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffec
                         hasBarrier: real.hasBarrier ?? (real.passiveAbilities?.includes('BARRIER') ?? false),
                         isDying: false
                     });
-                    realMap.delete((v as any).instanceId);
+                } else if (hold && hold.death > now && !v.isDying) {
+                    next.push(v); // 攻撃のやり取りが終わるまで場に残す
                 } else {
                     // Removed from real board -> Mark Dying
                     // Preserve killedByBane flag for BANE death effect
@@ -2539,7 +2593,16 @@ const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffec
 
             return next;
         });
-    }, [realBoard]);
+
+        let wake = Infinity;
+        holds?.forEach(hold => {
+            for (const until of [hold.stats, hold.death]) if (until > now && until < wake) wake = until;
+        });
+        if (wake === Infinity) return;
+        const timer = setTimeout(() => setHoldTick(tick => tick + 1), wake - now + 1);
+        return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [realBoard, holdTick]);
 
     // Cleanup timer - 効果処理中は死んだカードの削除を遅延
     React.useEffect(() => {
@@ -3073,8 +3136,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }
 
         if (gameState.winnerId && resultFinal && !outroCompleted && !showBattleOutro) {
-            // winnerId が設定されたら演出開始
+            // winnerId が設定されたら演出開始（攻撃の演出の途中なら、当たりを見せてから。長くても 1 秒弱）
             console.log('[GameScreen] Starting BattleOutro animation');
+            const wait = Math.min(fxBusyUntilRef.current - performance.now(), 1000);
+            if (wait > 0) {
+                const timer = setTimeout(() => setShowBattleOutro(true), wait);
+                return () => clearTimeout(timer);
+            }
             setShowBattleOutro(true);
         }
     }, [gameState.winnerId, outroCompleted, showBattleOutro, gameMode, gameState.phase, authPlayerId, currentPlayerId, currentPlayerClass, propOpponentRating, ratingUpdateDone, isHost, _authOpponentPlayerId, opponentClass, playerName, propOpponentName, gameState.players, gameState.firstPlayerId, hostResult, opponentDisconnected, resultWaitExpired, isJoinSide]);
@@ -3276,8 +3344,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const isProcessingEffectRef = React.useRef(false); // Ref for stable access in async functions
 
     // useVisualBoardにisProcessingEffectRefを渡して、効果処理中は盤面整理を遅延
-    const visualPlayerBoard = useVisualBoard(gameState.players[currentPlayerId]?.board || [], isProcessingEffectRef);
-    const visualOpponentBoard = useVisualBoard(gameState.players[opponentPlayerId]?.board || [], isProcessingEffectRef);
+    // 攻撃の演出の間、当たりの瞬間まで見た目の更新を止めるカード（presentAttack が書く）
+    const fxHoldsRef = React.useRef<FxHolds>(new Map());
+    const visualPlayerBoard = useVisualBoard(gameState.players[currentPlayerId]?.board || [], isProcessingEffectRef, fxHoldsRef);
+    const visualOpponentBoard = useVisualBoard(gameState.players[opponentPlayerId]?.board || [], isProcessingEffectRef, fxHoldsRef);
 
     // --- Visual Board Refs (declared early for use in playEffect) ---
     const visualPlayerBoardRef = React.useRef(visualPlayerBoard);
@@ -3447,10 +3517,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // Special Summon Tracking (for cards appearing not from hand)
     const [summonedCardIds, setSummonedCardIds] = React.useState<Set<string>>(new Set());
 
-    // Attack Animation State (for Y-axis rotation during attack)
-    const [attackingFollowerInstanceId, setAttackingFollowerInstanceId] = React.useState<string | null>(null);
-    // Counter-Attack Animation State (for Y-axis rotation during counter-attack / being attacked)
-    const [counterAttackingFollowerInstanceId, setCounterAttackingFollowerInstanceId] = React.useState<string | null>(null);
+    // 攻撃・反撃の動きは presentAttack が要素を直接動かす（状態は持たない）
 
     // Drag Cancel Animation State (for ease-in falling animation)
     const [cancellingDragIndex, setCancellingDragIndex] = React.useState<number | null>(null);
@@ -3541,18 +3608,27 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     }, [handleCardNameClickFromLog]);
 
     interface ActiveEffectState {
-        type: 'SLASH' | 'FIREBALL' | 'LIGHTNING' | 'IMPACT' | 'SHOT' | 'SUMI' | 'HEAL' | 'RAY' | 'ICE' | 'WATER' | 'FIRE' | 'THUNDER' | 'BLUE_FIRE' | 'BUFF' | 'BANE';
+        type: 'SLASH' | 'FIREBALL' | 'LIGHTNING' | 'IMPACT' | 'SHOT' | 'SUMI' | 'HEAL' | 'RAY' | 'ICE' | 'WATER' | 'FIRE' | 'THUNDER' | 'BLUE_FIRE' | 'BUFF' | 'BANE' | 'HITFLASH' | 'SHATTER';
         x: number;
         y: number;
         key: number;
         atkBuff?: number; // For BUFF type
         hpBuff?: number;  // For BUFF type
+        sizeMul?: number; // 当たりエフェクトの大きさの掛け目（リーダーは大きく）
+        loud?: number;    // 音量の掛け目（相手の攻撃は大きく）
+        tier?: HitTier;   // HITFLASH: 光の大きさ
+        w?: number;       // SHATTER: カードの大きさ
+        h?: number;
+        image?: string;   // SHATTER: カードの絵
+        seed?: string;    // SHATTER: 割れ方の種
     }
     const [activeEffects, setActiveEffects] = React.useState<ActiveEffectState[]>([]);
 
     // CRITICAL: playEffect now accepts instanceId for accurate visual positioning
     // This ensures the effect plays on the correct card even when board indices differ from visual indices
-    const playEffect = (effectType: any, targetPlayerId?: string, targetIndex?: number, targetInstanceId?: string) => {
+    // options.at: 出す位置を直接指定（反撃を受ける攻撃側は、当たりの位置に居る）
+    // options.flash: 当たりの白い閃光を重ねる（攻撃の時）
+    const playEffect = (effectType: any, targetPlayerId?: string, targetIndex?: number, targetInstanceId?: string, options?: { at?: { x: number, y: number }, flash?: HitTier }) => {
         if (!effectType) return;
 
         // NO SHAKE for SPELLS (Assuming SPELL effect types or derived by context?)
@@ -3608,13 +3684,23 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 y = gameCoords.y;
             }
         }
+        if (options?.at) {
+            x = options.at.x;
+            y = options.at.y;
+        }
 
-        setActiveEffects(prev => [...prev, {
+        // 相手の攻撃（自分の側に当たる物）は、自分の攻撃より大きく鳴らす
+        const hostile = targetPlayerId === currentPlayerId && effectType !== 'HEAL';
+        const added: ActiveEffectState[] = [{
             type: effectType,
             x,
             y,
-            key: Date.now() + Math.random()
-        }]);
+            key: Date.now() + Math.random(),
+            sizeMul: isLeader ? 1.25 : 1,
+            loud: hostile ? 1.3 : 1,
+        }];
+        if (options?.flash) added.push({ type: 'HITFLASH', x, y, key: Date.now() + Math.random(), tier: options.flash });
+        setActiveEffects(prev => [...prev, ...added]);
     };
 
     // Buff effect with attack and HP values
@@ -3650,6 +3736,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             atkBuff,
             hpBuff
         }]);
+        // 強化の音（弱体は低く鳴らす）
+        sfx('buff', 0.55, atkBuff < 0 || hpBuff < 0 ? { rate: 0.7 } : undefined);
     };
 
     // --- Network-synced effect functions for online play ---
@@ -3714,13 +3802,15 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         const el = refs.current[visualIndex];
                         const rect = el.getBoundingClientRect();
                         const gameCoords = screenToGameCoords(rect.left + rect.width / 2, rect.top + rect.height / 2);
-                        // Play BANE effect at card position
-                        setActiveEffects(prev => [...prev, {
+                        // Play BANE effect at card position（攻撃の演出中は、破壊を見せる時刻に合わせる）
+                        const show = () => setActiveEffects(prev => [...prev, {
                             type: 'BANE' as const,
                             x: gameCoords.x,
                             y: gameCoords.y,
                             key: Date.now() + Math.random()
                         }]);
+                        const wait = (fxHoldsRef.current.get(prevCard.instanceId)?.death ?? 0) - performance.now();
+                        if (wait > 0) fxLater(wait, show); else show();
                     }
                 }
             });
@@ -3764,12 +3854,40 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }
     });
 
-    const playSE = React.useCallback((file: string, volume: number = 0.5) => {
-        if (!audioSettings.seEnabled) return;
-        const audio = new Audio(getAssetUrl(`/se/${file}`));
-        audio.volume = audioSettings.se * volume;
-        audio.play().catch(e => console.warn("SE Play prevented", e));
-    }, [audioSettings]);
+    // 効果音は Web Audio（src/audio/se.ts）。設定の SE のオンオフ・音量はここで掛ける
+    const audioSettingsRef = React.useRef(audioSettings);
+    audioSettingsRef.current = audioSettings;
+    const sfx = React.useCallback((file: string, volume: number = 0.5, options?: { delay?: number, rate?: number }) => {
+        const settings = audioSettingsRef.current;
+        if (!settings.seEnabled) return;
+        playSe(file, settings.se * volume, options);
+    }, []);
+    const playSE = React.useCallback((file: string, volume: number = 0.5) => sfx(file, volume), [sfx]);
+    // 対戦で使う音を先に読んで decode しておく（最初の 1 回が遅れない）
+    React.useEffect(() => { preloadSe(BATTLE_SE); }, []);
+    // ボタンの音（メニュー・ヘルプ・PP+1 など）。画面のどのボタンでも鳴るよう、根元でまとめて拾う
+    // ターン終了のボタンは専用の音があるので鳴らさない
+    const handleButtonSe = React.useCallback((e: React.MouseEvent) => {
+        const button = (e.target as HTMLElement | null)?.closest?.('button');
+        if (!button || (button as HTMLButtonElement).disabled || button === endTurnButtonRef.current) return;
+        sfx('button', 0.5);
+    }, [sfx]);
+
+    // 勝敗の文字が出る時に 1 回だけ鳴らす。鳴っている間は BGM を少し下げる
+    const jingleRoundRef = React.useRef(-1);
+    React.useEffect(() => {
+        if (outroPhase !== 'result-text' || !gameState.winnerId || jingleRoundRef.current === roundVersionRef.current) return;
+        jingleRoundRef.current = roundVersionRef.current;
+        const won = gameState.winnerId === currentPlayerId;
+        sfx(won ? 'victory' : 'defeat', 0.7);
+        const bgm = bgmRef.current;
+        if (!bgm) return;
+        const level = () => (audioSettingsRef.current.bgmEnabled ? audioSettingsRef.current.bgm : 0);
+        bgm.volume = level() * 0.4;
+        // 演出の段階が進んでも戻すので、後片付けでは消さない
+        setTimeout(() => { if (bgmRef.current === bgm) bgm.volume = level(); }, won ? 3800 : 4500);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [outroPhase]);
 
     // 爆散フェーズでSE再生
     React.useEffect(() => {
@@ -3858,9 +3976,16 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     const [isHandExpanded, setIsHandExpanded] = React.useState(false);
     const handJustExpandedRef = React.useRef(false); // 手札を展開した直後かどうか
+    // 手札を広げる・閉じる音
+    const handExpandedSeRef = React.useRef(isHandExpanded);
+    React.useEffect(() => {
+        if (handExpandedSeRef.current === isHandExpanded) return;
+        handExpandedSeRef.current = isHandExpanded;
+        sfx('hand_open', isHandExpanded ? 0.5 : 0.35, isHandExpanded ? undefined : { rate: 0.85 });
+    }, [isHandExpanded, sfx]);
 
     // --- Board Stability Helper ---
-    const [shake, setShake] = React.useState(false); // Screen Shake State
+    const [shake, setShake] = React.useState<0 | HitTier>(0); // 画面の揺れ（0 = なし / 1〜3 = 強さ）
 
     const [targetingState, setTargetingState] = React.useState<{
         type: 'PLAY' | 'EVOLVE';
@@ -4315,6 +4440,28 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         rapidDamageUntilRef.current = Date.now() + count * rapidDamageInterval(count) + 300 + 200 + 500;
     }, [gameState.pendingEffects, gameState.turnCount]);
 
+    // --- ターン開始の告知: 帯（操作は止めない）・音・PP の丸が 1 個ずつ灯る ---
+    const [turnBanner, setTurnBanner] = React.useState<{ key: string, mine: boolean } | null>(null);
+    const announcedTurnRef = React.useRef('');
+    React.useEffect(() => {
+        if (!timerStarted || gameState.winnerId) return;
+        const key = `${roundVersionRef.current}:${gameState.turnCount}:${gameState.activePlayerId}`;
+        if (announcedTurnRef.current === key) return;
+        announcedTurnRef.current = key;
+        const mine = gameState.activePlayerId === currentPlayerId;
+        setTurnBanner({ key, mine });
+        // 相手のターンの音は、自分のターンの音より大きく
+        sfx(mine ? 'turn_start' : 'turn_start_opp', mine ? 0.55 : 0.65);
+        // PP の丸が灯り始める頃に
+        if (mine) sfx('pp_gain', 0.45, { delay: 200 });
+    }, [timerStarted, gameState.turnCount, gameState.activePlayerId, gameState.winnerId, currentPlayerId, sfx]);
+    // PP の丸: ターンが始まると左から 50ms ずつ灯る（key を変えて動きをやり直す）
+    const ppIgnite = (ownerId: string, index: number, filled: boolean) => (
+        filled && turnBanner && (turnBanner.mine === (ownerId === currentPlayerId))
+            ? { key: `${turnBanner.key}:${index}`, className: 'bfx-pp-ignite', delay: `${150 + index * 50}ms` }
+            : { key: String(index), className: undefined, delay: undefined }
+    );
+
     // Turn Notification Check
     React.useEffect(() => {
         // Only show when it's the current local player's turn to act
@@ -4332,14 +4479,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // Show ONLY on the exact turn it becomes available
         if (turn === unlockSuperEvolveTurn) {
             if (notifiedTurn === turn) return;
-            setTurnNotification('SUPER_EVOLVE_READY');
+            setTimeout(() => setTurnNotification('SUPER_EVOLVE_READY'), EVOLVE_NOTICE_DELAY);
             setNotifiedTurn(turn);
-            setTimeout(() => setTurnNotification(null), 2500);
+            setTimeout(() => setTurnNotification(null), EVOLVE_NOTICE_DELAY + 2500);
         } else if (turn === unlockEvolveTurn) {
             if (notifiedTurn === turn) return;
-            setTurnNotification('EVOLVE_READY');
+            setTimeout(() => setTurnNotification('EVOLVE_READY'), EVOLVE_NOTICE_DELAY);
             setNotifiedTurn(turn);
-            setTimeout(() => setTurnNotification(null), 2500);
+            setTimeout(() => setTurnNotification(null), EVOLVE_NOTICE_DELAY + 2500);
         }
     }, [gameState.turnCount, gameState.activePlayerId, currentPlayerId, notifiedTurn, gameState.firstPlayerId]);
 
@@ -4382,7 +4529,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     React.useEffect(() => {
         const prevPlayers = prevPlayersRef.current;
         const currentPlayers = gameState.players;
-        let newDamages: { id: number, value: number | string, x: number, y: number, color?: string }[] = [];
+        // at = 出してよい時刻（攻撃の演出中は当たりの瞬間）。leaderPid / instanceId = 誰の数字か
+        let newDamages: { id: number, value: number | string, x: number, y: number, color?: string, at?: number, leaderPid?: string, instanceId?: string }[] = [];
+        const leaderAt = (pid: string) => leaderHpHoldRef.current[pid]?.until;
+        const cardAt = (instanceId: string) => fxHoldsRef.current.get(instanceId)?.stats;
 
         // Helper to get screen coordinates from element
         const getScreenCoordsFromElement = (el: HTMLElement) => {
@@ -4407,7 +4557,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         value: diff,
                         x: coords.x,
                         y: coords.y,
-                        color: '#e53e3e' // Red for Damage
+                        color: '#e53e3e', // Red for Damage
+                        at: leaderAt(pid),
+                        leaderPid: pid
                     });
                 }
             } else if (prev && curr.hp > prev.hp) { // Heal Detection
@@ -4421,7 +4573,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         value: '+' + diff,
                         x: coords.x,
                         y: coords.y,
-                        color: '#48bb78' // Green for Heal
+                        color: '#48bb78', // Green for Heal
+                        leaderPid: pid
                     });
                 }
             }
@@ -4448,7 +4601,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                         if (currCard.currentHealth < prevCard.currentHealth) {
                             const damage = prevCard.currentHealth - currCard.currentHealth;
-                            newDamages.push({ id: Date.now() + Math.random(), value: damage, x: coords.x, y: coords.y, color: '#e53e3e' });
+                            newDamages.push({ id: Date.now() + Math.random(), value: damage, x: coords.x, y: coords.y, color: '#e53e3e', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
                         } else if (currCard.currentHealth > prevCard.currentHealth) {
                             // Heal - but skip if this is from evolution (hasEvolved changed to true)
                             const isEvolution = currCard.hasEvolved && !prevCard.hasEvolved;
@@ -4464,7 +4617,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             // Note: IMMUNE_TO_FOLLOWER_DAMAGE doesn't consume anything, so we can't detect it here
                             // But barrier consumption can be detected
                             if (barrierConsumed) {
-                                newDamages.push({ id: Date.now() + Math.random(), value: 0, x: coords.x, y: coords.y, color: '#e53e3e' });
+                                newDamages.push({ id: Date.now() + Math.random(), value: 0, x: coords.x, y: coords.y, color: '#e53e3e', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
                             }
                         }
                     }
@@ -4493,7 +4646,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         const cachedCoords = cardPositionsRef.current.get(prevCard.instanceId);
 
                         if (cachedCoords && (cachedCoords.x !== 0 || cachedCoords.y !== 0)) {
-                            newDamages.push({ id: Date.now() + Math.random(), value: damage, x: cachedCoords.x, y: cachedCoords.y, color: '#e53e3e' });
+                            newDamages.push({ id: Date.now() + Math.random(), value: damage, x: cachedCoords.x, y: cachedCoords.y, color: '#e53e3e', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
                         }
                         // キャッシュから座標を取得できない場合はダメージ表示をスキップ
                     }
@@ -4506,14 +4659,85 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
         // Add Damage Texts
         if (newDamages.length > 0) {
-            setDamageNumbers(prev => [...prev, ...newDamages]);
-            // Only shake if any of the new numbers are damage (not green recovery numbers)
-            const hasDamage = newDamages.some(d => d.color !== '#48bb78');
-            if (hasDamage) triggerShake();
+            const now = performance.now();
+            const show = (batch: typeof newDamages, waited: boolean) => {
+                // 攻撃で動いている最中のカードは、今いる位置に数字を出す
+                const placed = !waited ? batch : batch.map(d => {
+                    const rect = d.instanceId ? fxBodyOf(d.instanceId)?.getBoundingClientRect() : undefined;
+                    return rect ? { ...d, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : d;
+                });
+                setDamageNumbers(prev => [...prev, ...placed]);
+                // Only shake if any of the new numbers are damage (not green recovery numbers)
+                const hits = batch.filter(d => d.color !== '#48bb78');
+                if (hits.length === 0) return;
+                // 画面の揺れはダメージ量で 3 段階
+                const worst = Math.max(...hits.map(d => (typeof d.value === 'number' ? d.value : 0)));
+                triggerShake(shakeTier(worst));
+                // リーダーへの被弾: 顔の赤い点滅・枠と体力の丸の揺れ・数字の弾み・重い打撃音
+                hits.forEach(d => { if (d.leaderPid && typeof d.value === 'number') leaderHit(d.leaderPid, d.value); });
+                // 数字が出る小さな打撃音（重なっても 1 回）
+                if (hits.some(d => !d.leaderPid)) sfx('damage_pop', 0.4 + 0.08 * shakeTier(worst));
+            };
+            // 出す時刻ごとにまとめる（攻撃の演出が無ければ今すぐ）
+            const batches = new Map<number, typeof newDamages>();
+            newDamages.forEach(d => {
+                const wait = Math.max(0, Math.round((d.at ?? 0) - now));
+                batches.set(wait, [...(batches.get(wait) ?? []), d]);
+            });
+            batches.forEach((batch, wait) => {
+                if (wait > 0) fxLater(wait, () => show(batch, true));
+                else show(batch, false);
+            });
         }
 
         prevPlayersRef.current = currentPlayers;
     }, [gameState.players, currentPlayerId, opponentPlayerId]);
+
+    // 場に出たカードの攻撃エフェクトの絵を先に読む（攻撃までに間に合わせる）
+    React.useEffect(() => {
+        for (const card of [...visualPlayerBoard, ...visualOpponentBoard]) {
+            if (card) warmSpriteSheet((card as any).attackEffectType);
+        }
+    }, [visualPlayerBoard, visualOpponentBoard]);
+
+    // --- 破壊の演出: 一瞬白く光る → 絵を割った破片が散る＋光の粒、音 destroy ---
+    // 墓地へ行ったカードだけ割る（手札へ戻る・消滅は今までどおり薄れて消える）
+    const isDestroyedCard = (pid: string, instanceId?: string) =>
+        !!instanceId && !!gameState.players[pid]?.graveyard.some((g: any) => g && g.instanceId === instanceId);
+    const dyingClass = (pid: string, c: any) =>
+        !c?.isDying ? '' : isDestroyedCard(pid, c.instanceId) ? 'card-dying card-shatter' : 'card-dying';
+    const shatteredIdsRef = React.useRef<Set<string>>(new Set());
+    React.useEffect(() => {
+        const seen = new Set<string>();
+        const added: ActiveEffectState[] = [];
+        let mineBroken = false;
+        const scan = (board: any[], slots: (HTMLDivElement | null)[], pid: string) => board.forEach((card, index) => {
+            if (!card?.isDying || !card.instanceId) return;
+            seen.add(card.instanceId);
+            if (shatteredIdsRef.current.has(card.instanceId) || !isDestroyedCard(pid, card.instanceId)) return;
+            shatteredIdsRef.current.add(card.instanceId);
+            const slot = slots[index];
+            const body = slot?.querySelector<HTMLElement>('[data-fx-body]') ?? slot;
+            if (!body) return;
+            const rect = body.getBoundingClientRect();
+            const center = screenToGameCoords(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            const rawImage = (card.hasEvolved && card.evolvedImageUrl) ? card.evolvedImageUrl : card.imageUrl;
+            added.push({
+                type: 'SHATTER', x: center.x, y: center.y, key: Date.now() + Math.random(),
+                w: rect.width, h: rect.height, image: rawImage ? getAssetUrl(rawImage) : undefined, seed: card.instanceId,
+            });
+            if (pid === currentPlayerId) mineBroken = true;
+        });
+        scan(visualPlayerBoard, playerBoardRefs.current, currentPlayerId);
+        scan(visualOpponentBoard, opponentBoardRefs.current, opponentPlayerId);
+        // 場から片付いたカードは覚えから外す
+        shatteredIdsRef.current.forEach(id => { if (!seen.has(id)) shatteredIdsRef.current.delete(id); });
+        if (added.length === 0) return;
+        setActiveEffects(prev => [...prev, ...added]);
+        // 自分のカードが壊された時は大きく鳴らす
+        sfx('destroy', mineBroken ? 0.7 : 0.55);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [visualPlayerBoard, visualOpponentBoard]);
 
     // --- Destruction Effect (IMPACT on death) ---
     // REMOVED: Replaced by CSS animation 'cardDie' (glowing fade out)
@@ -4569,14 +4793,152 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
 
     // Helper: Screen Shake (with Debounce)
+    // 強さは 3 段階（ダメージ量で決める）。揺れている間は、より強い揺れだけが上書きする
     const shakeTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-    const triggerShake = () => {
-        if (shakeTimeoutRef.current) return; // Prevent double shake overlap
-        setShake(true);
+    const shakeTierRef = React.useRef<0 | HitTier>(0);
+    const triggerShake = (tier: HitTier = 2) => {
+        if (shakeTimeoutRef.current) {
+            if (tier <= shakeTierRef.current) return; // Prevent double shake overlap
+            clearTimeout(shakeTimeoutRef.current);
+        }
+        shakeTierRef.current = tier;
+        setShake(tier);
         shakeTimeoutRef.current = setTimeout(() => {
-            setShake(false);
+            shakeTierRef.current = 0;
+            setShake(0);
             shakeTimeoutRef.current = null;
-        }, 300);
+        }, [220, 320, 460][tier - 1]);
+    };
+
+    // 演出の続き（当たりの瞬間など）を後で呼ぶ。対戦が切り替わった・画面を出た後は呼ばない
+    const fxLater = (ms: number, run: () => void) => {
+        const round = roundVersionRef.current;
+        setTimeout(() => { if (roundVersionRef.current === round) run(); }, ms);
+    };
+    // 攻撃の演出が終わる時刻（勝敗の演出はここまで待つ）
+    const fxBusyUntilRef = React.useRef(0);
+    // 場のカードの、動かす方の要素（攻撃中は当たりの位置に居る）
+    const fxBodyOf = (instanceId: string): HTMLElement | null => {
+        for (const own of [true, false]) {
+            const board = own ? visualPlayerBoardRef.current : visualOpponentBoardRef.current;
+            const slots = own ? playerBoardRefs.current : opponentBoardRefs.current;
+            const index = board.findIndex((c: any) => c && c.instanceId === instanceId);
+            const slot = index >= 0 ? slots[index] : null;
+            if (slot) return slot.querySelector<HTMLElement>('[data-fx-body]') ?? slot;
+        }
+        return null;
+    };
+    // リーダーへの被弾: 顔を赤く点滅・枠と体力の丸を揺らし・数字を弾ませる。重い打撃音（自分が受けた時は大きく）
+    const leaderHit = (pid: string, amount: number) => {
+        const mineHit = pid === currentPlayerId;
+        const frame = (mineHit ? playerLeaderRef : opponentLeaderRef).current;
+        const tier = shakeTier(amount);
+        animateLeaderHit({
+            frame,
+            face: frame?.querySelector<HTMLElement>('[data-fx-face]'),
+            hpOrb: frame?.querySelector<HTMLElement>('[data-fx-hp]'),
+            hpNumber: frame?.querySelector<HTMLElement>('[data-fx-hp-number]'),
+        }, tier, scaleInfoRef.current.scale);
+        sfx('hit_leader', (0.45 + 0.1 * tier) * (mineHit ? 1.25 : 1));
+    };
+    // リーダーの体力の表示を、当たりの瞬間まで前の値のままにする
+    const leaderHpHoldRef = React.useRef<Record<string, { until: number, value: number }>>({});
+    const [, setFxTick] = React.useState(0);
+    const heldLeaderHp = (pid: string, hp: number): number => {
+        const hold = leaderHpHoldRef.current[pid];
+        return hold && performance.now() < hold.until ? hold.value : hp;
+    };
+    const shownLeaderHp = (pid: string): number => heldLeaderHp(pid, gameState.players[pid]?.hp ?? 0);
+
+    // --- 攻撃の演出: 溜め → 突っ込み → ヒットストップ → 閃光・ノックバック →（反撃）→ 戻る ---
+    // エンジンへの適用・通信の順番には触らない。見た目だけを当たりの瞬間に合わせる:
+    // 攻撃にかかわるカードとリーダーの体力は、表示の更新だけを当たりの時刻まで止める（fxHoldsRef・leaderHpHoldRef）。
+    // 返り値は当たりまでの時間（ms）。要素が見つからず動かせなかった時は 0（今までどおりエフェクトだけ出す）。
+    const presentAttack = (attack: {
+        attackerPid: string;
+        attackerInstanceId?: string;
+        attackerIndex: number;
+        targetIsLeader: boolean;
+        targetIndex: number;
+        targetInstanceId?: string;
+        effectType?: string;
+        /** 攻撃側の攻撃力（止めの長さ・光の大きさを決める） */
+        power: number;
+        /** 対象が反撃する時、その攻撃エフェクト（しない時は null） */
+        counterEffectType?: string | null;
+    }): number => {
+        const mine = attack.attackerPid === currentPlayerId;
+        const targetPid = mine ? opponentPlayerId : currentPlayerId;
+        const effectType = attack.effectType || 'SLASH';
+        const effectIndex = attack.targetIsLeader ? -1 : attack.targetIndex;
+        const find = (ownBoard: boolean, instanceId?: string) => {
+            const board = ownBoard ? visualPlayerBoardRef.current : visualOpponentBoardRef.current;
+            const slots = ownBoard ? playerBoardRefs.current : opponentBoardRefs.current;
+            const index = instanceId ? board.findIndex((c: any) => c && c.instanceId === instanceId && !c.isDying) : -1;
+            const slot = index >= 0 ? slots[index] : null;
+            return { slot, body: slot?.querySelector<HTMLElement>('[data-fx-body]') ?? null };
+        };
+        const attacker = find(mine, attack.attackerInstanceId);
+        const target = attack.targetIsLeader
+            ? { slot: (mine ? opponentLeaderRef : playerLeaderRef).current, body: null }
+            : find(!mine, attack.targetInstanceId);
+        if (!attacker.slot || !attacker.body || !target.slot) {
+            playEffect(effectType, targetPid, effectIndex, attack.targetInstanceId);
+            return 0;
+        }
+
+        const from = attacker.slot.getBoundingClientRect();
+        const to = target.slot.getBoundingClientRect();
+        const dx = (to.left + to.width / 2) - (from.left + from.width / 2);
+        const dy = (to.top + to.height / 2) - (from.top + from.height / 2);
+        const distance = Math.hypot(dx, dy) || 1;
+        const ux = dx / distance;
+        const uy = dy / distance;
+        // 相手に少し重なる所まで（リーダーは大きいので手前で止める）
+        const gap = attack.targetIsLeader ? to.width * 0.34 : from.height * 0.5;
+        const travel = Math.max(distance * 0.35, distance - gap);
+
+        const unit = scaleInfoRef.current.scale;
+        const tier = hitTier(attack.power);
+        const counter = !attack.targetIsLeader && !!attack.counterEffectType;
+        const plan = planAttack(tier, counter);
+        const now = performance.now();
+
+        // 表示の更新を当たりの瞬間まで止める（終わった分は片付ける）
+        const holds = fxHoldsRef.current;
+        holds.forEach((hold, id) => { if (hold.stats <= now && hold.death <= now) holds.delete(id); });
+        if (attack.attackerInstanceId) {
+            holds.set(attack.attackerInstanceId, { stats: now + (plan.counterImpact ?? plan.impact), death: now + plan.settle });
+        }
+        if (attack.targetIsLeader) {
+            // ここは古い描画の関数から呼ばれる事があるので、今の状態は ref から読む
+            leaderHpHoldRef.current[targetPid] = { until: now + plan.impact, value: heldLeaderHp(targetPid, gameStateRef.current.players[targetPid]?.hp ?? 0) };
+            fxLater(plan.impact + 4, () => setFxTick(tick => tick + 1));
+        } else if (attack.targetInstanceId) {
+            holds.set(attack.targetInstanceId, { stats: now + plan.impact, death: now + plan.settle });
+        }
+        fxBusyUntilRef.current = Math.max(fxBusyUntilRef.current, now + plan.settle + 150);
+
+        // 動き（Web Animations。時刻は全部この瞬間からの遅れで決めるので、互いにずれない）
+        raiseDuring(attacker.slot.closest<HTMLElement>('[data-fx-lane]'), 250, plan.total + 40);
+        animateLunge(attacker.body, ux * travel, uy * travel, plan, unit, now);
+        if (target.body) animateHit(target.body, ux, uy, tier, plan, unit, counter ? 24 * unit : 0, now);
+
+        // 当たりの瞬間: 連番のエフェクト＋白い閃光（リーダーの赤い点滅と揺れは、ダメージの表示と一緒に出る）
+        fxLater(plan.impact, () => {
+            playEffect(effectType, targetPid, effectIndex, attack.targetInstanceId, { flash: tier });
+        });
+        // 反撃: 攻撃側が居る位置（当たりの位置）に出す
+        if (plan.counterImpact !== undefined) {
+            const body = attacker.body;
+            animateFlash(body, plan.counterStop, plan.counterImpact, now);
+            fxLater(plan.counterImpact, () => {
+                const rect = body.getBoundingClientRect();
+                const at = screenToGameCoords(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                playEffect(attack.counterEffectType, attack.attackerPid, attack.attackerIndex, attack.attackerInstanceId, { at, flash: 1 });
+            });
+        }
+        return plan.impact;
     };
 
     // Helper: Start rematch (shared between CPU and online modes)
@@ -5299,15 +5661,30 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     const { playerId, payload } = action;
                     const remoteState = gameStateRef.current;
                     const attackerPlayer = remoteState.players[playerId];
-                    const attackerCard = attackerPlayer?.board[payload.attackerIndex];
+                    // instanceId が載っていればそれで探す（添字のずれに強い）
+                    const byId = (board: (CardModel | null)[] | undefined, id?: string) =>
+                        id ? board?.find(c => c && (c as any).instanceId === id) : undefined;
+                    const attackerCard = byId(attackerPlayer?.board, payload.attackerInstanceId) ?? attackerPlayer?.board[payload.attackerIndex];
                     const targetIdx = payload.targetIsLeader ? -1 : payload.targetIndex;
                     const targetPid = playerId === 'p1' ? 'p2' : 'p1';
                     if (attackerCard) {
                         // Get target instanceId for accurate visual positioning
                         const targetPlayer = remoteState.players[targetPid];
-                        const targetCard = payload.targetIsLeader ? null : targetPlayer?.board[payload.targetIndex];
+                        const targetCard = payload.targetIsLeader ? null
+                            : (byId(targetPlayer?.board, payload.targetInstanceId) ?? targetPlayer?.board[payload.targetIndex]);
                         const targetInstanceId = targetCard ? (targetCard as any).instanceId : undefined;
-                        playEffect(attackerCard.attackEffectType, targetPid, targetIdx, targetInstanceId);
+                        // 自分の攻撃と同じ演出（溜め → 突っ込み → 止め → 閃光、反撃も）
+                        presentAttack({
+                            attackerPid: playerId,
+                            attackerInstanceId: (attackerCard as any).instanceId,
+                            attackerIndex: payload.attackerIndex,
+                            targetIsLeader: !!payload.targetIsLeader,
+                            targetIndex: targetIdx,
+                            targetInstanceId,
+                            effectType: attackerCard.attackEffectType,
+                            power: (attackerCard as any).currentAttack || 0,
+                            counterEffectType: targetCard && ((targetCard as any).currentAttack || 0) > 0 ? ((targetCard as any).attackEffectType || 'SLASH') : null,
+                        });
                     }
                 } else if (action.type === 'PLAY_CARD') {
                     // Note: Animation is now handled by PLAY_CARD_ANIM message
@@ -6936,33 +7313,25 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             const targetInstanceId = targetCard ? (targetCard as any).instanceId : undefined;
                             const attackerInstanceId = (attacker as any).instanceId;
 
-                            // Trigger CPU attacker Y-axis rotation animation
-                            if (attackerInstanceId) {
-                                setAttackingFollowerInstanceId(attackerInstanceId);
-                                setTimeout(() => setAttackingFollowerInstanceId(null), 300);
-                            }
-
-                            playEffect(attacker.attackEffectType || 'SLASH', currentPlayerId, targetIsLeader ? -1 : targetIndex, targetInstanceId);
-
-                            // Counter-Attack Visuals
-                            if (!targetIsLeader && targetIndex >= 0) {
-                                const defender = playerBoard[targetIndex];
-                                if (defender && (defender.currentAttack || 0) > 0) {
-                                    const defenderInstanceId = (defender as any).instanceId;
-                                    setTimeout(() => {
-                                        // Trigger counter-attack Y-axis rotation animation for defender (player's card)
-                                        if (defenderInstanceId) {
-                                            setCounterAttackingFollowerInstanceId(defenderInstanceId);
-                                            setTimeout(() => setCounterAttackingFollowerInstanceId(null), 300);
-                                        }
-                                        playEffect(defender.attackEffectType || 'SLASH', opponentPlayerId, i, attackerInstanceId);
-                                    }, 200);
-                                }
-                            }
+                            // 攻撃の演出（溜め → 突っ込み → 止め）。反撃する相手なら反撃も同じ流れで短く出す
+                            const defender = !targetIsLeader && targetIndex >= 0 ? playerBoard[targetIndex] : null;
+                            const impactMs = presentAttack({
+                                attackerPid: opponentPlayerId,
+                                attackerInstanceId,
+                                attackerIndex: i,
+                                targetIsLeader,
+                                targetIndex,
+                                targetInstanceId,
+                                effectType: attacker.attackEffectType,
+                                power: attacker.currentAttack || 0,
+                                counterEffectType: defender && (defender.currentAttack || 0) > 0 ? (defender.attackEffectType || 'SLASH') : null,
+                            });
 
                             actionTaken = true;
 
-                            await waitForIdle(1000);
+                            // 当たりの少し前にエンジンへ適用する（表示は当たりの瞬間まで止めてある）。
+                            // 演出を出せなかった時は今までどおり待つ
+                            await waitForIdle(impactMs > 0 ? Math.max(0, impactMs - 30) : 1000);
 
                             dispatch({
                                 type: 'ATTACK',
@@ -7072,6 +7441,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
         setDragState(info);
         dragStateRef.current = info;
+        sfx('card_pick', 0.5);
     };
 
     // Board Drag (Attack) - supports both mouse and touch
@@ -7634,31 +8004,19 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     payload: attackParams
                                 });
 
-                                // Trigger attack Y-axis rotation animation
-                                if (attackerInstanceId) {
-                                    setAttackingFollowerInstanceId(attackerInstanceId);
-                                    setTimeout(() => setAttackingFollowerInstanceId(null), 300);
-                                }
-
-                                // Correctly pass target info to playEffect with instanceId for accurate positioning
-                                const attackType = attackerCard?.attackEffectType || 'SLASH';
-                                playEffect(attackType, opponentPlayerId, targetIsLeader ? -1 : targetIndex, targetInstanceId);
-                                triggerShake();
-
-                                // Counter-Attack Visuals for Player Attack
-                                if (!targetIsLeader && defender && (defender.currentAttack || 0) > 0) {
-                                    // Defender (Opponent) attacks Attacker (Player)
-                                    // Use instanceIds for accurate visual positioning
-                                    const defenderInstanceId = (defender as any).instanceId;
-                                    setTimeout(() => {
-                                        // Trigger counter-attack Y-axis rotation animation for defender
-                                        if (defenderInstanceId) {
-                                            setCounterAttackingFollowerInstanceId(defenderInstanceId);
-                                            setTimeout(() => setCounterAttackingFollowerInstanceId(null), 300);
-                                        }
-                                        playEffect(defender.attackEffectType || 'SLASH', currentPlayerId, actualAttackerIndex, attackerInstanceId);
-                                    }, 200);
-                                }
+                                // 攻撃の演出（溜め → 突っ込み → 止め → 閃光）。画面の揺れは当たりの瞬間に、ダメージ量に応じて出る
+                                // 反撃する相手なら、反撃も同じ流れで短く出す
+                                presentAttack({
+                                    attackerPid: currentPlayerId,
+                                    attackerInstanceId,
+                                    attackerIndex: actualAttackerIndex,
+                                    targetIsLeader,
+                                    targetIndex,
+                                    targetInstanceId,
+                                    effectType: attackerCard?.attackEffectType,
+                                    power: attackerCard?.currentAttack || 0,
+                                    counterEffectType: !targetIsLeader && defender && (defender.currentAttack || 0) > 0 ? (defender.attackEffectType || 'SLASH') : null,
+                                });
                             }
                         }
                     } else {
@@ -7769,6 +8127,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 // Drag was active but cancelled (not over board or action didn't complete)
                 setCancellingDragIndex(currentDrag.sourceIndex);
                 setTimeout(() => setCancellingDragIndex(null), 300);
+                // 動かしたカードを出さずに離した時だけ、手札に戻る音
+                const moved = Math.hypot(currentDrag.startX - currentDrag.currentX, currentDrag.startY - currentDrag.currentY);
+                if (moved > 30 && !cardPlayLockRef.current) sfx('card_return', 0.5);
             }
 
             // Reset
@@ -8623,6 +8984,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 }}
                 // REMOVED local onMouseMove/Up listeners to avoid conflict/lag
                 onClick={handleBackgroundClick} // Close hand on bg click
+                onClickCapture={handleButtonSe}
             >
                 <style>{`
                     html, body {
@@ -8634,21 +8996,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         left: 0 !important;
                     }
                     * { box-sizing: border-box; }
-                    .shake-target { animation: shake 0.3s cubic-bezier(.36,.07,.19,.97) both; }
-                    @keyframes shake {
-                        10%, 90% { transform: translate3d(-1px, 0, 0); }
-                        20%, 80% { transform: translate3d(2px, 0, 0); }
-                        30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
-                        40%, 60% { transform: translate3d(4px, 0, 0); }
-                    }
-                    @keyframes attackRotate {
-                        0% { transform: rotateY(0deg); }
-                        100% { transform: rotateY(360deg); }
-                    }
-                    .attack-rotating {
-                        animation: attackRotate 0.2s linear forwards !important;
-                        transform-style: preserve-3d;
-                    }
                     @keyframes cardDie {
                         0% { transform: scale(1); filter: brightness(1) drop-shadow(0 0 0 white); opacity: 1; }
                         40% { transform: scale(1.15); filter: brightness(3) drop-shadow(0 0 20px white); opacity: 0.9; }
@@ -8902,7 +9249,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 )}
 
                 {/* --- Left Sidebar: Card Info & Menu (Responsive width) --- */}
-                <div className={shake ? 'shake-target' : ''} style={{ width: (isMobile ? 280 : 340) * scale, borderRight: '1px solid rgba(255,255,255,0.1)', background: 'rgba(0,0,0,0.3)', padding: isMobile ? `${10 * scale}px ${12 * scale}px` : `${20 * scale}px ${20 * scale}px ${20 * scale}px`, display: 'flex', flexDirection: 'column', zIndex: 20, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
+                <div className={shake ? `bfx-shake-${shake}` : ''} style={{ width: (isMobile ? 280 : 340) * scale, borderRight: '1px solid rgba(255,255,255,0.1)', background: 'rgba(0,0,0,0.3)', padding: isMobile ? `${10 * scale}px ${12 * scale}px` : `${20 * scale}px ${20 * scale}px ${20 * scale}px`, display: 'flex', flexDirection: 'column', zIndex: 20, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
                     {/* Menu Button */}
                     <div style={{ marginBottom: (isMobile ? 6 : 12) * scale }}>
                         <button onClick={() => setShowMenu(true)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: isMobile ? 3 : 5 }}>
@@ -9030,7 +9377,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 </div>
 
                 {/* --- Right Main Area (80%) --- */}
-                <div ref={boardRef} className={shake ? 'shake-target' : ''} style={{ flex: 1, height: '100%', position: 'relative', background: 'rgba(0,0,0,0.1)', overflow: 'hidden' }}>
+                <div ref={boardRef} className={shake ? `bfx-shake-${shake}` : ''} style={{ flex: 1, height: '100%', position: 'relative', background: 'rgba(0,0,0,0.1)', overflow: 'hidden' }}>
 
                     {/* ========================================== */}
                     {/* OPPONENT LEADER - Fixed at top center */}
@@ -9047,7 +9394,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             cursor: 'default',
                         }}>
                         {/* リーダー画像部分（終了演出のフィルター対象） */}
-                        <div style={{
+                        <div data-fx-face="" style={{
                             position: 'absolute',
                             inset: 0,
                             borderRadius: '50%',
@@ -9102,14 +9449,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             )}
                         </div>
                         {/* Opponent HP - Mirrored Player Position (Screen Left relative to center) */}
-                        <div style={{
+                        <div data-fx-hp="" style={{
                             position: 'absolute', bottom: 0, left: '50%', transform: `translateX(-50%) translateX(${-140 * scale}px)`,
                             width: 55 * scale, height: 55 * scale, background: 'radial-gradient(circle at 30% 30%, #feb2b2, #c53030)', borderRadius: '50%',
                             border: `${Math.max(2, 3 * scale)}px solid #fff`, display: 'flex', alignItems: 'center', justifyContent: 'center',
                             fontSize: `${1.2 * scale}rem`, fontWeight: 900, color: 'white', textShadow: '0 2px 2px rgba(0,0,0,0.5)', zIndex: 10,
                             boxShadow: '0 4px 6px rgba(0,0,0,0.4)',
                             opacity: leaderUiFadeIn ? 1 : 0, transition: 'opacity 0.3s ease-in'
-                        }}>{opponent.hp}</div>
+                        }}><span data-fx-hp-number="" style={{ display: 'inline-block' }}>{shownLeaderHp(opponentPlayerId)}</span></div>
 
                         {/* Opponent EP - Circular Frame */}
                         <div style={{
@@ -9324,7 +9671,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     {/* ========================================== */}
 
                     {/* Opponent Slots - Scaled Position */}
-                    <div style={{
+                    <div data-fx-lane="" style={{
                         position: 'absolute', top: `calc(50% - ${CARD_HEIGHT * scale / 2}px - ${70 * scale}px)`, left: '0', width: '100%', height: CARD_HEIGHT * scale, // Adjusted top margin to 70
                         pointerEvents: 'none', zIndex: 10
                     }}>
@@ -9370,7 +9717,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         {/* Card wrapper for 3D flip structure with sleeve (opponent's cards) */}
                                         <div style={{ width: '100%', height: '100%', perspective: '800px' }}>
                                             <div
-                                                className={(attackingFollowerInstanceId === c?.instanceId || counterAttackingFollowerInstanceId === c?.instanceId) ? 'attack-rotating' : ''}
+                                                data-fx-body=""
                                                 style={{
                                                     width: '100%',
                                                     height: '100%',
@@ -9385,7 +9732,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                     backfaceVisibility: 'hidden',
                                                     WebkitBackfaceVisibility: 'hidden'
                                                 }}>
-                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={c.isDying ? 'card-dying' : ''} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (hoveredTarget?.type === 'FOLLOWER' && hoveredTarget.index === i && dragState?.sourceType === 'BOARD') ? '0 0 20px #f56565' : (dragState?.sourceType === 'BOARD' ? '0 0 20px #f6e05e' : undefined) }} isOnBoard={true} isSpecialSummoning={summonedCardIds.has((c as any).instanceId)} /> : <div style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, border: '1px dashed rgba(255,255,255,0.1)', borderRadius: 8 }} />}
+                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(opponentPlayerId, c)} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (hoveredTarget?.type === 'FOLLOWER' && hoveredTarget.index === i && dragState?.sourceType === 'BOARD') ? '0 0 20px #f56565' : (dragState?.sourceType === 'BOARD' ? '0 0 20px #f6e05e' : undefined) }} isOnBoard={true} isSpecialSummoning={summonedCardIds.has((c as any).instanceId)} /> : <div style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, border: '1px dashed rgba(255,255,255,0.1)', borderRadius: 8 }} />}
                                                 </div>
                                                 {/* Back - Sleeve (opponent's cards use opponent's class sleeve) */}
                                                 {c && (
@@ -9484,7 +9831,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     </div>
 
                     {/* Player Slots - Scaled Position */}
-                    <div style={{
+                    <div data-fx-lane="" style={{
                         position: 'absolute', bottom: `calc(50% - ${CARD_HEIGHT * scale / 2}px - ${70 * scale}px)`, left: '0', width: '100%', height: CARD_HEIGHT * scale, // Adjusted bottom margin to 70
                         pointerEvents: 'none', zIndex: 10
                     }}>
@@ -9536,7 +9883,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         {/* Card wrapper for attack rotation - 3D flip structure with sleeve */}
                                         <div style={{ width: '100%', height: '100%', perspective: '800px' }}>
                                             <div
-                                                className={(attackingFollowerInstanceId === c?.instanceId || counterAttackingFollowerInstanceId === c?.instanceId) ? 'attack-rotating' : ''}
+                                                data-fx-body=""
                                                 style={{
                                                     width: '100%',
                                                     height: '100%',
@@ -9552,7 +9899,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                     backfaceVisibility: 'hidden',
                                                     WebkitBackfaceVisibility: 'hidden'
                                                 }}>
-                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={c.isDying ? 'card-dying' : ''} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId && hoveredTarget?.type === 'FOLLOWER') ? '0 0 30px #f56565' : (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? '0 20px 30px rgba(0,0,0,0.6)' : undefined), pointerEvents: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 'none' : 'auto' }} isSelected={selectedCard?.card === c} isOnBoard={true} isSpecialSummoning={summonedCardIds.has((c as any).instanceId)} isMyTurn={gameState.activePlayerId === currentPlayerId} /> : <div style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, border: '1px dashed rgba(255,255,255,0.2)', borderRadius: 8 }} />}
+                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(currentPlayerId, c)} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId && hoveredTarget?.type === 'FOLLOWER') ? '0 0 30px #f56565' : (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? '0 20px 30px rgba(0,0,0,0.6)' : undefined), pointerEvents: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 'none' : 'auto' }} isSelected={selectedCard?.card === c} isOnBoard={true} isSpecialSummoning={summonedCardIds.has((c as any).instanceId)} isMyTurn={gameState.activePlayerId === currentPlayerId} /> : <div style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, border: '1px dashed rgba(255,255,255,0.2)', borderRadius: 8 }} />}
                                                 </div>
                                                 {/* Back - Sleeve (only for player's cards) */}
                                                 {c && (
@@ -9666,7 +10013,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         {/* Opponent PP */}
                         <div style={{ textAlign: 'center' }}>
                             <div style={{ fontSize: `${1.8 * scale}rem`, fontWeight: 900, color: '#f6e05e', fontFamily: '"游明朝", "Yu Mincho", "ヒラギノ明朝 ProN", "Hiragino Mincho ProN", serif' }}>{opponent.pp}/{opponent.maxPp}</div>
-                            <div style={{ display: 'flex', gap: 4 * scale, justifyContent: 'center' }}>{Array(Math.min(10, opponent.maxPp)).fill(0).map((_, i) => <div key={i} style={{ width: 10 * scale, height: 10 * scale, borderRadius: '50%', background: i < opponent.pp ? '#f6e05e' : '#2d3748' }} />)}</div>
+                            <div style={{ display: 'flex', gap: 4 * scale, justifyContent: 'center' }}>{Array(Math.min(10, opponent.maxPp)).fill(0).map((_, i) => {
+                                const ignite = ppIgnite(opponentPlayerId, i, i < opponent.pp);
+                                return <div key={ignite.key} className={ignite.className} style={{ width: 10 * scale, height: 10 * scale, borderRadius: '50%', background: i < opponent.pp ? '#f6e05e' : '#2d3748', animationDelay: ignite.delay }} />;
+                            })}</div>
                         </div>
                         {/* End Turn Button with Timer */}
                         <div style={{ position: 'relative', width: 160 * scale, height: 160 * scale }}>
@@ -9676,6 +10026,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 turnCount={gameState.turnCount}
                                 activePlayerId={gameState.activePlayerId}
                                 onTimeUp={handleTimerTimeUp}
+                                onTick={(sec) => sfx('timer_tick', 0.45 + (10 - sec) * 0.03)}
                                 timerEnabled={timerEnabled}
                                 isGameOver={!!gameState.winnerId}
                                 isPaused={showBattleIntro || !timerStarted || !!evolveAnimation}
@@ -9787,14 +10138,17 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         bgColor = '#2d3748'; // 暗い灰色（未解放枠）
                                     }
 
+                                    const ignite = ppIgnite(currentPlayerId, i, isFilled);
                                     return (
                                         <div
-                                            key={i}
+                                            key={ignite.key}
+                                            className={ignite.className}
                                             style={{
                                                 width: 11 * scale,
                                                 height: 11 * scale,
                                                 borderRadius: '50%',
                                                 background: bgColor,
+                                                animationDelay: ignite.delay,
                                             }}
                                         />
                                     );
@@ -10308,6 +10662,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         zIndex: 200,
                     }}>
                         <div
+                            data-fx-face=""
                             onMouseDown={handleLeaderMouseDown}
                             style={{
                                 width: '100%', height: '100%', borderRadius: '50%', overflow: 'hidden',
@@ -10366,14 +10721,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         </div>
 
                         {/* Player HP - Top Left (Center - 140px) */}
-                        <div style={{
+                        <div data-fx-hp="" style={{
                             position: 'absolute', top: 0, left: '50%', transform: `translateX(-50%) translateX(${-140 * scale}px)`,
                             width: 55 * scale, height: 55 * scale, background: 'radial-gradient(circle at 30% 30%, #feb2b2, #c53030)', borderRadius: '50%',
                             border: `${Math.max(2, 3 * scale)}px solid #fff`, display: 'flex', alignItems: 'center', justifyContent: 'center',
                             fontSize: `${1.2 * scale}rem`, fontWeight: 900, color: 'white', textShadow: '0 2px 2px rgba(0,0,0,0.5)',
                             boxShadow: '0 4px 6px rgba(0,0,0,0.4)', zIndex: 10,
                             opacity: leaderUiFadeIn ? 1 : 0, transition: 'opacity 0.3s ease-in'
-                        }}>{player.hp}</div>
+                        }}><span data-fx-hp-number="" style={{ display: 'inline-block' }}>{shownLeaderHp(currentPlayerId)}</span></div>
 
                         {/* Player EP - Circular Frame */}
                         <div onMouseDown={(e) => handleEvolveMouseDown(e, false)} onTouchStart={(e) => handleEvolveMouseDown(e, false)} style={{
@@ -11540,6 +11895,29 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 y={effect.y}
                                 atkBuff={effect.atkBuff ?? 0}
                                 hpBuff={effect.hpBuff ?? 0}
+                                scale={scale}
+                                onComplete={() => setActiveEffects(prev => prev.filter(e => e.key !== effect.key))}
+                            />
+                        ) : effect.type === 'HITFLASH' ? (
+                            <ImpactFlash
+                                key={effect.key}
+                                x={effect.x}
+                                y={effect.y}
+                                tier={effect.tier ?? 2}
+                                scale={scale}
+                                onComplete={() => setActiveEffects(prev => prev.filter(e => e.key !== effect.key))}
+                            />
+                        ) : effect.type === 'SHATTER' ? (
+                            <CardShatter
+                                key={effect.key}
+                                x={effect.x}
+                                y={effect.y}
+                                width={effect.w ?? CARD_WIDTH * scale}
+                                height={effect.h ?? CARD_HEIGHT * scale}
+                                image={effect.image}
+                                seed={effect.seed ?? String(effect.key)}
+                                scale={scale}
+                                light={isLightMode}
                                 onComplete={() => setActiveEffects(prev => prev.filter(e => e.key !== effect.key))}
                             />
                         ) : (
@@ -11551,6 +11929,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 onComplete={() => setActiveEffects(prev => prev.filter(e => e.key !== effect.key))}
                                 audioSettings={audioSettings}
                                 scale={scale}
+                                sizeMul={effect.sizeMul}
+                                loud={effect.loud}
+                                light={isLightMode}
                             />
                         )
                     ))
@@ -11566,7 +11947,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             startY={evolveAnimation.startY}
                             phase={evolveAnimation.phase}
                             onPhaseChange={handleEvolvePhaseChange}
-                            onShake={triggerShake}
+                            onShake={() => triggerShake()}
                             useSep={evolveAnimation.useSep}
                             playSE={playSE}
                             scale={scale} // Pass scale
@@ -11576,6 +11957,17 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 }
 
 
+
+                {/* --- ターン開始の帯（クリックは下へ通す） --- */}
+                {turnBanner && (
+                    <TurnBanner
+                        key={turnBanner.key}
+                        mine={turnBanner.mine}
+                        scale={scale}
+                        left={(isMobile ? 280 : 340) * scale}
+                        onComplete={() => setTurnBanner(shown => (shown?.key === turnBanner.key ? null : shown))}
+                    />
+                )}
 
                 {/* --- Turn Notification Overlay --- */}
                 {turnNotification && (

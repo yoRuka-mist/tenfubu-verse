@@ -1,0 +1,169 @@
+// 対戦の演出の部品（当たりの閃光・破壊の破片・ターン開始の帯・回復と強化の光の柱）。
+// どれも位置と大きさだけを受け取る表示専用の部品で、盤面の状態には触らない。
+import React from 'react';
+import { type HitTier, shardPolygons } from './battleFxMotion';
+import './BattleFx.css';
+
+const vars = (style: Record<string, string | number>) => style as React.CSSProperties;
+
+function useDone(onComplete: () => void, ms: number) {
+    const done = React.useRef(onComplete);
+    done.current = onComplete;
+    React.useEffect(() => {
+        const timer = setTimeout(() => done.current(), ms);
+        return () => clearTimeout(timer);
+    }, [ms]);
+}
+
+// --- 当たりの瞬間の白い閃光（加算の光・十字の筋・輪・火花） ---
+export const ImpactFlash = ({ x, y, tier, scale = 1, onComplete }: { x: number; y: number; tier: HitTier; scale?: number; onComplete: () => void }) => {
+    useDone(onComplete, 440);
+    const size = [170, 230, 300][tier - 1] * scale;
+    const look = React.useMemo(() => {
+        const count = [6, 9, 13][tier - 1];
+        return {
+            angle: Math.random() * 180,
+            sparks: Array.from({ length: count }, (_, i) => ({
+                angle: i * (360 / count) + Math.random() * 26,
+                distance: size * (0.42 + Math.random() * 0.42),
+                length: (14 + Math.random() * 24) * scale,
+                delay: Math.random() * 40,
+            })),
+        };
+    }, [tier, size, scale]);
+
+    return (
+        <div className="bfx-impact" style={{ left: x, top: y, width: size, height: size }}>
+            <div className="bfx-impact-core" />
+            <div className="bfx-impact-streak" style={vars({ '--r': `${look.angle}deg` })} />
+            <div className="bfx-impact-streak bfx-impact-streak-short" style={vars({ '--r': `${look.angle + 90}deg` })} />
+            <div className="bfx-impact-ring" style={{ borderWidth: Math.max(2, 5 * scale) }} />
+            {look.sparks.map((spark, i) => (
+                <i key={i} className="bfx-impact-spark" style={vars({
+                    '--r': `${spark.angle}deg`, '--d': `${spark.distance}px`,
+                    width: spark.length, height: Math.max(2, 3 * scale), animationDelay: `${spark.delay}ms`,
+                })} />
+            ))}
+        </div>
+    );
+};
+
+// --- 破壊: 一瞬白く光る → カードの絵を割った破片が厚みを持って散る＋光の粒 ---
+const seedOf = (text: string) => {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    return hash >>> 0;
+};
+
+export const CardShatter = ({ x, y, width, height, image, seed, scale = 1, light = false, onComplete }: {
+    x: number; y: number; width: number; height: number;
+    /** カードの絵（無ければ無地の破片） */
+    image?: string;
+    /** 割れ方の種（カードの instanceId） */
+    seed: string;
+    scale?: number;
+    /** 軽量モード: 破片と粒を減らし、縁の光を省く */
+    light?: boolean;
+    onComplete: () => void;
+}) => {
+    useDone(onComplete, 820);
+    const look = React.useMemo(() => {
+        const base = seedOf(seed);
+        const shards = shardPolygons(light ? 6 : 9, base).map((shard, i) => {
+            // 中心から外へ。上の破片は高く、全体に少し落ちる
+            const dx = shard.cx - 50;
+            const dy = shard.cy - 50;
+            const length = Math.hypot(dx, dy) || 1;
+            const reach = (70 + ((base >> (i % 16)) & 63)) * scale;
+            return {
+                clip: `polygon(${shard.points.map(([px, py]) => `${px.toFixed(1)}% ${py.toFixed(1)}%`).join(',')})`,
+                origin: `${shard.cx.toFixed(1)}% ${shard.cy.toFixed(1)}%`,
+                tx: (dx / length) * reach,
+                ty: (dy / length) * reach * 0.85 + 46 * scale,
+                // 回る軸と量を破片ごとに変える
+                ax: Math.cos(i * 2.4).toFixed(2),
+                ay: Math.sin(i * 1.7).toFixed(2),
+                spin: 160 + ((base >> ((i + 5) % 16)) & 127),
+                delay: (i % 3) * 14,
+            };
+        });
+        const motes = Array.from({ length: light ? 8 : 16 }, (_, i) => {
+            const angle = (i / (light ? 8 : 16)) * Math.PI * 2 + ((base >> (i % 12)) & 15) / 16;
+            const reach = (60 + ((base >> ((i + 3) % 14)) & 63) * 1.4) * scale;
+            return {
+                tx: Math.cos(angle) * reach,
+                ty: Math.sin(angle) * reach - 20 * scale,
+                size: (3 + ((base >> ((i + 7) % 13)) & 3) * 1.6) * scale,
+                delay: 60 + (i % 4) * 22,
+            };
+        });
+        return { shards, motes };
+    }, [seed, scale, light]);
+
+    return (
+        <div className={`bfx-shatter${light ? ' bfx-shatter-light' : ''}`} style={{ left: x, top: y, width, height }}>
+            <div className="bfx-shatter-flash" />
+            {look.shards.map((shard, i) => (
+                <div key={i} className="bfx-shard" style={vars({
+                    transformOrigin: shard.origin, animationDelay: `${90 + shard.delay}ms`,
+                    '--tx': `${shard.tx.toFixed(1)}px`, '--ty': `${shard.ty.toFixed(1)}px`,
+                    '--ax': shard.ax, '--ay': shard.ay, '--spin': `${shard.spin}deg`,
+                })}>
+                    {/* 側面（厚み）: 同じ形を少しずらして暗い色で敷く */}
+                    <div className="bfx-shard-side" style={{ clipPath: shard.clip, transform: `translate(${2.5 * scale}px, ${3 * scale}px)` }} />
+                    <div className="bfx-shard-face" style={{ clipPath: shard.clip, backgroundImage: image ? `url("${image}")` : undefined }} />
+                    {/* 縁の光 */}
+                    <div className="bfx-shard-rim" style={{ clipPath: shard.clip }} />
+                </div>
+            ))}
+            {look.motes.map((mote, i) => (
+                <i key={i} className="bfx-mote" style={vars({
+                    width: mote.size, height: mote.size, animationDelay: `${mote.delay}ms`,
+                    '--tx': `${mote.tx.toFixed(1)}px`, '--ty': `${mote.ty.toFixed(1)}px`,
+                })} />
+            ))}
+        </div>
+    );
+};
+
+// --- ターン開始の帯（出る 200ms・見せ 600ms・抜け 250ms。操作は止めない） ---
+export const TURN_BANNER_MS = 1050;
+export const TurnBanner = ({ mine, scale = 1, left = 0, onComplete }: {
+    mine: boolean;
+    scale?: number;
+    /** 盤面の左端（左の情報欄の幅） */
+    left?: number;
+    onComplete: () => void;
+}) => {
+    useDone(onComplete, TURN_BANNER_MS);
+    return (
+        <div className={`bfx-turn ${mine ? 'bfx-turn-mine' : 'bfx-turn-opp'}`} style={{ left, width: `calc(100% - ${left}px)`, fontSize: `${scale}rem` }} role="status">
+            <div className="bfx-turn-band">
+                <div className="bfx-turn-sheen" />
+                <span className="bfx-turn-text">{mine ? 'あなたのターン' : '相手のターン'}</span>
+            </div>
+        </div>
+    );
+};
+
+// --- 回復・強化の光の柱と、上へ昇る光の筋 ---
+export const LightPillar = ({ color, glow, scale = 1, streaks = 7 }: { color: string; glow: string; scale?: number; streaks?: number }) => {
+    const lines = React.useMemo(() => Array.from({ length: streaks }, (_, i) => ({
+        x: ((i + 0.5) / streaks - 0.5) * 110 * scale + (Math.random() - 0.5) * 12 * scale,
+        height: (36 + Math.random() * 50) * scale,
+        delay: 40 + Math.random() * 260,
+        rise: (120 + Math.random() * 80) * scale,
+    })), [streaks, scale]);
+    return (
+        <div className="bfx-pillar" style={vars({ '--c': color, '--g': glow })}>
+            <div className="bfx-pillar-beam" style={{ width: 84 * scale, height: 300 * scale, marginLeft: -42 * scale, bottom: -58 * scale }} />
+            <div className="bfx-pillar-base" style={{ width: 150 * scale, height: 44 * scale, marginLeft: -75 * scale, top: 36 * scale }} />
+            {lines.map((line, i) => (
+                <i key={i} className="bfx-pillar-streak" style={vars({
+                    left: line.x, top: 30 * scale - line.height, width: Math.max(2, 3 * scale), height: line.height,
+                    animationDelay: `${line.delay}ms`, '--rise': `${-line.rise}px`,
+                })} />
+            ))}
+        </div>
+    );
+};

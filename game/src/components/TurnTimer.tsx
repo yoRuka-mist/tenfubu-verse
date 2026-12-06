@@ -5,6 +5,7 @@ interface TurnTimerProps {
     turnCount: number;           // ターン数（ターン変更検知用）
     activePlayerId: string;      // アクティブプレイヤーID（ターン変更検知用）
     onTimeUp: () => void;        // タイムアップ時のコールバック（ターン終了を呼ぶ）
+    onTick?: (remainingSec: number) => void; // 残り 10 秒から 1 秒ごと（自分の手番だけ。警告の音用）
     timerEnabled: boolean;       // タイマー有効/無効
     isGameOver?: boolean;        // ゲーム終了フラグ（trueならタイマー停止）
     isPaused?: boolean;          // 一時停止フラグ（BattleIntro中など、trueならタイマー停止・非表示）
@@ -18,6 +19,7 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
     turnCount,
     activePlayerId,
     onTimeUp,
+    onTick,
     timerEnabled,
     isGameOver = false,
     isPaused = false,
@@ -34,6 +36,8 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
     const endTimeRef = useRef<number>(0);                   // 終了予定時刻（Date.now()ベース）
     const onTimeUpRef = useRef(onTimeUp);                   // コールバックをRef化（依存回避）
     const timeUpCalledRef = useRef(false);                  // タイムアップ呼び出し済みフラグ
+    const onTickRef = useRef(onTick);
+    const lastTickRef = useRef(0);                          // 最後に知らせた残り秒（同じ秒で 2 度鳴らさない）
 
     // ユニークIDでスタイル名の衝突を回避
     const uniqueId = useId().replace(/:/g, '_');
@@ -44,7 +48,8 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
     // コールバックを常に最新に保つ
     useEffect(() => {
         onTimeUpRef.current = onTimeUp;
-    }, [onTimeUp]);
+        onTickRef.current = onTick;
+    }, [onTimeUp, onTick]);
 
     // ターンキー（ターン変更検知用）
     const turnKey = `${turnCount}-${activePlayerId}`;
@@ -57,6 +62,7 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
         // isPaused中はendTimeを0にして、解除時に設定する
         endTimeRef.current = 0;
         timeUpCalledRef.current = false;
+        lastTickRef.current = 0;
     }, [timerDuration]);
 
     // ターン変更時にタイマーリセット
@@ -111,6 +117,12 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
             } else {
                 setIsWarning(false);
                 setIsUrgent(false);
+            }
+
+            // 残り 10 秒から 1 秒ごとに知らせる
+            if (remainingSec <= 10 && remainingSec >= 1 && remainingSec !== lastTickRef.current) {
+                lastTickRef.current = remainingSec;
+                onTickRef.current?.(remainingSec);
             }
 
             // タイムアップ

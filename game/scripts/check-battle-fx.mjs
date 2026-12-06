@@ -1,0 +1,80 @@
+// 対戦の演出と効果音の決まりを確かめる（node scripts/check-battle-fx.mjs）
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { BATTLE_SE, MAX_VOICES, SAME_FILE_GAP_MS, SAME_FILE_MAX, SE_GAIN, admitVoice, seFile } from '../src/audio/se.ts';
+import { ATTACK_FX_LIMIT_MS, hitTier, planAttack, shakeTier, shardPolygons } from '../src/components/battleFxMotion.ts';
+
+// --- 効果音 ---
+// 拡張子なしでも鳴る（playSE('cancel') の不具合）
+assert.equal(seFile('cancel'), 'cancel.mp3');
+assert.equal(seFile('cancel.mp3'), 'cancel.mp3');
+assert.equal(seFile('hit_leader'), 'hit_leader.mp3');
+
+// 先読みする音と、掛け目を書いた音は、全部ファイルがある
+const seDir = fileURLToPath(new URL('../public/se/', import.meta.url));
+for (const name of BATTLE_SE) assert.ok(existsSync(seDir + seFile(name)), `missing: ${name}`);
+for (const file of Object.keys(SE_GAIN)) assert.ok(existsSync(seDir + file), `missing: ${file}`);
+
+// 同じ音を同じ瞬間に重ねない
+assert.deepEqual(admitVoice([{ file: 'slash.mp3', start: 1000 }], 'slash.mp3', 1000 + SAME_FILE_GAP_MS - 1), { play: false });
+assert.deepEqual(admitVoice([{ file: 'slash.mp3', start: 1000 }], 'slash.mp3', 1000 + SAME_FILE_GAP_MS), { play: true });
+assert.deepEqual(admitVoice([{ file: 'slash.mp3', start: 1000 }], 'fire.mp3', 1001), { play: true });
+// 同じ音は上限まで。超えたら一番古い同じ音を止める
+const sameFull = Array.from({ length: SAME_FILE_MAX }, (_, i) => ({ file: 'gan.mp3', start: i * 100 }));
+assert.deepEqual(admitVoice([{ file: 'card.mp3', start: 0 }, ...sameFull], 'gan.mp3', 5000), { play: true, evict: 1 });
+// 全体の上限を超えたら一番古い音を止める
+const full = Array.from({ length: MAX_VOICES }, (_, i) => ({ file: `s${i}.mp3`, start: i }));
+assert.deepEqual(admitVoice(full, 'new.mp3', 5000), { play: true, evict: 0 });
+assert.deepEqual(admitVoice(full.slice(1), 'new.mp3', 5000), { play: true });
+
+// --- 攻撃の時間の配り方 ---
+for (const power of [0, 1, 2, 3, 5, 6, 12]) {
+    for (const counter of [false, true]) {
+        const plan = planAttack(hitTier(power), counter);
+        // 溜め 120〜180ms → 突っ込み 90〜130ms → 止め 60〜90ms
+        assert.ok(plan.windup >= 120 && plan.windup <= 180, `windup ${plan.windup}`);
+        assert.ok(plan.lunge >= 90 && plan.lunge <= 130, `lunge ${plan.lunge}`);
+        assert.ok(plan.stop >= 60 && plan.stop <= 90, `stop ${plan.stop}`);
+        assert.equal(plan.impact, plan.windup + plan.lunge);
+        if (counter) {
+            // 反撃は同じ流れで短く: 当たりは止めの後、止めは攻撃より短い
+            assert.ok(plan.counterImpact > plan.impact + plan.stop);
+            assert.ok(plan.counterStop > 0 && plan.counterStop < plan.stop);
+            assert.equal(plan.settle, plan.counterImpact + plan.counterStop);
+        } else {
+            assert.equal(plan.counterImpact, undefined);
+            assert.equal(plan.settle, plan.impact + plan.stop);
+        }
+        assert.ok(plan.total > plan.settle);
+        // 進行を止めない: 1 回の攻撃の演出は上限の中に収まる
+        assert.ok(plan.total <= ATTACK_FX_LIMIT_MS, `total ${plan.total}`);
+    }
+}
+// 強い攻撃ほど止めが長い
+assert.ok(planAttack(hitTier(1), false).stop < planAttack(hitTier(4), false).stop);
+assert.ok(planAttack(hitTier(4), false).stop < planAttack(hitTier(8), false).stop);
+assert.deepEqual([0, 2, 3, 5, 6, 20].map(hitTier), [1, 1, 2, 2, 3, 3]);
+// 画面の揺れはダメージ量で 3 段階
+assert.deepEqual([1, 2, 3, 5, 6, 20].map(shakeTier), [1, 1, 2, 2, 3, 3]);
+
+// --- 破壊の破片 ---
+for (const seed of [1, 2, 3, 99]) {
+    const shards = shardPolygons(8, seed);
+    assert.equal(shards.length, 8);
+    for (const shard of shards) {
+        assert.ok(shard.points.length >= 3);
+        for (const [x, y] of shard.points) assert.ok(x >= 0 && x <= 100 && y >= 0 && y <= 100, `${x},${y}`);
+        assert.ok(Number.isFinite(shard.cx) && Number.isFinite(shard.cy));
+    }
+    // 破片を合わせるとカード全体を覆う（面積の合計が 100×100）
+    const area = shards.reduce((sum, shard) => sum + Math.abs(shard.points.reduce((acc, [x, y], i) => {
+        const [nx, ny] = shard.points[(i + 1) % shard.points.length];
+        return acc + (x * ny - nx * y);
+    }, 0)) / 2, 0);
+    assert.ok(Math.abs(area - 10000) < 1, `area ${area}`);
+    // 同じ種なら同じ割れ方（描き直しで形が変わらない）
+    assert.deepEqual(shardPolygons(8, seed), shards);
+}
+
+console.log('battle fx: PASS');
