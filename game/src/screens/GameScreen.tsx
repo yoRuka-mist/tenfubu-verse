@@ -822,7 +822,12 @@ interface BattleLogProps {
     isMobile?: boolean;
 }
 
-const BattleLog = ({ logs, onCardNameClick, scale = 1, isMobile = false }: BattleLogProps) => {
+// 全カード名（長い順）。ログの行ごとに作り直すと重いので一度だけ
+let sortedCardNamesCache: string[] | null = null;
+const sortedCardNames = () => (sortedCardNamesCache ??= getAllCardNames());
+
+// ログは盤面のドラッグ中も描き直されるので、ログか大きさが変わった時だけ描き直す
+const BattleLog = React.memo(({ logs, onCardNameClick, scale = 1, isMobile = false }: BattleLogProps) => {
     const containerRef = React.useRef<HTMLDivElement>(null);
     React.useEffect(() => {
         // Scroll to bottom of container without affecting parent elements
@@ -866,8 +871,8 @@ const BattleLog = ({ logs, onCardNameClick, scale = 1, isMobile = false }: Battl
             </span>
         );
 
-        // カード名データベースから全カード名を取得（長い名前優先でソート済み）
-        const allCardNames = getAllCardNames();
+        // カード名データベースから全カード名を取得（長い名前優先でソート済み。一度だけ作る）
+        const allCardNames = sortedCardNames();
 
         // カード名の境界をチェックする関数
         // 前後に単語の一部となる文字（英数字、ひらがな、カタカナ、漢字）がある場合はマッチしない
@@ -990,7 +995,7 @@ const BattleLog = ({ logs, onCardNameClick, scale = 1, isMobile = false }: Battl
             </div>
         </div>
     );
-};
+});
 
 // --- Evolution Animation Component ---
 interface EvolutionAnimationProps {
@@ -5698,6 +5703,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 if (action.type === 'TOGGLE_EXTRA_PP' && action.active !== undefined && typeof action.active !== 'boolean') return;
                 if (isHost) {
                     if (action.playerId !== opponentPlayerId || !initialStateSentRef.current || msg.sequence != null) return;
+                    guestActivityRef.current = Date.now();
                     const request = Number.isSafeInteger(msg.request) ? msg.request : undefined;
                     if (request !== undefined) {
                         if (handledRequestsRef.current.includes(request)) {
@@ -8427,7 +8433,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             // Release card play lock if targeting was for PLAY
             if (targetingState.type === 'PLAY') {
                 cardPlayLockRef.current = false;
-                // Don't clear lastPlayedInstanceIdRef - keep it to prevent re-play
+                // 対象選びをやめたカードはまだ出していないので、もう一度出せるように記録を消す
+                lastPlayedInstanceIdRef.current = null;
             }
             setTargetingState(null);
             return;
@@ -8762,7 +8769,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             return;
         }
 
-        const cardIndex = player.hand.findIndex(c => c.id === selectedCard.card.id);
+        // 同じカードを何枚か持つ時に別の 1 枚を使わないよう、個体（instanceId）で探す
+        const selectedInstanceId = selectedCard.card.instanceId;
+        const cardIndex = selectedInstanceId
+            ? player.hand.findIndex(c => c.instanceId === selectedInstanceId)
+            : player.hand.findIndex(c => c.id === selectedCard.card.id);
         if (cardIndex === -1) return;
 
         // If card needs target, we shouldn't simple-play it.
@@ -8955,6 +8966,100 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 setIsEndingTurn(false);
             }
         }
+    };
+
+    // ホスト: ゲストの手番が制限時間を大きく過ぎても終わらない時（ゲストの画面が止まった・裏に回って動かない等）、
+    // ホストがゲストの代わりにターンを終える。ゲストから操作が届くたびに待ち時間を延ばす
+    const guestActivityRef = useRef(0);
+    useEffect(() => {
+        if (!isHost || gameMode === 'CPU' || isSpectator || !timerEnabled || !timerStarted) return;
+        if (gameState.winnerId || gameState.activePlayerId !== opponentPlayerId) return;
+        const guestFirst = gameState.firstPlayerId === opponentPlayerId;
+        const turn = gameState.turnCount;
+        const duration = turn >= (guestFirst ? 7 : 6) ? 90 : turn >= (guestFirst ? 5 : 4) ? 75 : 60;
+        const GRACE_MS = 20_000;
+        let timer: ReturnType<typeof setTimeout>;
+        const arm = (ms: number) => {
+            timer = setTimeout(() => {
+                const now = gameStateRef.current;
+                if (now.winnerId || now.turnCount !== turn || now.activePlayerId !== opponentPlayerId) return;
+                const idle = Date.now() - guestActivityRef.current;
+                if (idle < GRACE_MS) { arm(GRACE_MS - idle); return; }
+                console.warn('[GameScreen] Guest turn overran the timer; ending it from the host', turn);
+                sendBattleAction({ type: 'END_TURN', playerId: opponentPlayerId } as BattleAction, true);
+            }, ms);
+        };
+        arm(duration * 1000 + GRACE_MS);
+        return () => clearTimeout(timer);
+    }, [isHost, gameMode, isSpectator, timerEnabled, timerStarted, gameState.winnerId, gameState.activePlayerId, gameState.turnCount, gameState.firstPlayerId, opponentPlayerId, sendBattleAction]);
+
+    // 盤面のカードを選んで出る進化・超進化のボタン（PC とスマホで同じ。効果に対象が要れば対象選びに入る）
+    const handleSelectedEvolveButton = (useSep: boolean) => {
+        const selectedInstanceId = selectedCard?.card?.instanceId;
+        if (!selectedInstanceId) return;
+        const boardIndex = player.board.findIndex(c => c && (c as any).instanceId === selectedInstanceId);
+        const visualIndex = player.board.slice(0, boardIndex + 1).filter(c => c).length - 1;
+        if (boardIndex < 0) return;
+
+        // Check if evolve effect needs target selection (same logic as drag & drop)
+        const follower = player.board[boardIndex];
+        if (!follower) return;
+
+        const triggersToCheck = useSep ? ['SUPER_EVOLVE', 'EVOLVE'] : ['EVOLVE'];
+
+        // Check which target type is needed
+        const getTargetTypeFromTrigger = () => {
+            const legacyType = follower.triggerAbilities?.EVOLVE?.targetType;
+            if (legacyType) return legacyType;
+
+            for (const trigger of follower.triggers || []) {
+                if (triggersToCheck.includes(trigger.trigger)) {
+                    for (const effect of trigger.effects) {
+                        if (effect.targetType && ['SELECT_FOLLOWER', 'SELECT_ALLY_FOLLOWER', 'SELECT_OTHER_ALLY_FOLLOWER'].includes(effect.targetType)) {
+                            return effect.targetType;
+                        }
+                    }
+                }
+            }
+            return null;
+        };
+
+        const targetTypeNeeded = getTargetTypeFromTrigger();
+        const needsTarget = !!targetTypeNeeded;
+        const needsAllyTarget = targetTypeNeeded === 'SELECT_ALLY_FOLLOWER' || targetTypeNeeded === 'SELECT_OTHER_ALLY_FOLLOWER';
+        const excludeSelf = targetTypeNeeded === 'SELECT_OTHER_ALLY_FOLLOWER';
+
+        // Check valid targets based on target type
+        const targetPlayerIdForValidation = needsAllyTarget ? currentPlayerId : opponentPlayerId;
+        const targetBoardForValidation = gameState.players[targetPlayerIdForValidation].board;
+        const hasValidTargets = targetBoardForValidation.some(c => {
+            if (!c) return false;
+            // For ally targets, exclude self if SELECT_OTHER_ALLY_FOLLOWER
+            if (needsAllyTarget && excludeSelf && (c as any).instanceId === selectedInstanceId) return false;
+            // For enemy targets, check STEALTH and AURA
+            if (!needsAllyTarget) {
+                if (c.passiveAbilities?.includes('STEALTH')) return false;
+                if (c.passiveAbilities?.includes('AURA')) return false;
+            }
+            return true;
+        });
+
+        if (needsTarget && hasValidTargets) {
+            // Enter targeting mode
+            setTargetingState({
+                type: 'EVOLVE',
+                sourceIndex: boardIndex,
+                sourceInstanceId: selectedInstanceId,
+                sourceVisualIndex: visualIndex >= 0 ? visualIndex : boardIndex,
+                useSep,
+                allowedTargetPlayerId: targetPlayerIdForValidation,
+                excludeInstanceId: excludeSelf ? selectedInstanceId : undefined
+            });
+            return;
+        }
+
+        // No target needed or no valid targets - proceed with evolution
+        handleEvolveWithAnimation(visualIndex >= 0 ? visualIndex : boardIndex, useSep, undefined, selectedInstanceId);
     };
 
     // タイムアップ時のハンドラ（パーティクルエフェクト＋SE＋ターン終了）
@@ -10762,74 +10867,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 const canEvolveNow = !isAlreadyEvolved && canEvolveUI;
                                 const canSuperEvolveNow = !isAlreadyEvolved && canSuperEvolveUI;
 
-                                // 選択したカードのボード上のインデックスを取得
-                                const selectedInstanceId = selectedBoardCard?.instanceId;
-                                const boardIndex = player.board.findIndex(c => c && (c as any).instanceId === selectedInstanceId);
-                                const visualIndex = player.board.slice(0, boardIndex + 1).filter(c => c).length - 1;
 
-                                const handleEvolveButtonClick = (useSep: boolean) => {
-                                    if (boardIndex < 0) return;
-
-                                    // Check if evolve effect needs target selection (same logic as drag & drop)
-                                    const follower = player.board[boardIndex];
-                                    if (!follower) return;
-
-                                    const triggersToCheck = useSep ? ['SUPER_EVOLVE', 'EVOLVE'] : ['EVOLVE'];
-
-                                    // Check which target type is needed
-                                    const getTargetTypeFromTrigger = () => {
-                                        const legacyType = follower.triggerAbilities?.EVOLVE?.targetType;
-                                        if (legacyType) return legacyType;
-
-                                        for (const trigger of follower.triggers || []) {
-                                            if (triggersToCheck.includes(trigger.trigger)) {
-                                                for (const effect of trigger.effects) {
-                                                    if (effect.targetType && ['SELECT_FOLLOWER', 'SELECT_ALLY_FOLLOWER', 'SELECT_OTHER_ALLY_FOLLOWER'].includes(effect.targetType)) {
-                                                        return effect.targetType;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        return null;
-                                    };
-
-                                    const targetTypeNeeded = getTargetTypeFromTrigger();
-                                    const needsTarget = !!targetTypeNeeded;
-                                    const needsAllyTarget = targetTypeNeeded === 'SELECT_ALLY_FOLLOWER' || targetTypeNeeded === 'SELECT_OTHER_ALLY_FOLLOWER';
-                                    const excludeSelf = targetTypeNeeded === 'SELECT_OTHER_ALLY_FOLLOWER';
-
-                                    // Check valid targets based on target type
-                                    const targetPlayerIdForValidation = needsAllyTarget ? currentPlayerId : opponentPlayerId;
-                                    const targetBoardForValidation = gameState.players[targetPlayerIdForValidation].board;
-                                    const hasValidTargets = targetBoardForValidation.some(c => {
-                                        if (!c) return false;
-                                        // For ally targets, exclude self if SELECT_OTHER_ALLY_FOLLOWER
-                                        if (needsAllyTarget && excludeSelf && (c as any).instanceId === selectedInstanceId) return false;
-                                        // For enemy targets, check STEALTH and AURA
-                                        if (!needsAllyTarget) {
-                                            if (c.passiveAbilities?.includes('STEALTH')) return false;
-                                            if (c.passiveAbilities?.includes('AURA')) return false;
-                                        }
-                                        return true;
-                                    });
-
-                                    if (needsTarget && hasValidTargets) {
-                                        // Enter targeting mode
-                                        setTargetingState({
-                                            type: 'EVOLVE',
-                                            sourceIndex: boardIndex,
-                                            sourceInstanceId: selectedInstanceId,
-                                            sourceVisualIndex: visualIndex >= 0 ? visualIndex : boardIndex,
-                                            useSep,
-                                            allowedTargetPlayerId: targetPlayerIdForValidation,
-                                            excludeInstanceId: excludeSelf ? selectedInstanceId : undefined
-                                        });
-                                        return;
-                                    }
-
-                                    // No target needed or no valid targets - proceed with evolution
-                                    handleEvolveWithAnimation(visualIndex >= 0 ? visualIndex : boardIndex, useSep, undefined, selectedInstanceId);
-                                };
+                                const handleEvolveButtonClick = handleSelectedEvolveButton;
 
                                 return (
                                     <div style={{ display: 'flex', gap: buttonGap, pointerEvents: 'auto' }} onMouseDown={e => e.stopPropagation()}>
@@ -11406,14 +11445,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         const canEvolveNow = !isAlreadyEvolved && canEvolveUI;
                         const canSuperEvolveNow = !isAlreadyEvolved && canSuperEvolveUI;
 
-                        const selectedInstanceId = selectedBoardCard?.instanceId;
-                        const boardIndex = player.board.findIndex(c => c && (c as any).instanceId === selectedInstanceId);
-                        const visualIndex = player.board.slice(0, boardIndex + 1).filter(c => c).length - 1;
 
-                        const handleEvolveButtonClick = (useSep: boolean) => {
-                            if (boardIndex < 0) return;
-                            handleEvolveWithAnimation(visualIndex >= 0 ? visualIndex : boardIndex, useSep, undefined, selectedInstanceId);
-                        };
+                        const handleEvolveButtonClick = handleSelectedEvolveButton;
 
                         return (
                             <div style={{ position: 'absolute', left: 15 * scale, bottom: 135 * scale, zIndex: 600, pointerEvents: 'auto', display: 'flex', gap: buttonGap }} onMouseDown={e => e.stopPropagation()}>

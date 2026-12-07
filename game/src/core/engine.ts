@@ -2992,6 +2992,11 @@ export const gameReducer = (state: GameState, action: GameAction & { isRemote?: 
             state = { ...state, pendingEffects: [] };
         }
     }
+    // 写し（ホストの状態）は計算し終えた物なので、手札で働く効果・コストの計算をもう一度かけない（かけるとコストが二重に下がる）
+    if (action.type === 'SYNC_STATE') {
+        const synced = internalGameReducer(state, action);
+        return { ...synced, lastHash: calculateStateHash(synced) };
+    }
     let newState = internalGameReducer(state, action);
     newState = applyHandEffects(state, newState); // 手札で働く効果
     newState = recalculateCosts(newState);
