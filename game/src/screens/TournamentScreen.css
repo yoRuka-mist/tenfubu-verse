@@ -25,7 +25,7 @@
     content: '';
     position: absolute;
     inset: 0;
-    background: radial-gradient(120% 90% at 50% 40%, rgba(10, 8, 18, 0.55), rgba(5, 4, 10, 0.88));
+    background: radial-gradient(120% 90% at 50% 40%, rgba(10, 8, 18, 0.74), rgba(5, 4, 10, 0.93));
 }
 
 .tn-header,

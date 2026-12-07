@@ -18,9 +18,9 @@ const LEADER_IMG: Record<ClassType, string> = {
 
 const CLASS_COLOR: Record<ClassType, string> = {
     SENKA: '#e94560',
-    AJA: '#4ade80',
+    AJA: '#45a2e9',
     YORUKA: '#a855f7',
-    TSUBUMARU: '#60a5fa'
+    TSUBUMARU: '#4ade80'
 };
 
 // 表の座標（1120x470 の中。画面の大きさには --s で合わせる）
