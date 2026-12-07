@@ -7638,6 +7638,28 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // --- Interaction Handlers ---
 
+    // 観戦: 幕の下の手前の手札だけは押せる（開く・カード情報を見る）。ほかの所を押すと閉じる。対戦には何も送らない
+    const handleSpectatorCurtainDown = (e: React.PointerEvent) => {
+        const hit = document.elementsFromPoint(e.clientX, e.clientY)
+            .map(el => el.closest<HTMLElement>('[data-spx-hand]'))
+            .find((el): el is HTMLElement => !!el);
+        if (hit) {
+            const index = Number(hit.dataset.spxHand);
+            const card = player.hand[index];
+            if (!card) return;
+            if (!isHandExpanded) setIsHandExpanded(true);
+            if (isSpectatorHiddenCard(card)) return;
+            setSelectedCard({ card, owner: 'PLAYER', source: 'HAND' });
+            setSelectedHandIndex(index === selectedHandIndex && isHandExpanded ? null : index);
+            return;
+        }
+        if (isHandExpanded) {
+            setIsHandExpanded(false);
+            setSelectedCard(null);
+            setSelectedHandIndex(null);
+        }
+    };
+
     // Hand Click / Drag Start (supports both mouse and touch)
     const handleHandMouseDown = (e: React.MouseEvent | React.TouchEvent, index: number) => {
         if (isSpectator) return; // 観戦者は操作しない
@@ -9526,8 +9548,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                 {/* --- Left Sidebar: Card Info & Menu (Responsive width) --- */}
                 <div className={shake ? `bfx-shake-${shake}` : ''} style={{ width: (isMobile ? 280 : 340) * scale, borderRight: '1px solid rgba(255,255,255,0.1)', background: 'rgba(0,0,0,0.3)', padding: isMobile ? `${10 * scale}px ${12 * scale}px` : `${20 * scale}px ${20 * scale}px ${20 * scale}px`, display: 'flex', flexDirection: 'column', zIndex: 20, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
-                    {/* 観戦: この欄には操作が無いので空け、観戦の帯（spectate.bar）を前に重ねる */}
-                    {!isSpectator && <>
+                    {/* 観戦: メニューの所を空けて観戦の帯（spectate.bar）を前に重ねる。カード情報は手札を選んだ時だけ */}
+                    {isSpectator ? <div style={{ height: 240 * scale, flexShrink: 0 }} /> : <>
                     {/* Menu Button */}
                     <div style={{ marginBottom: (isMobile ? 6 : 12) * scale }}>
                         <button onClick={() => setShowMenu(true)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: isMobile ? 3 : 5 }}>
@@ -9547,7 +9569,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             </span>
                         )}
                     </div>
+                    </>}
 
+                    {(!isSpectator || selectedCard) && <>
                     <h3 style={{ color: '#a0aec0', borderBottom: '1px solid #4a5568', paddingBottom: (isMobile ? 4 : 8) * scale, marginTop: 0, marginBottom: 0, flexShrink: 0, fontSize: isMobile ? `${0.85 * scale}rem` : undefined }}>カード情報</h3>
                     {selectedCard ? (
                         <div style={{ marginTop: (isMobile ? 4 : 10) * scale, display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', minHeight: 0 }}>
@@ -10724,7 +10748,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             </div>
 
                             {/* Play Button (only shown when HAND card selected) */}
-                            {selectedCard && selectedCard.owner === 'PLAYER' && selectedCard.source === 'HAND' && isHandExpanded && (() => {
+                            {!isSpectator && selectedCard && selectedCard.owner === 'PLAYER' && selectedCard.source === 'HAND' && isHandExpanded && (() => {
                                 const logWidth = isMobile ? Math.max(140, 180 * scale) : Math.max(180, 220 * scale);
                                 const buttonGap = 6;
                                 const buttonWidth = (logWidth - buttonGap) / 2;
@@ -11220,7 +11244,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             const isPlayable = !isHiddenCard && player.pp >= c.cost && gameState.activePlayerId === currentPlayerId;
 
                             return (
-                                <div key={c.instanceId}
+                                <div key={c.instanceId} data-spx-hand={i}
                                     onMouseDown={(e) => {
                                         // Click to select/lift
                                         handleHandMouseDown(e, i); // Pass event to drag handler
@@ -11357,7 +11381,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     )}
 
                     {/* Play Button - Mobile only (PC uses unified container) - HAND cards only */}
-                    {isMobile && selectedCard && selectedCard.owner === 'PLAYER' && selectedCard.source === 'HAND' && isHandExpanded && (() => {
+                    {isMobile && !isSpectator && selectedCard && selectedCard.owner === 'PLAYER' && selectedCard.source === 'HAND' && isHandExpanded && (() => {
                         const logWidth = Math.max(140, 180 * scale);
                         const buttonGap = 4 * scale;
                         const buttonWidth = (logWidth - buttonGap) / 2;
@@ -12406,7 +12430,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             {/* 観戦: 入力を塞ぐ透明な幕（盤面・手札・ボタン・結果画面のどれにも届かない）と、その前に観戦の帯 */}
             {isSpectator && (
                 <>
-                    <div data-spectator-curtain aria-hidden="true" onContextMenu={e => e.preventDefault()}
+                    <div data-spectator-curtain aria-hidden="true" onContextMenu={e => e.preventDefault()} onPointerDown={handleSpectatorCurtainDown}
                         style={{ position: 'fixed', inset: 0, zIndex: 2147483000, background: 'transparent', cursor: 'default' }} />
                     <div style={{
                         position: 'fixed', top: 0, left: 0, zIndex: 2147483001,
