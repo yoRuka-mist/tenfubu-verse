@@ -8,8 +8,8 @@ import { TurnTimer } from '../components/TurnTimer';
 import { useGameNetwork } from '../network/hooks';
 import { P2PAdapter } from '../network/P2PAdapter';
 import { battleReducer, getStateCheck, queueBattleAction, refreshQueuedAction, unsentOutbox, type BattleAction, type QueuedBattleAction, type StateCheck } from '../network/battleSync';
-import { SpectatorScreen, type SpectateProps } from './SpectatorScreen';
-import { isSpectatorHiddenCard } from '../network/spectatorView';
+import { SpectatorScreen, type SpectateProps, type SpectateSync } from './SpectatorScreen';
+import { isSpectatorHiddenCard, SpectatorFxQueue } from '../network/spectatorView';
 import type { SpectatorFx } from '../network/spectatorSnapshot';
 import type { SpectatorStamp } from '../network/SpectatorHub';
 import { canEvolve, canSuperEvolve } from '../core/abilities';
@@ -2792,6 +2792,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         if (action.type === 'SYNC_STATE') reducerDispatch(action);
         else console.warn('[Spectate] Blocked dispatch:', action.type);
     }, [isSpectator, reducerDispatch]);
+    // 観戦: 今の盤面の写しの番号とログの通し番号（写しの反映と同じ描画で変わる）
+    const [spectatorSync, setSpectatorSync] = React.useState<SpectateSync>(() => spectate?.feed.sync ?? { seq: 0, logTotal: 0 });
     const sentActionSequence = useRef(0);
     // Guest: the request sent to the host whose numbered echo has not come back yet.
     const awaitingEchoRef = useRef<{ request: number; since: number; playInstanceId?: string }>();
@@ -3228,7 +3230,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const evolveAuraAudioRef = React.useRef<HTMLAudioElement | null>(null);
 
     // Track previous logs to detect necromance activation
-    const prevLogsLengthRef = React.useRef(gameState.logs.length);
+    // 観戦はログが 300 行で長さが止まるので、長さでなく通し番号（spectatorSync.logTotal）で数える
+    const prevLogsLengthRef = React.useRef(spectate ? spectatorSync.logTotal : gameState.logs.length);
 
     // Both clients receive the same opener before showing the intro.
     const initialStateSentRef = useRef(false);
@@ -3321,10 +3324,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // Detect necromance activation and damage immunity from logs and trigger visual effects
     useEffect(() => {
-        const currentLength = gameState.logs.length;
+        const currentLength = spectate ? spectatorSync.logTotal : gameState.logs.length;
         if (currentLength > prevLogsLengthRef.current) {
+            // 観戦: 増えた行数だけ末尾から見る（対戦する側は前の長さから）
+            const firstNew = spectate
+                ? Math.max(0, gameState.logs.length - (currentLength - prevLogsLengthRef.current))
+                : prevLogsLengthRef.current;
             // Check new logs for necromance pattern: "XXX はネクロマンス Y を発動！"
-            for (let i = prevLogsLengthRef.current; i < currentLength; i++) {
+            for (let i = firstNew; i < gameState.logs.length; i++) {
                 const log = gameState.logs[i];
                 const necroMatch = log.match(/(.+?) はネクロマンス (\d+) を発動/);
                 if (necroMatch) {
@@ -3372,7 +3379,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             }
         }
         prevLogsLengthRef.current = currentLength;
-    }, [gameState.logs.length, currentPlayerId, opponentPlayerId, player?.name, gameState.players]);
+    }, [gameState.logs.length, spectatorSync.logTotal, currentPlayerId, opponentPlayerId, player?.name, gameState.players]);
 
     // Effect Processing State - useVisualBoardより前に宣言（依存関係のため）
     const [isProcessingEffect, setIsProcessingEffect] = React.useState(false);
@@ -5970,18 +5977,29 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     };
     const spectatorHandlersRef = useRef({ fx: presentSpectatorFx, stamp: showSpectatorStamp });
     spectatorHandlersRef.current = { fx: presentSpectatorFx, stamp: showSpectatorStamp };
+    // 写しの反映は描画まで遅れるので、演出の出来事はその前の写しが描き終わるまで待たせて順に出す
+    const spectatorFxQueueRef = useRef(new SpectatorFxQueue<SpectatorFx>());
+    const spectatorDrawnSeqRef = useRef(spectatorSync.seq);
+    useEffect(() => {
+        if (!isSpectator) return;
+        spectatorDrawnSeqRef.current = spectatorSync.seq;
+        for (const fx of spectatorFxQueueRef.current.release(spectatorSync.seq)) spectatorHandlersRef.current.fx(fx);
+    }, [isSpectator, spectatorSync.seq]);
     const spectateFeed = spectate?.feed;
     useEffect(() => {
         if (!spectateFeed) return;
-        const apply = (state: GameState, reason?: VictoryReason) => {
+        const apply = (state: GameState, sync: SpectateSync, reason?: VictoryReason) => {
             dispatch({ type: 'SYNC_STATE', payload: state });
+            setSpectatorSync(sync);
             if (reason) setVictoryReason(reason);
         };
         // 作ってから購読するまでの間に届いた写し
-        if (spectateFeed.state && spectateFeed.state !== gameStateRef.current) apply(spectateFeed.state, spectateFeed.snapshot?.reason);
+        if (spectateFeed.state && spectateFeed.state !== gameStateRef.current) apply(spectateFeed.state, spectateFeed.sync, spectateFeed.snapshot?.reason);
         return spectateFeed.subscribe({
-            state: (state, snapshot) => apply(state, snapshot.reason),
-            fx: fx => spectatorHandlersRef.current.fx(fx),
+            state: (state, snapshot, sync) => apply(state, sync, snapshot.reason),
+            fx: (fx, after) => {
+                for (const ready of spectatorFxQueueRef.current.push(fx, after, spectatorDrawnSeqRef.current)) spectatorHandlersRef.current.fx(ready);
+            },
             stamp: stamp => spectatorHandlersRef.current.stamp(stamp),
         });
     }, [spectateFeed, dispatch]);

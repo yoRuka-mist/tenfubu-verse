@@ -81,15 +81,43 @@ export function spectatorView(snapshot: SpectatorSnapshot): GameState {
     };
 }
 
-// 写しのログは末尾 30 行だけ。観戦画面は行数の増加で新しい行を見る（ネクロマンス・ダメージ無効の表示）ので、
-// 前の写しのログに、重なりの後ろの新しい行だけを足していく。重なりが無い（30 行を超えて進んだ）時はそのまま足す
+// 写しのログは末尾 30 行だけ。観戦画面は新しい行を見て演出を出す（ネクロマンス・ダメージ無効の表示）ので、
+// 前の写しのログに、重なりの後ろの新しい行だけを足していく。重なりが無い（30 行を超えて進んだ）時はそのまま足す。
+// 300 行で古い方を捨てるので配列の長さは止まる。新しい行は長さでなく added（足した行の数）の通し番号で数える
 export const MAX_SPECTATOR_VIEW_LOGS = 300;
 
-export function mergeSpectatorLogs(previous: readonly string[], latest: readonly string[]): string[] {
-    for (let overlap = Math.min(previous.length, latest.length); overlap > 0; overlap--) {
+export function appendSpectatorLogs(previous: readonly string[], latest: readonly string[]): { logs: string[]; added: number } {
+    let overlap = Math.min(previous.length, latest.length);
+    for (; overlap > 0; overlap--) {
         let same = true;
         for (let i = 0; i < overlap && same; i++) same = previous[previous.length - overlap + i] === latest[i];
-        if (same) return [...previous, ...latest.slice(overlap)].slice(-MAX_SPECTATOR_VIEW_LOGS);
+        if (same) break;
     }
-    return [...previous, ...latest].slice(-MAX_SPECTATOR_VIEW_LOGS);
+    const fresh = latest.slice(overlap);
+    return { logs: [...previous, ...fresh].slice(-MAX_SPECTATOR_VIEW_LOGS), added: fresh.length };
+}
+
+export function mergeSpectatorLogs(previous: readonly string[], latest: readonly string[]): string[] {
+    return appendSpectatorLogs(previous, latest).logs;
+}
+
+/**
+ * 演出の出来事（SPECTATE_FX）の待ち行列。写しの反映（dispatch）は描画まで遅れるので、
+ * 出来事はその前に届いた写し（after: 写しの通し番号）が描き終わるまで待たせ、届いた順に出す。
+ */
+export class SpectatorFxQueue<T> {
+    private readonly waiting: { item: T; after: number }[] = [];
+
+    /** 届いた時。drawn は描き終わった写しの番号。今すぐ出す物を返す */
+    push(item: T, after: number, drawn: number): T[] {
+        this.waiting.push({ item, after });
+        return this.release(drawn);
+    }
+
+    /** 写しを描き終わった時。出せる物を先頭から順に返す（待っている物を追い越さない） */
+    release(drawn: number): T[] {
+        const ready: T[] = [];
+        while (this.waiting.length && this.waiting[0].after <= drawn) ready.push(this.waiting.shift()!.item);
+        return ready;
+    }
 }

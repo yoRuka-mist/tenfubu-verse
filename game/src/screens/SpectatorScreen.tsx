@@ -3,15 +3,19 @@ import type { ClassType, GameState } from '../core/types';
 import { SpectatorClient, type SpectatorStatus } from '../network/SpectatorClient';
 import type { SpectatorStamp } from '../network/SpectatorHub';
 import type { SpectatorFx, SpectatorSnapshot } from '../network/spectatorSnapshot';
-import { mergeSpectatorLogs, spectatorView } from '../network/spectatorView';
+import { appendSpectatorLogs, spectatorView } from '../network/spectatorView';
 import './SpectatorScreen.css';
 import './SpectatorBar.css';
 
 export type SpectatorViewpoint = 'p1' | 'p2';
 
+/** 写しの通し番号（seq）と、ここまでに足したログの行数（logTotal）。300 行で長さが止まっても数え続ける */
+export interface SpectateSync { seq: number; logTotal: number }
+
 type FeedListener = {
-    state?: (state: GameState, snapshot: SpectatorSnapshot) => void;
-    fx?: (fx: SpectatorFx) => void;
+    state?: (state: GameState, snapshot: SpectatorSnapshot, sync: SpectateSync) => void;
+    /** after: この出来事の前に届いた写しの番号（それが描き終わってから出す） */
+    fx?: (fx: SpectatorFx, after: number) => void;
     stamp?: (stamp: SpectatorStamp) => void;
 };
 
@@ -24,6 +28,8 @@ export class SpectateFeed {
     state?: GameState;
     /** 視点を切り替えても同じ曲を続ける（対戦画面がここに書く） */
     bgm?: { file: string | null; time: number };
+    /** 最後に届いた写しの番号とログの通し番号 */
+    sync: SpectateSync = { seq: 0, logTotal: 0 };
     private logs: string[] = [];
     private readonly listeners = new Set<FeedListener>();
 
@@ -33,15 +39,21 @@ export class SpectateFeed {
     }
 
     pushSnapshot(next: SpectatorSnapshot): void {
-        if (this.snapshot && this.snapshot.round !== next.round) this.logs = [];
-        this.logs = mergeSpectatorLogs(this.logs, next.logs);
+        let logTotal = this.sync.logTotal;
+        if (this.snapshot && this.snapshot.round !== next.round) {
+            this.logs = [];
+            logTotal = 0;
+        }
+        const merged = appendSpectatorLogs(this.logs, next.logs);
+        this.logs = merged.logs;
+        this.sync = { seq: this.sync.seq + 1, logTotal: logTotal + merged.added };
         this.snapshot = next;
         this.state = spectatorView({ ...next, logs: this.logs });
-        for (const listener of this.listeners) listener.state?.(this.state, next);
+        for (const listener of this.listeners) listener.state?.(this.state, next, this.sync);
     }
 
     pushFx(fx: SpectatorFx): void {
-        for (const listener of this.listeners) listener.fx?.(fx);
+        for (const listener of this.listeners) listener.fx?.(fx, this.sync.seq);
     }
 
     pushStamp(stamp: SpectatorStamp): void {

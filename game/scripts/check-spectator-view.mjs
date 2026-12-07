@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { gameReducer, getCardDefinition, initializeGame } from '../src/core/engine.ts';
 import { createSpectatorAliases, createSpectatorSnapshot, sanitizeSpectatorSnapshot } from '../src/network/spectatorSnapshot.ts';
-import { isSpectatorHiddenCard, MAX_SPECTATOR_VIEW_LOGS, mergeSpectatorLogs, spectatorView } from '../src/network/spectatorView.ts';
+import { appendSpectatorLogs, isSpectatorHiddenCard, MAX_SPECTATOR_VIEW_LOGS, mergeSpectatorLogs, SpectatorFxQueue, spectatorView } from '../src/network/spectatorView.ts';
 
 const quiet = fn => {
     const log = console.log;
@@ -149,6 +149,43 @@ console.log('PASS: spectatorView (hands shown): board, numbers, deck/graveyard c
     assert.deepEqual(mergeSpectatorLogs(window(10), window(75)), [...lines.slice(0, 10), ...lines.slice(45, 75)]);
     assert.equal(mergeSpectatorLogs(Array(MAX_SPECTATOR_VIEW_LOGS).fill('x'), ['y']).length, MAX_SPECTATOR_VIEW_LOGS);
     console.log('PASS: spectator logs grow by the new lines only (overlap of the 30-line window)');
+}
+
+// 6) ログの通し番号: 300 行で配列の長さが止まっても、足した行の数は数え続ける（演出は長さでなく通し番号で新しい行を見る）
+{
+    let logs = [];
+    let total = 0;
+    for (let i = 0; i < MAX_SPECTATOR_VIEW_LOGS + 50; i += 10) {
+        const latest = Array.from({ length: 10 }, (_, k) => `行${i + k}`);
+        const step = appendSpectatorLogs(logs, latest);
+        logs = step.logs;
+        total += step.added;
+        assert.equal(step.added, 10);
+    }
+    assert.equal(logs.length, MAX_SPECTATOR_VIEW_LOGS);
+    assert.equal(total, MAX_SPECTATOR_VIEW_LOGS + 50);
+    const again = appendSpectatorLogs(logs, logs.slice(-30));
+    assert.equal(again.added, 0, 'an unchanged snapshot adds nothing');
+    const more = appendSpectatorLogs(logs, [...logs.slice(-29), 'ネクロ']);
+    assert.equal(more.added, 1);
+    assert.equal(more.logs.at(-1), 'ネクロ');
+    assert.equal(more.logs.length, MAX_SPECTATOR_VIEW_LOGS);
+    console.log('PASS: spectator log total keeps counting after the 300-line cap');
+}
+
+// 7) 演出の待ち行列: 前の写しが描き終わるまで出さず、届いた順に出す
+{
+    const queue = new SpectatorFxQueue();
+    assert.deepEqual(queue.push('a', 1, 0), [], 'waits for snapshot 1');
+    assert.deepEqual(queue.push('b', 1, 0), []);
+    assert.deepEqual(queue.push('c', 2, 0), []);
+    assert.deepEqual(queue.release(1), ['a', 'b']);
+    assert.deepEqual(queue.release(1), []);
+    assert.deepEqual(queue.push('d', 2, 1), [], 'keeps the order behind c');
+    assert.deepEqual(queue.release(3), ['c', 'd']);
+    assert.deepEqual(queue.push('e', 3, 3), ['e'], 'already drawn: play now');
+    assert.deepEqual(queue.push('f', 0, 3), ['f']);
+    console.log('PASS: spectator fx wait for the snapshot before them and keep their order');
 }
 
 console.log('check-spectator-view PASS');
