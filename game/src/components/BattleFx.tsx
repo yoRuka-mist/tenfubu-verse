@@ -128,8 +128,10 @@ export const CardShatter = ({ x, y, width, height, image, seed, scale = 1, light
 
 // --- ターン開始の帯（出る 200ms・見せ 600ms・抜け 250ms。操作は止めない） ---
 export const TURN_BANNER_MS = 1050;
-export const TurnBanner = ({ mine, scale = 1, left = 0, onComplete }: {
+export const TurnBanner = ({ mine, text, scale = 1, left = 0, onComplete }: {
     mine: boolean;
+    /** 文言を差し替える（観戦では「○○のターン」） */
+    text?: string;
     scale?: number;
     /** 盤面の左端（左の情報欄の幅） */
     left?: number;
@@ -140,7 +142,7 @@ export const TurnBanner = ({ mine, scale = 1, left = 0, onComplete }: {
         <div className={`bfx-turn ${mine ? 'bfx-turn-mine' : 'bfx-turn-opp'}`} style={{ left, width: `calc(100% - ${left}px)`, fontSize: `${scale}rem` }} role="status">
             <div className="bfx-turn-band">
                 <div className="bfx-turn-sheen" />
-                <span className="bfx-turn-text">{mine ? 'あなたのターン' : '相手のターン'}</span>
+                <span className="bfx-turn-text">{text ?? (mine ? 'あなたのターン' : '相手のターン')}</span>
             </div>
         </div>
     );

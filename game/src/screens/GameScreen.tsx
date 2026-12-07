@@ -8,7 +8,10 @@ import { TurnTimer } from '../components/TurnTimer';
 import { useGameNetwork } from '../network/hooks';
 import { P2PAdapter } from '../network/P2PAdapter';
 import { battleReducer, getStateCheck, queueBattleAction, refreshQueuedAction, unsentOutbox, type BattleAction, type QueuedBattleAction, type StateCheck } from '../network/battleSync';
-import { SpectatorScreen } from './SpectatorScreen';
+import { SpectatorScreen, type SpectateProps } from './SpectatorScreen';
+import { isSpectatorHiddenCard } from '../network/spectatorView';
+import type { SpectatorFx } from '../network/spectatorSnapshot';
+import type { SpectatorStamp } from '../network/SpectatorHub';
 import { canEvolve, canSuperEvolve } from '../core/abilities';
 import { getOpponentAwarePolicy } from '../ai/opponentPolicy';
 import { usePerformanceMode } from '../hooks/usePerformanceMode';
@@ -146,8 +149,10 @@ const LEADER_SIZE = 240;
 interface GameScreenProps {
     playerClass: ClassType;
     opponentType: 'CPU' | 'ONLINE';
-    gameMode: 'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH' | 'RANDOM_MATCH';
+    gameMode: 'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH' | 'RANDOM_MATCH' | 'SPECTATE';
     targetRoomId?: string;
+    // 観戦モード（gameMode 'SPECTATE'）だけ: 写しの受け口・視点・観戦の帯
+    spectate?: SpectateProps;
     onLeave: () => void;
     onRematching?: (deckType: ClassType) => void; // ランダムマッチ用：マッチング再開コールバック（クラス選択付き）
     networkAdapter?: any; // NetworkAdapter passed from LobbyScreen
@@ -1680,6 +1685,8 @@ interface GameOverScreenProps {
     ratingResult?: RatingCalculationResult | null;
     // モバイル対応スケール
     scale?: number;
+    // 観戦: 勝者の名前（「○○の勝利」と出し、戦績の内訳・再戦・退出のボタンは出さない。退出は観戦の帯から）
+    spectatorWinnerName?: string;
 }
 
 // リザルト画面のアニメーションフェーズ
@@ -1692,7 +1699,8 @@ type ResultAnimPhase =
     | 'buttons'         // ボタン
     | 'complete';       // 完了
 
-const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematching, onLeave, isOnline, isRoomMatch = true, canRematch = true, myRematchRequested, opponentRematchRequested, battleStats, selectedCardInfo, onCardInfoClick, victoryReason = 'normal', isRankedMatch = false, ratingResult, scale = 1 }: GameOverScreenProps) => {
+const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematching, onLeave, isOnline, isRoomMatch = true, canRematch = true, myRematchRequested, opponentRematchRequested, battleStats, selectedCardInfo, onCardInfoClick, victoryReason = 'normal', isRankedMatch = false, ratingResult, scale = 1, spectatorWinnerName }: GameOverScreenProps) => {
+    const isSpectator = spectatorWinnerName !== undefined;
     const isVictory = winnerId === playerId;
 
     // モバイル判定（scaleが小さい場合はモバイルとみなす）
@@ -1752,6 +1760,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
 
     // 勝利理由のメッセージを取得
     const getVictoryReasonMessage = () => {
+        if (isSpectator) return victoryReason === 'surrender' ? '降参で決着' : victoryReason === 'disconnect' ? '切断で決着' : null;
         if (!isVictory) return null;
         switch (victoryReason) {
             case 'disconnect':
@@ -1820,7 +1829,8 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
     const [selectedRematchClass, setSelectedRematchClass] = React.useState<ClassType>(playerClass);
 
     // For online: stop countdown when either player requests rematch or class change overlay is shown
-    const shouldStopCountdown = isOnline ? (myRematchRequested || opponentRematchRequested) : (myRematchRequested || showClassChangeOverlay);
+    // 観戦: 自動で抜けない（ホストが再戦すれば次の試合が始まる）
+    const shouldStopCountdown = isSpectator || (isOnline ? (myRematchRequested || opponentRematchRequested) : (myRematchRequested || showClassChangeOverlay));
 
     React.useEffect(() => {
         if (shouldStopCountdown) return;
@@ -2069,9 +2079,10 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                     opacity: phaseIndex >= 2 ? 1 : 0,
                     transform: phaseIndex >= 2 ? 'translateY(0)' : 'translateY(30px)',
                     transition: 'opacity 0.4s ease-out, transform 0.4s ease-out',
-                    animation: phaseIndex >= 2 ? 'float 3s ease-in-out infinite' : 'none'
+                    animation: phaseIndex >= 2 ? 'float 3s ease-in-out infinite' : 'none',
+                    ...(isSpectator ? { fontSize: `${Math.max(3.4 * scale, 1.5)}rem`, whiteSpace: 'nowrap' as const, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' } : {})
                 }}>
-                    {isVictory ? '勝利' : '敗北'}
+                    {isSpectator ? `${spectatorWinnerName}の勝利` : (isVictory ? '勝利' : '敗北')}
                 </div>
 
                 {/* Victory reason message (disconnect/surrender) */}
@@ -2110,6 +2121,8 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                         </div>
                         <div style={{ fontSize: `${Math.max(0.9 * scale, 0.45)}rem`, color: 'rgba(255,255,255,0.6)' }}>ターン</div>
                     </div>
+                    {/* 与ダメージ等は片方の側から見た数なので、観戦では出さない */}
+                    {!isSpectator && <>
                     <div style={{ textAlign: 'center', minWidth: Math.max(80 * scale, 35) }}>
                         <div style={{ fontSize: `${Math.max(1.8 * scale, 0.8)}rem`, fontWeight: 'bold', color: '#48bb78' }}>
                             {battleStats.damageDealtToOpponent}
@@ -2128,6 +2141,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                         </div>
                         <div style={{ fontSize: `${Math.max(0.9 * scale, 0.45)}rem`, color: 'rgba(255,255,255,0.6)' }}>撃破数</div>
                     </div>
+                    </>}
                 </div>
 
                 {/* Rate display - phase 4 (rate) - ランクマッチ用 */}
@@ -2306,8 +2320,8 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
 
                 {/* yoRuka message - 隠し要素のため非表示 */}
 
-                {/* 再マッチング用UI: クラス表示 + クラス変更ボタン + 再マッチング/ホームへ戻る */}
-                <div style={{
+                {/* 再マッチング用UI: クラス表示 + クラス変更ボタン + 再マッチング/ホームへ戻る（観戦では出さない） */}
+                {!isSpectator && <div style={{
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -2405,7 +2419,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                             ホームへ戻る {!shouldStopCountdown && `(${timeLeft})`}
                         </button>
                     </div>
-                </div>
+                </div>}
 
                 {/* クラス変更オーバーレイ */}
                 {showClassChangeOverlay && (
@@ -2644,9 +2658,17 @@ const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffec
 
 type SpectateGameProps = { gameMode: 'SPECTATE'; targetRoomId: string; onLeave: () => void };
 
-export function GameScreen(props: GameScreenProps | SpectateGameProps) {
+type PlayGameProps = Omit<GameScreenProps, 'gameMode' | 'spectate'> & { gameMode: Exclude<GameScreenProps['gameMode'], 'SPECTATE'> };
+
+export function GameScreen(props: PlayGameProps | SpectateGameProps) {
     if (props.gameMode === 'SPECTATE') {
-        return <SpectatorScreen roomId={props.targetRoomId} onLeave={props.onLeave} getLeaderImg={getLeaderImg} getSleeveImg={getSleeveImg} />;
+        // 観戦は対戦画面そのもの（読み取りだけの観戦モード）。視点・試合が替わると SpectatorScreen が作り直す
+        const { onLeave } = props;
+        return <SpectatorScreen roomId={props.targetRoomId} onLeave={onLeave} getLeaderImg={getLeaderImg}
+            renderGame={spectate => (
+                <PlayableGameScreen gameMode="SPECTATE" spectate={spectate} playerClass={spectate.feed.state?.players[spectate.viewpoint].class ?? 'SENKA'}
+                    opponentType="ONLINE" playerName="" onLeave={onLeave} timerEnabled={false} />
+            )} />;
     }
     return <PlayableGameScreen {...props} />;
 }
@@ -2654,13 +2676,16 @@ export function GameScreen(props: GameScreenProps | SpectateGameProps) {
 const subscribeWithoutSpectators = () => () => {};
 const getZeroSpectators = () => 0;
 
-const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentType, gameMode, targetRoomId, onLeave, onRematching, networkAdapter, networkConnected, opponentClass: propOpponentClass, aiDifficulty = 'NORMAL', playerName, timerEnabled = true, playerId: authPlayerId, opponentPlayerId: _authOpponentPlayerId, opponentRating: propOpponentRating, opponentName: propOpponentName }) => {
+const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentType, gameMode, targetRoomId, onLeave, onRematching, networkAdapter, networkConnected, opponentClass: propOpponentClass, aiDifficulty = 'NORMAL', playerName, timerEnabled = true, playerId: authPlayerId, opponentPlayerId: _authOpponentPlayerId, opponentRating: propOpponentRating, opponentName: propOpponentName, spectate }) => {
+    // 観戦モード: 見るだけ。入力は三重に止める（dispatch は SYNC_STATE だけ通す・adapter を持たない・入力の幕）
+    const isSpectator = gameMode === 'SPECTATE';
     // For online play, use the adapter passed from LobbyScreen
     // Only use useGameNetwork hook for CPU mode (where it returns nothing)
     // If networkAdapter is provided (HOST/JOIN from LobbyScreen), skip creating a new one
     const shouldUseHook = gameMode === 'CPU' || !networkAdapter;
-    const hookResult = useGameNetwork(shouldUseHook ? (gameMode === 'CPU' ? 'CPU' : gameMode) : 'CPU', shouldUseHook ? targetRoomId : undefined);
-    const adapter = networkAdapter || hookResult.adapter;
+    // 観戦は CPU と同じ扱いでフックに通信を作らせない
+    const hookResult = useGameNetwork(shouldUseHook ? (gameMode === 'CPU' || gameMode === 'SPECTATE' ? 'CPU' : gameMode) : 'CPU', shouldUseHook ? targetRoomId : undefined);
+    const adapter = isSpectator ? null : (networkAdapter || hookResult.adapter);
     const connected = networkConnected !== undefined ? networkConnected : hookResult.connected;
     const roomAdapter = adapter instanceof P2PAdapter ? adapter : null;
     const spectatorHub = gameMode === 'HOST' ? roomAdapter?.spectatorHub : undefined;
@@ -2718,8 +2743,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // If adapter is undefined or adapter.isHost is undefined, default to false (JOIN side)
     const isHost = gameMode === 'CPU' || gameMode === 'HOST' ||
                    ((gameMode === 'CASUAL_MATCH' || gameMode === 'RANKED_MATCH') && adapter?.isHost === true);
-    const currentPlayerId = isHost ? 'p1' : 'p2';
-    const opponentPlayerId = isHost ? 'p2' : 'p1';
+    // 観戦: 下に見せる側（視点）。既定はホスト（p1）
+    const currentPlayerId = spectate ? spectate.viewpoint : (isHost ? 'p1' : 'p2');
+    const opponentPlayerId = currentPlayerId === 'p1' ? 'p2' : 'p1';
 
     // DEBUG: Log initial state for intro sync troubleshooting
     console.log('[GameScreen INIT]', {
@@ -2748,7 +2774,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // For CASUAL_MATCH/RANKED_MATCH, non-host also waits for INIT_GAME
     const isJoinSide = gameMode === 'JOIN' ||
                        ((gameMode === 'CASUAL_MATCH' || gameMode === 'RANKED_MATCH') && !isHost);
-    const [gameState, dispatch] = useReducer(battleReducer, null, () => {
+    const [gameState, reducerDispatch] = useReducer(battleReducer, null, () => {
+        // 観戦: ホストの写しを組み直した状態から始める（SpectatorScreen は写しが来てから作る）
+        if (spectate?.feed.state) return spectate.feed.state;
         // Use propOpponentName if available (from MatchmakingScreen), otherwise use default
         const opponentDefaultName = propOpponentName || (gameMode === 'CPU' ? 'CPU' : '対戦相手');
         console.log('[GameScreen] Initializing game with opponentName:', opponentDefaultName, 'propOpponentName:', propOpponentName);
@@ -2759,6 +2787,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // HOST or CPU: Initialize normally (HOST is p1)
         return initializeGame(playerName, playerClass, opponentDefaultName, opponentClass, undefined, Math.random() > 0.5);
     });
+    // 観戦者は写しの反映（SYNC_STATE）だけ。それ以外は捨てて記録する（対戦する側は reducer の dispatch そのまま）
+    const dispatch = React.useMemo<typeof reducerDispatch>(() => !isSpectator ? reducerDispatch : action => {
+        if (action.type === 'SYNC_STATE') reducerDispatch(action);
+        else console.warn('[Spectate] Blocked dispatch:', action.type);
+    }, [isSpectator, reducerDispatch]);
     const sentActionSequence = useRef(0);
     // Guest: the request sent to the host whose numbered echo has not come back yet.
     const awaitingEchoRef = useRef<{ request: number; since: number; playInstanceId?: string }>();
@@ -2809,6 +2842,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         adapter.send({ type: 'ACTION', payload: action, request: awaitingEchoRef.current.request });
     }, [adapter]);
     const sendBattleAction = useCallback((action: BattleAction, remote = false, request?: number) => {
+        if (isSpectator) return;
         if (gameMode === 'CPU') {
             dispatch(action);
         } else if (adapter?.isConnected()) {
@@ -2833,7 +2867,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             // The link is dying: still end the match locally.
             dispatch(isHost ? { type: 'BATTLE_ACTION', action, sequence: ++sentActionSequence.current, remote } : action);
         }
-    }, [gameMode, adapter, isHost, isAwaitingEcho, clearGuestQueue, setGuestQueue, sendGuestRequest]);
+    }, [isSpectator, gameMode, adapter, isHost, isAwaitingEcho, clearGuestQueue, setGuestQueue, sendGuestRequest]);
     useEffect(() => {
         // Release a request whose reply never came even when nobody presses anything.
         if (!echoPending) return;
@@ -2864,13 +2898,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const isCasualOrRanked = gameMode === 'CASUAL_MATCH' || gameMode === 'RANKED_MATCH';
     const isOnlineMode = gameMode === 'HOST' || gameMode === 'JOIN' || isCasualOrRanked;
     // All online modes: wait for sync before showing BattleIntro
+    // 観戦: 対戦が始まってから作られるので、イントロ・コイントスは済んだ状態から
     const [showBattleIntro, setShowBattleIntro] = React.useState(
-        isOnlineMode ? false : true // Online: wait for sync, CPU: show immediately
+        isOnlineMode || isSpectator ? false : true // Online: wait for sync, CPU: show immediately
     );
     const [boardFadeIn, setBoardFadeIn] = React.useState(false); // 盤面フェードイン制御（BattleIntro終了前に開始）
-    const [leaderUiFadeIn, setLeaderUiFadeIn] = React.useState(false); // リーダーUIのフェードイン制御
+    const [leaderUiFadeIn, setLeaderUiFadeIn] = React.useState(isSpectator); // リーダーUIのフェードイン制御
     const [showDuelStart, setShowDuelStart] = React.useState(false); // 「決闘 開始！」表示
-    const [timerStarted, setTimerStarted] = React.useState(false); // タイマー開始フラグ
+    const [timerStarted, setTimerStarted] = React.useState(isSpectator); // タイマー開始フラグ
     const [showBattleOutro, setShowBattleOutro] = React.useState(false); // Show battle outro on game end
 
     // Online modes: Sync state for coordinated BattleIntro start
@@ -2893,7 +2928,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const [outroPhase, setOutroPhase] = React.useState<OutroPhase | null>(null); // Current outro animation phase
     const [outroShakeIntensity, setOutroShakeIntensity] = React.useState(0); // 爆散時の画面振動強度（0〜1）
     const [outroShakeOffset, setOutroShakeOffset] = React.useState({ x: 0, y: 0 }); // 爆散時の画面振動オフセット
-    const [coinTossPhase, setCoinTossPhase] = React.useState<'IDLE' | 'TOSSING' | 'RESULT' | 'DONE'>('IDLE');
+    const [coinTossPhase, setCoinTossPhase] = React.useState<'IDLE' | 'TOSSING' | 'RESULT' | 'DONE'>(isSpectator ? 'DONE' : 'IDLE');
     const [coinTossResult, setCoinTossResult] = React.useState<'FIRST' | 'SECOND' | null>(null);
     // コイントス結果（先攻/後攻）を保持
     // CASUAL_MATCH/RANKED_MATCHでは、HOSTが決定してJOINに送信
@@ -2916,7 +2951,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const opponentRematchRef = useRef(false);
     const opponentRematchClassRef = useRef<ClassType>();
     const rematchStartingRef = useRef(false);
-    const introCompletedRef = useRef(false);
+    const introCompletedRef = useRef(isSpectator);
     const introTimerRef = useRef<ReturnType<typeof setTimeout>>();
     const [syncNotice, setSyncNotice] = useState(false);
     const syncNoticeTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -2931,7 +2966,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     }, []);
 
     // Victory reason tracking (disconnect/surrender/normal)
-    const [victoryReason, setVictoryReason] = React.useState<VictoryReason>('normal');
+    const [victoryReason, setVictoryReason] = React.useState<VictoryReason>(spectate?.feed.snapshot?.reason ?? 'normal');
     useEffect(() => {
         const reason = hostSurrenderedRef.current && gameState.winnerId === 'p2' ? 'surrender' : victoryReason;
         spectatorHub?.record(gameState, reason, coinTossPhase === 'DONE');
@@ -3839,7 +3874,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         isPlayer: boolean;
         count: number; // Number of cards to show simultaneously
     } | null>(null);
-    const prevHandSizeRef = React.useRef<{ player: number, opponent: number }>({ player: 0, opponent: 0 });
+    // 観戦は途中から作られるので、今の手札の枚数から数える（作った時に全部を引いた演出を出さない）
+    const prevHandSizeRef = React.useRef<{ player: number, opponent: number }>(spectate
+        ? { player: gameState.players[currentPlayerId].hand.length, opponent: gameState.players[opponentPlayerId].hand.length }
+        : { player: 0, opponent: 0 });
 
     const [audioSettings, setAudioSettings] = React.useState(() => {
         const defaults = { bgm: 0.3, se: 0.5, voice: 0.5, bgmEnabled: true, seEnabled: true, streamingMode: false };
@@ -3884,7 +3922,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     React.useEffect(() => {
         if (outroPhase !== 'result-text' || !gameState.winnerId || jingleRoundRef.current === roundVersionRef.current) return;
         jingleRoundRef.current = roundVersionRef.current;
-        const won = gameState.winnerId === currentPlayerId;
+        // 観戦者には勝者を称える音
+        const won = isSpectator || gameState.winnerId === currentPlayerId;
         sfx(won ? 'victory' : 'defeat', 0.7);
         const bgm = bgmRef.current;
         if (!bgm) return;
@@ -3941,6 +3980,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // 降参処理
     const handleSurrender = React.useCallback(() => {
+        if (isSpectator) return;
         console.log('[GameScreen] handleSurrender called', {
             gameMode,
             currentPlayerId,
@@ -3978,7 +4018,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
         if (spectatorHub) hostSurrenderedRef.current = true;
         sendBattleAction({ type: 'CONCEDE', playerId: currentPlayerId });
-    }, [gameMode, adapter, currentPlayerId, isHost, spectatorHub, sendBattleAction]);
+    }, [isSpectator, gameMode, adapter, currentPlayerId, isHost, spectatorHub, sendBattleAction]);
 
     const [isHandExpanded, setIsHandExpanded] = React.useState(false);
     const handJustExpandedRef = React.useRef(false); // 手札を展開した直後かどうか
@@ -4121,7 +4161,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // Debug: Log pending effects state
         console.log(`[PendingEffects] useEffect fired. isProcessingEffect=${isProcessingEffect}, pendingEffects.length=${gameState.pendingEffects?.length || 0}, gameMode=${gameMode}`);
 
-        if (isJoinSide || gameState.winnerId) return;
+        // 観戦者は効果を解決しない（写しの pendingEffects は常に空。ホストが解決した結果が写しで届く）
+        if (isJoinSide || isSpectator || gameState.winnerId) return;
 
         // If we're already busy with an animation, wait for the timeout/callback to clear it
         if (isProcessingEffect) {
@@ -4447,15 +4488,16 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     }, [gameState.pendingEffects, gameState.turnCount]);
 
     // --- ターン開始の告知: 帯（操作は止めない）・音・PP の丸が 1 個ずつ灯る ---
-    const [turnBanner, setTurnBanner] = React.useState<{ key: string, mine: boolean } | null>(null);
-    const announcedTurnRef = React.useRef('');
+    const [turnBanner, setTurnBanner] = React.useState<{ key: string, mine: boolean, owner?: string } | null>(null);
+    // 観戦で視点を切り替えた時は、今のターンの帯を出し直さない
+    const announcedTurnRef = React.useRef(spectate?.resume ? `0:${gameState.turnCount}:${gameState.activePlayerId}` : '');
     React.useEffect(() => {
         if (!timerStarted || gameState.winnerId) return;
         const key = `${roundVersionRef.current}:${gameState.turnCount}:${gameState.activePlayerId}`;
         if (announcedTurnRef.current === key) return;
         announcedTurnRef.current = key;
         const mine = gameState.activePlayerId === currentPlayerId;
-        setTurnBanner({ key, mine });
+        setTurnBanner({ key, mine, owner: gameState.players[gameState.activePlayerId]?.name });
         // 相手のターンの音は、自分のターンの音より大きく
         sfx(mine ? 'turn_start' : 'turn_start_opp', mine ? 0.55 : 0.65);
         // PP の丸が灯り始める頃に
@@ -5151,14 +5193,18 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         const streamingMode = !!audioSettings.streamingMode;
         // Only load if the BGM isn't already set up for this session/rematch
         // 配信モードに切り替えて今の曲が許されなくなった時だけ選び直す（オフに戻しても今の曲はそのまま）
-        if (bgmLoadedForClass === player.class) {
+        // 観戦: 曲はホスト（p1）のクラスから選び、視点を切り替えて作り直しても同じ曲の続きを流す
+        const bgmClass = isSpectator ? gameState.players.p1.class : player.class;
+        if (bgmLoadedForClass === bgmClass) {
             const current = findBgm(bgmTrackFile);
             if (bgmRef.current && current && isBgmAllowed(current, streamingMode)) return;
             if (!bgmRef.current && bgmTrackFile === null && streamingMode) return; // 無音のまま（許される曲が無い）
         }
 
-        const selected = selectBgm(player.class, streamingMode);
-        console.log(`[BGM] Initializing track: ${selected?.file ?? '(none)'} for class: ${player.class}`);
+        const kept = spectate?.feed.bgm;
+        const keptTrack = kept ? findBgm(kept.file) : null;
+        const selected = keptTrack && isBgmAllowed(keptTrack, streamingMode) ? keptTrack : selectBgm(bgmClass, streamingMode);
+        console.log(`[BGM] Initializing track: ${selected?.file ?? '(none)'} for class: ${bgmClass}`);
 
         // Cleanup previous BGM if exists
         if (bgmRef.current) {
@@ -5171,16 +5217,19 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const bgm = new Audio(encodeURI(getAssetUrl(bgmPath(selected))));
             bgm.loop = true;
             bgm.volume = audioSettings.bgm;
+            if (spectate && kept && keptTrack === selected) bgm.currentTime = kept.time;
             bgmRef.current = bgm;
         }
+        if (spectate) spectate.feed.bgm = { file: selected?.file ?? null, time: kept && keptTrack === selected ? kept.time : 0 };
         setBgmTrackFile(selected?.file ?? null);
-        setBgmLoadedForClass(player.class);
+        setBgmLoadedForClass(bgmClass);
     }, [player.class, selectBgm, bgmLoadedForClass, bgmTrackFile, audioSettings.streamingMode]);
 
     // BGM Cleanup on Unmount
     React.useEffect(() => {
         return () => {
             if (bgmRef.current) {
+                if (spectate?.feed.bgm) spectate.feed.bgm.time = bgmRef.current.currentTime;
                 console.log('[GameScreen] Stopping BGM on unmount');
                 bgmRef.current.pause();
                 bgmRef.current = null;
@@ -5791,6 +5840,152 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [adapter, playSE, playEffect, gameMode, onLeave, currentPlayerId, isJoinSide, isOnlineMode, spectatorHub]);  // gameState removed to prevent infinite loop - accessed via ref instead
 
+    // ===== 観戦: ホストの写し・演出の出来事・スタンプを受け取る（ゲストが相手の動きを再生する関数をそのまま使う） =====
+    const presentSpectatorFx = (fx: SpectatorFx) => {
+        console.log('[Spectate] FX:', fx.kind);
+        const state = gameStateRef.current;
+        const boardIndex = (pid: string, alias?: string) =>
+            alias ? (state.players[pid]?.board.findIndex(card => card?.instanceId === alias) ?? -1) : -1;
+        const unit = scaleInfoRef.current.scale;
+        const centerX = window.innerWidth / 2;
+        const centerY = window.innerHeight / 2;
+        switch (fx.kind) {
+            case 'attack': {
+                const targetPid = fx.pid === 'p1' ? 'p2' : 'p1';
+                presentAttack({
+                    attackerPid: fx.pid,
+                    attackerInstanceId: fx.attacker,
+                    attackerIndex: boardIndex(fx.pid, fx.attacker),
+                    targetIsLeader: fx.targetIsLeader,
+                    targetIndex: fx.targetIsLeader ? -1 : boardIndex(targetPid, fx.target),
+                    targetInstanceId: fx.target,
+                    effectType: fx.effectType,
+                    power: fx.power,
+                    counterEffectType: fx.counterEffectType ?? null,
+                });
+                return;
+            }
+            case 'effect':
+                // ゲストの EFFECT と同じく、盤面の位置が描き終わるのを少し待つ
+                setTimeout(() => {
+                    if (fx.buff) playBuffEffect(fx.targetPid, fx.targetIndex, fx.buff.atk, fx.buff.hp, fx.target);
+                    else playEffect(fx.effectType, fx.targetPid, fx.targetIndex, fx.target);
+                }, 50);
+                return;
+            case 'evolve': {
+                const followerIndex = boardIndex(fx.pid, fx.card);
+                const card = followerIndex >= 0 ? state.players[fx.pid].board[followerIndex] : null;
+                if (!card) return;
+                const mine = fx.pid === currentPlayerId;
+                const visualIndex = (mine ? visualPlayerBoardRef.current : visualOpponentBoardRef.current)
+                    .findIndex((c: any) => c && c.instanceId === fx.card);
+                const cardEl = visualIndex >= 0 ? (mine ? playerBoardRefs.current : opponentBoardRefs.current)[visualIndex] : null;
+                let startX = centerX;
+                let startY = centerY + (mine ? 70 : -70) * unit;
+                if (cardEl) {
+                    const rect = cardEl.getBoundingClientRect();
+                    startX = rect.left + rect.width / 2;
+                    startY = rect.top + rect.height / 2;
+                }
+                // isRemote: 終わってもエンジンへは何も送らない（進化した姿は次の写しで届く）
+                setEvolveAnimation({
+                    card,
+                    evolvedImageUrl: card.evolvedImageUrl || getCardDefinition(card.id)?.evolvedImageUrl,
+                    startX,
+                    startY,
+                    phase: 'ZOOM_IN',
+                    followerIndex,
+                    sourcePlayerId: fx.pid,
+                    useSep: fx.useSep,
+                    isRemote: true
+                });
+                playSE('fon.mp3', 0.7);
+                return;
+            }
+            case 'play': {
+                const definition = getCardDefinition(fx.card.name);
+                const card: CardModel = definition?.name === fx.card.name
+                    ? { ...definition, cost: fx.card.cost, instanceId: fx.card.alias }
+                    : { id: fx.card.name, name: fx.card.name, cost: fx.card.cost, type: fx.card.type, description: '', instanceId: fx.card.alias };
+                const mine = fx.pid === currentPlayerId;
+                const side = state.players[fx.pid];
+                const landing = typeof fx.targetBoardIndex === 'number' && fx.targetBoardIndex >= 0
+                    ? fx.targetBoardIndex : side.board.filter(c => c !== null).length;
+                // 下の手札から出たカードは、飛んでいる間は手札から消す（見せない部屋では裏の 1 枚）
+                const handIndex = !mine ? -1 : spectate?.handsVisible
+                    ? side.hand.findIndex(c => c.instanceId === fx.card.alias) : side.hand.length - 1;
+                let finalX: number | undefined;
+                let finalY: number | undefined;
+                if (fx.card.type !== 'SPELL') {
+                    const boardCount = Math.max(1, landing + 1);
+                    if (mine) {
+                        // 自分の側の着地（handlePlayCard と同じ計算）
+                        const boardAreaRect = boardRef.current?.getBoundingClientRect();
+                        const boardCenterX = boardAreaRect ? boardAreaRect.left + boardAreaRect.width / 2 : centerX;
+                        finalX = boardCenterX + (landing - (boardCount - 1) / 2) * CARD_SPACING * unit;
+                        finalY = centerY + 70 * unit;
+                    } else {
+                        // 相手の側の着地（ゲストの PLAY_CARD_ANIM と同じ計算）
+                        finalX = centerX - (boardCount - 1) * CARD_SPACING * unit / 2 + landing * CARD_SPACING * unit;
+                        finalY = centerY - 70 * unit;
+                    }
+                }
+                if (mine) playSE('card.mp3', 0.5);
+                setPlayingCardAnim({
+                    card,
+                    sourceIndex: handIndex,
+                    startX: centerX,
+                    startY: mine ? window.innerHeight - 80 * unit : 80 * unit,
+                    targetX: centerX,
+                    targetY: mine ? centerY : centerY - 100 * unit,
+                    finalX,
+                    finalY,
+                    playerClass: side.class,
+                    onComplete: () => {
+                        if (fx.card.type !== 'SPELL') {
+                            playSE('gan.mp3', 0.6);
+                            triggerShake();
+                        }
+                        setPlayingCardAnim(null);
+                    }
+                });
+                return;
+            }
+        }
+    };
+    const showSpectatorStamp = (stamp: SpectatorStamp) => {
+        if (stampDisplayTimerRef.current) {
+            clearTimeout(stampDisplayTimerRef.current);
+            stampDisplayTimerRef.current = null;
+        }
+        const stampSE = getStampSE(stamp.stampId);
+        if (stampSE) playSE(stampSE, 0.6);
+        const shown: StampDisplay = { stampId: stamp.stampId, playerId: stamp.playerId, playerClass: stamp.playerClass, timestamp: Date.now() };
+        setDisplayedStamp(null);
+        requestAnimationFrame(() => setDisplayedStamp(shown));
+        stampDisplayTimerRef.current = setTimeout(() => {
+            setDisplayedStamp(prev => prev?.timestamp === shown.timestamp ? null : prev);
+            stampDisplayTimerRef.current = null;
+        }, 3000);
+    };
+    const spectatorHandlersRef = useRef({ fx: presentSpectatorFx, stamp: showSpectatorStamp });
+    spectatorHandlersRef.current = { fx: presentSpectatorFx, stamp: showSpectatorStamp };
+    const spectateFeed = spectate?.feed;
+    useEffect(() => {
+        if (!spectateFeed) return;
+        const apply = (state: GameState, reason?: VictoryReason) => {
+            dispatch({ type: 'SYNC_STATE', payload: state });
+            if (reason) setVictoryReason(reason);
+        };
+        // 作ってから購読するまでの間に届いた写し
+        if (spectateFeed.state && spectateFeed.state !== gameStateRef.current) apply(spectateFeed.state, spectateFeed.snapshot?.reason);
+        return spectateFeed.subscribe({
+            state: (state, snapshot) => apply(state, snapshot.reason),
+            fx: fx => spectatorHandlersRef.current.fx(fx),
+            stamp: stamp => spectatorHandlersRef.current.stamp(stamp),
+        });
+    }, [spectateFeed, dispatch]);
+
     // AI Logic State
     const aiProcessing = React.useRef(false);
     const lastProcessedTurn = React.useRef<string | null>(null);
@@ -5930,6 +6125,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // Handle Evolve with Animation
     // CRITICAL: Use instanceId to ensure animation and processing target the same card
     const handleEvolveWithAnimation = (visualIndex: number, useSep: boolean, targetId?: string, instanceId?: string) => {
+        if (isSpectator) return; // 観戦者は操作しない
         if (isAwaitingEcho()) return;
         const playerBoard = playerRef.current.board;
 
@@ -6041,6 +6237,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // Handle Play Card with Animation
     const handlePlayCard = (index: number, startX: number, startY: number) => {
+        if (isSpectator) return; // 観戦者は操作しない
         if (isAwaitingEcho()) return;
         // Use Ref to ensure we have the latest player state
         const currentPlayer = playerRef.current;
@@ -7419,6 +7616,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // Hand Click / Drag Start (supports both mouse and touch)
     const handleHandMouseDown = (e: React.MouseEvent | React.TouchEvent, index: number) => {
+        if (isSpectator) return; // 観戦者は操作しない
         // --- PREVENTION: Do not start a new drag if one is active ---
         if (dragStateRef.current || playingCardAnim || animatingCards.length > 0) return;
 
@@ -7491,6 +7689,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // Board Drag (Attack) - supports both mouse and touch
     // CRITICAL: Use instanceId to find the actual board index, since visualPlayerBoard may have different indices
     const handleBoardMouseDown = (e: React.MouseEvent | React.TouchEvent, visualIndex: number, instanceId?: string) => {
+        if (isSpectator) return; // 観戦者は操作しない
         e.stopPropagation();
 
         // Get clientX/clientY from mouse or touch event
@@ -7554,6 +7753,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // Evolve Drag - supports both mouse and touch
     const handleEvolveMouseDown = (e: React.MouseEvent | React.TouchEvent, useSepFlag: boolean = false) => {
+        if (isSpectator) return; // 観戦者は操作しない
         if (gameState.activePlayerId !== currentPlayerId) return;
         e.stopPropagation();
 
@@ -7611,6 +7811,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // ===== スタンプ機能ハンドラー =====
     // スタンプ送信処理
     const sendStamp = useCallback((stampId: StampId) => {
+        if (isSpectator) return; // 観戦者は操作しない
         // 前のタイマーをクリア（連続送信対応）
         if (stampDisplayTimerRef.current) {
             clearTimeout(stampDisplayTimerRef.current);
@@ -7652,6 +7853,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // リーダードラッグ開始（スタンプ選択UI表示）
     const handleLeaderMouseDown = useCallback((e: React.MouseEvent) => {
+        if (isSpectator) return; // 観戦者は操作しない
         e.stopPropagation();
         e.preventDefault();
         // リーダーの中心座標を取得
@@ -8196,6 +8398,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // Background click to close expanded hand OR Cancel Targeting
     const handleBackgroundClick = () => {
+        if (isSpectator) return; // 観戦者は操作しない
         if (ignoreClickRef.current) return;
         if (targetingState) {
             // Release card play lock if targeting was for PLAY
@@ -8266,6 +8469,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // --- Target Selection Handler ---
     const handleTargetClick = (targetType: 'LEADER' | 'FOLLOWER', targetIndex: number, targetPlayerId: string, instanceId?: string) => {
+        if (isSpectator) return; // 観戦者は操作しない
         if (!targetingState || isAwaitingEcho()) return;
 
         // Note: cardPlayLockRef is intentionally set when entering targeting mode,
@@ -8526,6 +8730,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // --- Use Button Handler ---
     const handleUseButtonClick = () => {
+        if (isSpectator) return; // 観戦者は操作しない
         if (!selectedCard || selectedCard.owner !== 'PLAYER' || isAwaitingEcho()) return;
 
         // CRITICAL: Block if card play is in progress
@@ -8634,6 +8839,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     };
 
     const handleEndTurn = async () => {
+        if (isSpectator) return; // 観戦者は操作しない
         // ゲーム終了後は何もしない
         if (gameStateRef.current.winnerId) {
             console.log('[handleEndTurn] Game is over, ignoring');
@@ -8730,6 +8936,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // タイムアップ時のハンドラ（パーティクルエフェクト＋SE＋ターン終了）
     const handleTimerTimeUp = useCallback(() => {
+        if (isSpectator) return; // 観戦者は操作しない
         void handleEndTurn();
         // SE再生
         playSE('sisiodosi.mp3', 0.6);
@@ -9295,6 +9502,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                 {/* --- Left Sidebar: Card Info & Menu (Responsive width) --- */}
                 <div className={shake ? `bfx-shake-${shake}` : ''} style={{ width: (isMobile ? 280 : 340) * scale, borderRight: '1px solid rgba(255,255,255,0.1)', background: 'rgba(0,0,0,0.3)', padding: isMobile ? `${10 * scale}px ${12 * scale}px` : `${20 * scale}px ${20 * scale}px ${20 * scale}px`, display: 'flex', flexDirection: 'column', zIndex: 20, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
+                    {/* 観戦: この欄には操作が無いので空け、観戦の帯（spectate.bar）を前に重ねる */}
+                    {!isSpectator && <>
                     {/* Menu Button */}
                     <div style={{ marginBottom: (isMobile ? 6 : 12) * scale }}>
                         <button onClick={() => setShowMenu(true)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: isMobile ? 3 : 5 }}>
@@ -9305,6 +9514,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         {spectatorCount > 0 && (
                             <span style={{ marginLeft: 10 * scale, color: '#eecb79', fontSize: `${0.85 * scale}rem` }}>
                                 観戦 {spectatorCount}
+                            </span>
+                        )}
+                        {/* ゲスト: 部屋の設定で観戦者に手札が見えている事を知らせる */}
+                        {gameMode === 'JOIN' && spectatorCount > 0 && roomAdapter?.spectatorHandsVisible && (
+                            <span style={{ display: 'block', marginTop: 4 * scale, color: '#f0b8c4', fontSize: `${0.7 * scale}rem` }}>
+                                観戦者に手札を公開中
                             </span>
                         )}
                     </div>
@@ -9419,6 +9634,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     ) : (
                         <div style={{ marginTop: 10 * scale, color: '#718096', fontStyle: 'italic', flex: 1, fontSize: `${0.7 * scale}rem` }}>カードを選択して詳細を表示</div>
                     )}
+                    </>}
                 </div>
 
                 {/* --- Right Main Area (80%) --- */}
@@ -9631,6 +9847,30 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         ))}
                         <div style={{ position: 'absolute', bottom: -20 * scale, width: '100%', textAlign: 'center', fontWeight: 'bold', color: '#a0aec0', fontSize: '0.9rem' }}>{opponent.deck.length}</div>
                     </div>
+
+                    {/* 観戦で手札を見せる部屋: 上の側の手札を右上に小さく表向きで並べる */}
+                    {isSpectator && spectate?.handsVisible && opponent.hand.length > 0 && (() => {
+                        const width = CARD_WIDTH * 0.5 * scale;
+                        const height = CARD_HEIGHT * 0.5 * scale;
+                        const room = 380 * scale;
+                        const count = opponent.hand.length;
+                        const step = count > 1 ? Math.min(width + 4 * scale, (room - width) / (count - 1)) : 0;
+                        return (
+                            <div aria-label={`${opponent.name}の手札`} style={{
+                                position: 'absolute', top: 54 * scale, right: 20 * scale,
+                                width: width + step * (count - 1), height, zIndex: 50, pointerEvents: 'none'
+                            }}>
+                                {opponent.hand.map((c, i) => (
+                                    <div key={c.instanceId ?? i} style={{
+                                        position: 'absolute', left: i * step, top: 0, width, height,
+                                        filter: 'drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6))'
+                                    }}>
+                                        <Card card={c} scale={0.5 * scale} style={{ width, height }} />
+                                    </div>
+                                ))}
+                            </div>
+                        );
+                    })()}
 
                     {/* Opponent Hand & Graveyard Count - Top Right (墓地の近くに手札を配置) */}
                     <div style={{ position: 'absolute', top: 20 * scale, right: 20 * scale, display: 'flex', alignItems: 'center', gap: 8, zIndex: 50, pointerEvents: 'none' }}>
@@ -10081,7 +10321,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             />
                             <button
                                 ref={endTurnButtonRef}
-                                disabled={gameState.activePlayerId !== currentPlayerId || isEndingTurn}
+                                disabled={isSpectator || gameState.activePlayerId !== currentPlayerId || isEndingTurn}
                                 onMouseDown={(e) => {
                                     e.stopPropagation();
                                     if (gameState.activePlayerId === currentPlayerId && !isEndingTurn) {
@@ -10951,7 +11191,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             }
 
 
-                            const isPlayable = player.pp >= c.cost && gameState.activePlayerId === currentPlayerId;
+                            // 観戦で手札を見せない部屋: 裏のカード（中身も出せるかも分からない）
+                            const isHiddenCard = isSpectatorHiddenCard(c);
+                            const isPlayable = !isHiddenCard && player.pp >= c.cost && gameState.activePlayerId === currentPlayerId;
 
                             return (
                                 <div key={c.instanceId}
@@ -10990,7 +11232,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     }}
                                     onClick={(e) => e.stopPropagation()}
                                 >
-                                    <Card
+                                    {isHiddenCard ? (
+                                        <img src={getSleeveImg(player.class)} alt="" draggable={false} style={{
+                                            width: '100%', height: '100%', objectFit: 'cover', display: 'block',
+                                            borderRadius: 8 * scale, border: '1px solid rgba(203, 213, 224, 0.55)',
+                                            boxShadow: '0 4px 10px rgba(0, 0, 0, 0.55)'
+                                        }} />
+                                    ) : <Card
                                         card={c}
                                         turnCount={gameState.turnCount}
                                         isMyTurn={gameState.activePlayerId === currentPlayerId}
@@ -11002,7 +11250,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             height: isMobile ? 115 * scale : CARD_HEIGHT * scale,
                                             boxShadow: (dragState?.sourceType === 'HAND' && dragState.sourceIndex === i) ? '0 0 40px rgba(49, 130, 206, 0.8)' : (isPlayable ? '0 0 15px rgba(40, 180, 100, 0.6)' : 'none')
                                         }}
-                                    />
+                                    />}
                                 </div>
                             );
                         })}
@@ -12008,6 +12256,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     <TurnBanner
                         key={turnBanner.key}
                         mine={turnBanner.mine}
+                        text={isSpectator ? `${turnBanner.owner ?? ''}のターン` : undefined}
                         scale={scale}
                         left={(isMobile ? 280 : 340) * scale}
                         onComplete={() => setTurnBanner(shown => (shown?.key === turnBanner.key ? null : shown))}
@@ -12074,7 +12323,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 {/* --- Battle Outro Animation --- */}
                 {showBattleOutro && gameState.winnerId && (
                     <BattleOutro
-                        isVictory={gameState.winnerId === currentPlayerId}
+                        isVictory={isSpectator || gameState.winnerId === currentPlayerId}
+                        resultText={isSpectator ? `${gameState.players[gameState.winnerId]?.name ?? ''}の勝利` : undefined}
                         loserLeaderRef={gameState.winnerId === currentPlayerId ? opponentLeaderRef : playerLeaderRef}
                         onComplete={finishBattleOutro}
                         onPhaseChange={setOutroPhase}
@@ -12088,8 +12338,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     gameState.winnerId && outroCompleted && (
                         <GameOverScreen
                             winnerId={gameState.winnerId}
-                            playerId={currentPlayerId}
-                            playerClass={player?.class || 'SENKA'}
+                            // 観戦: 勝者の側から（勝ちの絵・「○○の勝利」）
+                            playerId={isSpectator ? gameState.winnerId : currentPlayerId}
+                            playerClass={(isSpectator ? gameState.players[gameState.winnerId]?.class : player?.class) || 'SENKA'}
+                            spectatorWinnerName={isSpectator ? gameState.players[gameState.winnerId]?.name ?? '' : undefined}
                             isOnline={opponentType === 'ONLINE'}
                             isRoomMatch={gameMode === 'HOST' || gameMode === 'JOIN'}
                             canRematch={!(opponentDisconnected && (gameMode === 'HOST' || gameMode === 'JOIN'))}
@@ -12127,6 +12379,19 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     )
                 }
             </div>
+            {/* 観戦: 入力を塞ぐ透明な幕（盤面・手札・ボタン・結果画面のどれにも届かない）と、その前に観戦の帯 */}
+            {isSpectator && (
+                <>
+                    <div data-spectator-curtain aria-hidden="true" onContextMenu={e => e.preventDefault()}
+                        style={{ position: 'fixed', inset: 0, zIndex: 2147483000, background: 'transparent', cursor: 'default' }} />
+                    <div style={{
+                        position: 'fixed', top: 0, left: 0, zIndex: 2147483001,
+                        width: (isMobile ? 280 : 340) * scale, fontSize: Math.max(16 * scale, 10)
+                    }}>
+                        {spectate?.bar}
+                    </div>
+                </>
+            )}
         </div>
     );
 };

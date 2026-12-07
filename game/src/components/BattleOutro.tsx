@@ -16,6 +16,7 @@ interface BattleOutroProps {
     onPhaseChange?: (phase: OutroPhase) => void; // フェーズ変更時のコールバック
     onShakeIntensityChange?: (intensity: number) => void; // 画面振動強度変更時のコールバック（0〜1）
     scale?: number; // スケールファクター
+    resultText?: string; // 勝敗の文字を差し替える（観戦では「○○の勝利」）
 }
 
 interface Particle {
@@ -35,7 +36,8 @@ export const BattleOutro: React.FC<BattleOutroProps> = ({
     onComplete,
     onPhaseChange,
     onShakeIntensityChange,
-    scale = 1
+    scale = 1,
+    resultText
 }) => {
     const [phase, setPhase] = useState<OutroPhase>('start');
     const [loserPosition, setLoserPosition] = useState<{ x: number; y: number; size: number } | null>(null);
@@ -246,7 +248,9 @@ export const BattleOutro: React.FC<BattleOutroProps> = ({
                 >
                     <div
                         style={{
-                            fontSize: `${7 * scale}rem`,
+                            // 差し替えの文は長いので、画面の幅に収まる大きさにする
+                            fontSize: resultText ? `min(${4.5 * scale}rem, ${Math.floor(170 / Math.max(4, resultText.length))}vw)` : `${7 * scale}rem`,
+                            whiteSpace: resultText ? 'nowrap' : undefined,
                             fontWeight: 900,
                             fontFamily: 'Tamanegi, sans-serif',
                             color: isVictory ? '#ffd700' : '#718096',
@@ -256,7 +260,7 @@ export const BattleOutro: React.FC<BattleOutroProps> = ({
                             letterSpacing: '0.15em',
                         }}
                     >
-                        {isVictory ? '勝利！' : '敗北...'}
+                        {resultText ?? (isVictory ? '勝利！' : '敗北...')}
                     </div>
                 </div>
             )}
