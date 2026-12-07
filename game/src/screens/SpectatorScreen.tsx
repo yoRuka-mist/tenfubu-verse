@@ -78,6 +78,8 @@ interface SpectatorScreenProps {
     getLeaderImg: (cls: ClassType) => string;
     /** 対戦画面（GameScreen の観戦モード）。循環 import を避けるため描き方を受け取る */
     renderGame: (spectate: SpectateProps) => ReactNode;
+    /** 待機中の戻るボタンの文字（トーナメントでは表へ戻る） */
+    backLabel?: string;
 }
 
 const statusLabels: Record<SpectatorStatus, string> = {
@@ -140,7 +142,7 @@ function SpectatorBar({ snapshot, status, count, viewpoint, onViewpoint, onLeave
     );
 }
 
-export function SpectatorScreen({ roomId, onLeave, getLeaderImg, renderGame }: SpectatorScreenProps) {
+export function SpectatorScreen({ roomId, onLeave, getLeaderImg, renderGame, backLabel = 'タイトルへ' }: SpectatorScreenProps) {
     const feed = useMemo(() => new SpectateFeed(), [roomId]);
     const [status, setStatus] = useState<SpectatorStatus>('connecting');
     const [snapshot, setSnapshot] = useState<SpectatorSnapshot>();
@@ -170,7 +172,7 @@ export function SpectatorScreen({ roomId, onLeave, getLeaderImg, renderGame }: S
         return (
             <main className="spectator-screen">
                 <header className="spectator-header">
-                    <button type="button" className="spectator-back" onClick={onLeave}>{backIcon}タイトルへ</button>
+                    <button type="button" className="spectator-back" onClick={onLeave}>{backIcon}{backLabel}</button>
                     <strong className="spectator-title">てんふぶバース</strong>
                     <div className="spectator-meta">
                         <span className="spectator-live is-off">待機中</span>

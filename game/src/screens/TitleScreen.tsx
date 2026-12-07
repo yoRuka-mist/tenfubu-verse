@@ -7,6 +7,8 @@ import { MOCK_CARDS, SENKA_DECK_TEMPLATE, AJA_DECK_TEMPLATE, YORUKA_DECK_TEMPLAT
 import { getAllClassRatings, updatePlayerName, getAllClassRankings, RankingEntry } from '../firebase/playerData';
 import { getRankFromRating, RANK_DISPLAY_NAMES, ClassRating, RankType } from '../firebase/rating';
 import { parseBattleInvite } from '../network/peerConfig';
+import { parseTournamentId, type TournamentSize } from '../network/tournament';
+import type { TournamentRequest } from '../App';
 import { HomeIcon, type HomeIconName } from './HomeIcons';
 import './TitleScreen.css';
 
@@ -78,6 +80,7 @@ const ModePanel: React.FC<{
 interface TitleScreenProps {
     onStartConfig: (mode: 'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH' | 'RANDOM_MATCH', roomId?: string, classType?: ClassType, aiDifficulty?: AIDifficulty, opponentClass?: ClassType) => void;
     onSpectate: (roomId: string) => void;
+    onTournament?: (request: TournamentRequest) => void; // トーナメント（開く・参加・観戦）
     audioSettings: AudioSettings;
     onAudioSettingsChange: (settings: Partial<AudioSettings>) => void;
     playerId?: string | null; // 将来的にレート表示等で使用予定
@@ -97,6 +100,7 @@ interface TitleScreenProps {
 export const TitleScreen: React.FC<TitleScreenProps> = ({
     onStartConfig,
     onSpectate,
+    onTournament,
     audioSettings,
     onAudioSettingsChange,
     playerId,
@@ -141,6 +145,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     const [joinId, setJoinId] = useState('');
     const [joinNotice, setJoinNotice] = useState('');
     const trimmedJoinId = joinId.trim();
+    // トーナメントのパネル: 人数・観戦者に手札を見せる（ルームマッチと同じ設定を覚える）・大会の ID
+    const [showTournament, setShowTournament] = useState(false);
+    const [tournamentSize, setTournamentSize] = useState<TournamentSize>(4);
+    const [tournamentShowHands, setTournamentShowHands] = useState(() => {
+        try { return localStorage.getItem('spectatorShowHands') !== '0'; } catch { return true; }
+    });
+    const [tournamentId, setTournamentId] = useState('');
+    const [tournamentNotice, setTournamentNotice] = useState('');
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
     // ギャラリーの状態
@@ -152,7 +164,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
     // クラス選択の状態
     const [showingClassSelect, setShowingClassSelect] = useState(false);
-    const [classSelectMode, setClassSelectMode] = useState<'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH'>('CPU');
+    const [classSelectMode, setClassSelectMode] = useState<'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH' | 'TOURNAMENT_HOST' | 'TOURNAMENT_JOIN'>('CPU');
     const [classSelectDifficulty, setClassSelectDifficulty] = useState<AIDifficulty>('NORMAL');
     const [classRatings, setClassRatings] = useState<Partial<Record<ClassType, ClassRating>>>({});
 
@@ -538,7 +550,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     };
 
     // クラス選択の開始ハンドラー
-    const handleStartClassSelect = (mode: 'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH', roomId?: string, aiDifficulty?: AIDifficulty) => {
+    const handleStartClassSelect = (mode: 'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH' | 'TOURNAMENT_HOST' | 'TOURNAMENT_JOIN', roomId?: string, aiDifficulty?: AIDifficulty) => {
         setClassSelectMode(mode);
         if (roomId) {
             setJoinId(roomId);
@@ -557,6 +569,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     // クラス選択完了ハンドラー（非CPU戦用：1クラス選択で即開始）
     const handleClassSelected = (classType: ClassType) => {
         setShowingClassSelect(false);
+        if (classSelectMode === 'TOURNAMENT_HOST' || classSelectMode === 'TOURNAMENT_JOIN') {
+            onTournament?.(classSelectMode === 'TOURNAMENT_HOST'
+                ? { kind: 'host', size: tournamentSize, showHands: tournamentShowHands, playerClass: classType }
+                : { kind: 'join', id: tournamentId.trim(), playerClass: classType });
+            setShowTournament(false);
+            setShowJoinInput(false);
+            return;
+        }
         const roomIdToPass = classSelectMode === 'JOIN' ? trimmedJoinId : undefined;
         const difficultyToPass = classSelectMode === 'CPU' ? classSelectDifficulty : undefined;
         onStartConfig(classSelectMode, roomIdToPass, classType, difficultyToPass);
@@ -975,16 +995,93 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             <h2 className="home-heading" style={{ '--c': '#60a5fa' } as React.CSSProperties}>
                                 ルームマッチ
                             </h2>
-                            {!showJoinInput ? (
+                            {showTournament ? (
+                                <div className="home-panel home-enter" data-tournament-panel style={{ display: 'flex', flexDirection: 'column', gap: `${1 * scale}rem`, alignItems: 'center', padding: `${1.4 * scale}rem ${2 * scale}rem` }}>
+                                    <div style={{ display: 'flex', gap: `${2.4 * scale}rem`, alignItems: 'stretch' }}>
+                                        {/* 大会を開く */}
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: `${0.8 * scale}rem`, alignItems: 'center', width: 260 * scale }}>
+                                            <h3 className="home-panel-title" style={{ alignSelf: 'stretch' }}>大会を開く</h3>
+                                            <div role="group" aria-label="人数" style={{ display: 'flex', gap: `${0.6 * scale}rem` }}>
+                                                {([4, 8] as const).map(size => (
+                                                    <button key={size} type="button" aria-pressed={tournamentSize === size}
+                                                        className={`home-btn${tournamentSize === size ? '' : ' is-ghost'}`}
+                                                        style={{ '--c': '#d9a03a' } as React.CSSProperties}
+                                                        onClick={() => setTournamentSize(size)}>
+                                                        {size}人
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: `${0.9 * scale}rem` }}>
+                                                <input type="checkbox" checked={tournamentShowHands} onChange={e => {
+                                                    setTournamentShowHands(e.target.checked);
+                                                    try { localStorage.setItem('spectatorShowHands', e.target.checked ? '1' : '0'); } catch { /* この大会には効く */ }
+                                                }} />
+                                                観戦者に手札を見せる
+                                            </label>
+                                            <button type="button" className="home-btn" style={{ '--c': '#d9a03a' } as React.CSSProperties}
+                                                onClick={() => handleStartClassSelect('TOURNAMENT_HOST')}>
+                                                大会を開く
+                                            </button>
+                                        </div>
+                                        <div aria-hidden="true" style={{ width: 1, background: 'linear-gradient(180deg, transparent, #d9b25a, transparent)' }} />
+                                        {/* 大会に参加 */}
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: `${0.8 * scale}rem`, alignItems: 'center', width: 300 * scale }}>
+                                            <h3 className="home-panel-title" style={{ alignSelf: 'stretch' }}>大会に参加</h3>
+                                            <input
+                                                type="text"
+                                                className="home-input"
+                                                placeholder="参加用ID・観戦用ID"
+                                                value={tournamentId}
+                                                onChange={e => { setTournamentId(e.target.value); setTournamentNotice(''); }}
+                                                style={{ width: '100%', textAlign: 'center', boxSizing: 'border-box' }}
+                                            />
+                                            <div style={{ display: 'flex', gap: `${0.6 * scale}rem` }}>
+                                                <button type="button" className="home-btn" disabled={!tournamentId.trim()} onClick={() => {
+                                                    const target = parseTournamentId(tournamentId);
+                                                    if (target?.kind !== 'entry') {
+                                                        setTournamentNotice(target ? '観戦用IDなら「観戦」を選んでください。' : '大会のIDを入力してください。');
+                                                        return;
+                                                    }
+                                                    handleStartClassSelect('TOURNAMENT_JOIN');
+                                                }}>
+                                                    参加
+                                                </button>
+                                                <button type="button" className="home-btn is-ghost" disabled={!tournamentId.trim()} onClick={() => {
+                                                    const target = parseTournamentId(tournamentId);
+                                                    if (target?.kind !== 'watch') {
+                                                        setTournamentNotice(target ? '参加用IDなら「参加」を選んでください。' : '大会のIDを入力してください。');
+                                                        return;
+                                                    }
+                                                    onTournament?.({ kind: 'watch', id: tournamentId.trim() });
+                                                }}>
+                                                    観戦
+                                                </button>
+                                            </div>
+                                            <p role="status" style={{ margin: 0, minHeight: '1.3em', fontSize: `${0.8 * scale}rem`, color: '#f6ad55', whiteSpace: 'nowrap' }}>
+                                                {tournamentNotice}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <button type="button" className="home-btn is-ghost" style={{ '--c': '#9ca3af' } as React.CSSProperties}
+                                        onClick={() => { setShowTournament(false); setTournamentNotice(''); }}>
+                                        戻る
+                                    </button>
+                                </div>
+                            ) : !showJoinInput ? (
                                 <div className="home-mode-row">
                                     {/* 部屋を作る - 左側なので右に傾ける */}
                                     <ModePanel color="#60a5fa" tilt={15} icon="host" title="部屋を作る" onClick={() => handleStartClassSelect('HOST')}>
                                         ルームIDを発行<br />友達を招待
                                     </ModePanel>
 
-                                    {/* 部屋に入る - 右側なので左に傾ける */}
-                                    <ModePanel color="#a855f7" tilt={-15} icon="join" title="部屋に入る" onClick={() => setShowJoinInput(true)}>
+                                    {/* 部屋に入る - 真ん中なので傾けない */}
+                                    <ModePanel color="#a855f7" tilt={0} icon="join" title="部屋に入る" onClick={() => setShowJoinInput(true)}>
                                         ルームIDを入力<br />友達と対戦・観戦
+                                    </ModePanel>
+
+                                    {/* トーナメント - 右側なので左に傾ける */}
+                                    <ModePanel color="#f6c453" tilt={-15} icon="tournament" title="トーナメント" onClick={() => setShowTournament(true)}>
+                                        4人・8人で<br />勝ち抜き戦
                                     </ModePanel>
                                 </div>
                             ) : (
@@ -1010,6 +1107,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                                             type="button"
                                             className="home-btn"
                                             onClick={() => {
+                                                const tournamentTarget = parseTournamentId(trimmedJoinId);
+                                                if (tournamentTarget?.kind === 'entry') {
+                                                    setTournamentId(trimmedJoinId);
+                                                    handleStartClassSelect('TOURNAMENT_JOIN');
+                                                    return;
+                                                }
                                                 if (!parseBattleInvite(trimmedJoinId)) {
                                                     setJoinNotice('観戦用IDなら「観戦する」を選んでください。');
                                                     return;
@@ -1024,8 +1127,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                                             type="button"
                                             className="home-btn is-ghost"
                                             onClick={() => {
-                                                if (parseBattleInvite(trimmedJoinId)) {
+                                                const tournamentTarget = parseTournamentId(trimmedJoinId);
+                                                if (parseBattleInvite(trimmedJoinId) || tournamentTarget?.kind === 'entry') {
                                                     setJoinNotice('観戦用IDを入力してください。');
+                                                    return;
+                                                }
+                                                if (tournamentTarget?.kind === 'watch') {
+                                                    onTournament?.({ kind: 'watch', id: trimmedJoinId });
                                                     return;
                                                 }
                                                 onSpectate(trimmedJoinId);

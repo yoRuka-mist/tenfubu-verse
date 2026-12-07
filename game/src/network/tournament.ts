@@ -251,3 +251,41 @@ export function parseHubMessage(data: unknown): TournamentHubMessage | undefined
             return { type: 'T_MATCH_WATCH', match: data.match, spectateId: data.spectateId };
     }
 }
+
+// --- 画面へ渡す大会の様子（主催と参加者・観戦者で同じ形） ---
+
+/** 今の試合で自分がすること。host: 部屋を作る（表の左）・join: 部屋に入る（右）・watch: 観戦 */
+export type TournamentOrder =
+    | { kind: 'host'; match: number }
+    | { kind: 'join'; match: number; invite: string }
+    | { kind: 'watch'; match: number; spectateId: string };
+
+export interface TournamentView {
+    status: 'connecting' | 'lobby' | 'running' | 'finished' | 'closed';
+    /** 閉じた理由（切れた・断られた・中止） */
+    error?: string;
+    size: TournamentSize;
+    showHands: boolean;
+    entrants: TournamentEntrant[];
+    bracket?: Bracket;
+    /** 自分の参加者 ID（大会の観戦者は null） */
+    me: string | null;
+    /** 主催だけ: 参加用・観戦用の ID */
+    ids?: { entry: string; watch: string };
+    order?: TournamentOrder;
+}
+
+/** 主催（TournamentHub）と参加者・観戦者（TournamentClient）に共通の窓口 */
+export interface TournamentSession {
+    getView(): TournamentView;
+    subscribe(listener: () => void): () => void;
+    /** 表の左の選手: 部屋ができた */
+    matchReady(match: number, invite: string, spectateId: string): void;
+    /** 選手: 決着（winner は参加者 ID） */
+    matchResult(match: number, winner: string): void;
+    close(): void;
+}
+
+/** 試合の結果を見せる長さ（決着から表へ戻るまで）と、表を見せてから次の試合までの長さ */
+export const RESULT_SHOW_MS = 8_000;
+export const BRACKET_SHOW_MS = 5_000;

@@ -10,6 +10,8 @@ interface LobbyScreenProps {
     playerClass: ClassType;
     onGameStart: (adapter: NetworkAdapter, opponentClass?: ClassType) => void;
     onBack: () => void;
+    /** トーナメントの試合: 手札の公開は主催の設定。部屋ができたら主催へ知らせる。戻るは棄権 */
+    tournament?: { showHands: boolean; onRoomReady?: (invite: string, spectateId: string) => void };
 }
 
 // 部屋の設定「観戦者に手札を見せる」（既定はオン。最後に選んだ値を覚える）
@@ -27,7 +29,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     targetRoomId,
     playerClass,
     onGameStart,
-    onBack
+    onBack,
+    tournament
 }) => {
     const [myId, setMyId] = useState<string>('');
     const [connected, setConnected] = useState(false);
@@ -41,11 +44,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     const [handsShownToSpectators, setHandsShownToSpectators] = useState(false);
 
     const adapterRef = useRef<P2PAdapter | null>(null);
+    const tournamentRef = useRef(tournament);
+    tournamentRef.current = tournament;
 
     useEffect(() => {
         const adapter = new P2PAdapter(gameMode === 'HOST');
         adapterRef.current = adapter;
-        if (gameMode === 'HOST') adapter.setSpectatorHandsVisible(showHandsRef.current);
+        if (gameMode === 'HOST') adapter.setSpectatorHandsVisible(tournamentRef.current?.showHands ?? showHandsRef.current);
         let handedOff = false;
         let classTimer: ReturnType<typeof setTimeout> | undefined;
         let startTimer: ReturnType<typeof setTimeout> | undefined;
@@ -119,6 +124,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 if (!isCurrent()) return;
                 setMyId(id);
                 setConnecting(false);
+                if (gameMode === 'HOST') tournamentRef.current?.onRoomReady?.(adapter.getBattleInvite(id), id);
             }).catch((error: Error) => showError(error.message));
         }
 
@@ -207,7 +213,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 fontFamily: 'Tamanegi, sans-serif',
                 letterSpacing: '2px'
             }}>
-                {error ? '接続できませんでした' : gameMode === 'HOST' ? '対戦相手を待っています' : '接続中...'}
+                {error ? '接続できませんでした' : tournament ? '対戦の準備中' : gameMode === 'HOST' ? '対戦相手を待っています' : '接続中...'}
             </h1>
 
             {/* Status Display */}
@@ -253,7 +259,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 )}
 
                 {/* HOST: Waiting for opponent with Room ID */}
-                {gameMode === 'HOST' && myId && !connecting && !connected && !error && (
+                {gameMode === 'HOST' && myId && !connecting && !connected && !error && !tournament && (
                     <>
                         {[
                             ['対戦用ID', adapterRef.current?.getBattleInvite(myId) ?? ''],
@@ -297,6 +303,17 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     </>
                 )}
 
+
+                {/* トーナメント: ID は主催が相手に配る */}
+                {gameMode === 'HOST' && tournament && myId && !connecting && !connected && !error && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 0.8 }}>
+                        <div className="loading-spinner" style={{
+                            width: '20px', height: '20px', border: '2px solid rgba(233, 69, 96, 0.3)',
+                            borderTop: '2px solid #e94560', borderRadius: '50%', animation: 'spin 1s linear infinite'
+                        }} />
+                        <span style={{ fontFamily: 'Tamanegi, sans-serif' }}>相手の接続を待っています...</span>
+                    </div>
+                )}
 
                 {/* Connected State */}
                 {connected && (
@@ -352,7 +369,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     e.currentTarget.style.borderColor = '#888';
                 }}
             >
-                ← タイトルに戻る
+                {tournament ? '棄権する' : '← タイトルに戻る'}
             </button>
 
             {/* CSS for spinner animation */}

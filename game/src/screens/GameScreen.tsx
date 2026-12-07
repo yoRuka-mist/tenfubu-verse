@@ -168,6 +168,8 @@ interface GameScreenProps {
     opponentRating?: number;
     // マッチング時に取得した相手の名前（HANDSHAKEより確実）
     opponentName?: string;
+    // トーナメントの試合（ルームマッチの HOST/JOIN）: 勝敗が確定したら 1 回知らせる。再戦は出さない
+    tournament?: { onResult: (won: boolean) => void };
 }
 
 
@@ -1688,6 +1690,8 @@ interface GameOverScreenProps {
     scale?: number;
     // 観戦: 勝者の名前（「○○の勝利」と出し、戦績の内訳・再戦・退出のボタンは出さない。退出は観戦の帯から）
     spectatorWinnerName?: string;
+    // トーナメントの試合: 再戦・クラス変更を出さず、退出はトーナメント表へ
+    isTournament?: boolean;
 }
 
 // リザルト画面のアニメーションフェーズ
@@ -1700,7 +1704,7 @@ type ResultAnimPhase =
     | 'buttons'         // ボタン
     | 'complete';       // 完了
 
-const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematching, onLeave, isOnline, isRoomMatch = true, canRematch = true, myRematchRequested, opponentRematchRequested, battleStats, selectedCardInfo, onCardInfoClick, victoryReason = 'normal', isRankedMatch = false, ratingResult, scale = 1, spectatorWinnerName }: GameOverScreenProps) => {
+const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematching, onLeave, isOnline, isRoomMatch = true, canRematch = true, myRematchRequested, opponentRematchRequested, battleStats, selectedCardInfo, onCardInfoClick, victoryReason = 'normal', isRankedMatch = false, ratingResult, scale = 1, spectatorWinnerName, isTournament = false }: GameOverScreenProps) => {
     const isSpectator = spectatorWinnerName !== undefined;
     const isVictory = winnerId === playerId;
 
@@ -2332,7 +2336,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                     transition: 'opacity 0.4s ease-out, transform 0.4s ease-out'
                 }}>
                     {/* 選択中のクラス表示 + クラス変更ボタン */}
-                    {!myRematchRequested && (
+                    {!myRematchRequested && !isTournament && (
                         <div style={{
                             display: 'flex',
                             alignItems: 'center',
@@ -2395,7 +2399,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                         display: 'flex',
                         gap: Math.max(20 * scale, 8)
                     }}>
-                        {canRematch && <button
+                        {canRematch && !isTournament && <button
                             onClick={handleRematchStart}
                             disabled={myRematchRequested}
                             style={getRematchButtonStyle()}
@@ -2417,7 +2421,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                                 cursor: 'pointer'
                             }}
                         >
-                            ホームへ戻る {!shouldStopCountdown && `(${timeLeft})`}
+                            {isTournament ? 'トーナメント表へ' : 'ホームへ戻る'} {!shouldStopCountdown && `(${timeLeft})`}
                         </button>
                     </div>
                 </div>}
@@ -2657,7 +2661,7 @@ const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffec
     return visualBoard;
 };
 
-type SpectateGameProps = { gameMode: 'SPECTATE'; targetRoomId: string; onLeave: () => void };
+type SpectateGameProps = { gameMode: 'SPECTATE'; targetRoomId: string; onLeave: () => void; backLabel?: string };
 
 type PlayGameProps = Omit<GameScreenProps, 'gameMode' | 'spectate'> & { gameMode: Exclude<GameScreenProps['gameMode'], 'SPECTATE'> };
 
@@ -2665,7 +2669,7 @@ export function GameScreen(props: PlayGameProps | SpectateGameProps) {
     if (props.gameMode === 'SPECTATE') {
         // 観戦は対戦画面そのもの（読み取りだけの観戦モード）。視点・試合が替わると SpectatorScreen が作り直す
         const { onLeave } = props;
-        return <SpectatorScreen roomId={props.targetRoomId} onLeave={onLeave} getLeaderImg={getLeaderImg}
+        return <SpectatorScreen roomId={props.targetRoomId} onLeave={onLeave} getLeaderImg={getLeaderImg} backLabel={props.backLabel}
             renderGame={spectate => (
                 <PlayableGameScreen gameMode="SPECTATE" spectate={spectate} playerClass={spectate.feed.state?.players[spectate.viewpoint].class ?? 'SENKA'}
                     opponentType="ONLINE" playerName="" onLeave={onLeave} timerEnabled={false} />
@@ -2677,7 +2681,7 @@ export function GameScreen(props: PlayGameProps | SpectateGameProps) {
 const subscribeWithoutSpectators = () => () => {};
 const getZeroSpectators = () => 0;
 
-const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentType, gameMode, targetRoomId, onLeave, onRematching, networkAdapter, networkConnected, opponentClass: propOpponentClass, aiDifficulty = 'NORMAL', playerName, timerEnabled = true, playerId: authPlayerId, opponentPlayerId: _authOpponentPlayerId, opponentRating: propOpponentRating, opponentName: propOpponentName, spectate }) => {
+const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentType, gameMode, targetRoomId, onLeave, onRematching, networkAdapter, networkConnected, opponentClass: propOpponentClass, aiDifficulty = 'NORMAL', playerName, timerEnabled = true, playerId: authPlayerId, opponentPlayerId: _authOpponentPlayerId, opponentRating: propOpponentRating, opponentName: propOpponentName, spectate, tournament }) => {
     // 観戦モード: 見るだけ。入力は三重に止める（dispatch は SYNC_STATE だけ通す・adapter を持たない・入力の幕）
     const isSpectator = gameMode === 'SPECTATE';
     // For online play, use the adapter passed from LobbyScreen
@@ -3184,6 +3188,16 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             setShowBattleOutro(true);
         }
     }, [gameState.winnerId, outroCompleted, showBattleOutro, gameMode, gameState.phase, authPlayerId, currentPlayerId, currentPlayerClass, propOpponentRating, ratingUpdateDone, isHost, _authOpponentPlayerId, opponentClass, playerName, propOpponentName, gameState.players, gameState.firstPlayerId, hostResult, opponentDisconnected, resultWaitExpired, isJoinSide]);
+
+    // トーナメント: 勝敗が確定したら（結果の画面と同じ条件）主催へ知らせる
+    const tournamentReportedRef = useRef(false);
+    React.useEffect(() => {
+        if (!tournament || tournamentReportedRef.current || !gameState.winnerId) return;
+        const resultFinal = !isJoinSide || hostResult === gameState.winnerId || opponentDisconnected || resultWaitExpired;
+        if (!resultFinal) return;
+        tournamentReportedRef.current = true;
+        tournament.onResult(gameState.winnerId === currentPlayerId);
+    }, [tournament, gameState.winnerId, isJoinSide, hostResult, opponentDisconnected, resultWaitExpired, currentPlayerId]);
 
     // 爆散時の画面振動オフセットをリアルタイムで計算
     React.useEffect(() => {
@@ -12392,6 +12406,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             spectatorWinnerName={isSpectator ? gameState.players[gameState.winnerId]?.name ?? '' : undefined}
                             isOnline={opponentType === 'ONLINE'}
                             isRoomMatch={gameMode === 'HOST' || gameMode === 'JOIN'}
+                            isTournament={!!tournament}
                             canRematch={!(opponentDisconnected && (gameMode === 'HOST' || gameMode === 'JOIN'))}
                             myRematchRequested={myRematchRequested}
                             opponentRematchRequested={opponentRematchRequested}

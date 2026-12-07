@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { TitleScreen } from './screens/TitleScreen';
 import { ClassSelectScreen } from './screens/ClassSelectScreen';
 import { LobbyScreen } from './screens/LobbyScreen';
@@ -10,6 +10,10 @@ import { ProfileScreen } from './screens/ProfileScreen';
 import { ClassType, AIDifficulty, AudioSettings } from './core/types';
 import { bgmPath, titleBgm } from './audio/bgmCatalog';
 import { NetworkAdapter } from './network/types';
+import { TournamentScreen } from './screens/TournamentScreen';
+import { TournamentHub } from './network/TournamentHub';
+import { TournamentClient } from './network/TournamentClient';
+import { RESULT_SHOW_MS, type TournamentSession, type TournamentSize, type TournamentView } from './network/tournament';
 import { signInAnonymousUser, onAuthStateChange, logOut } from './firebase/auth';
 import { getOrCreatePlayerData } from './firebase/playerData';
 
@@ -51,7 +55,16 @@ const loadAudioSettings = (): AudioSettings => {
 };
 
 type Screen = 'TITLE' | 'CLASS_SELECT' | 'LOBBY' | 'MATCHMAKING' | 'GAME' | 'SPECTATE' |
-                'REGISTER' | 'LOGIN' | 'PROFILE';
+                'REGISTER' | 'LOGIN' | 'PROFILE' | 'TOURNAMENT';
+
+/** ホームから大会を始める: 開く（主催）・参加・観戦 */
+export type TournamentRequest =
+    | { kind: 'host'; size: TournamentSize; showHands: boolean; playerClass: ClassType }
+    | { kind: 'join'; id: string; playerClass: ClassType }
+    | { kind: 'watch'; id: string };
+
+const subscribeNothing = () => () => {};
+const getNoTournament = (): TournamentView | undefined => undefined;
 type GameMode = 'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH' | 'RANDOM_MATCH';
 
 // Portrait mode detection hook
@@ -123,6 +136,14 @@ function App() {
     // Shared network adapter for online play
     const networkAdapterRef = useRef<NetworkAdapter | null>(null);
     const [networkConnected, setNetworkConnected] = useState(false);
+
+    // トーナメント: 大会の接続は画面を切り替えても切れないようここで持つ
+    const [tournament, setTournament] = useState<{ session: TournamentSession; organizer: boolean } | null>(null);
+    const tournamentView = useSyncExternalStore(tournament?.session.subscribe ?? subscribeNothing, tournament?.session.getView ?? getNoTournament);
+    // 今の試合番号の決着を主催へ知らせたか（試合ごとに 1 回）
+    const tournamentReportedRef = useRef<number>();
+    // 試合の指示ごとにロビー・観戦の画面を作り直す
+    const [tournamentOrderKey, setTournamentOrderKey] = useState(0);
 
     // Audio settings (shared across screens)
     const [audioSettings, setAudioSettings] = useState<AudioSettings>(loadAudioSettings);
@@ -283,6 +304,107 @@ function App() {
         setCurrentScreen('MATCHMAKING');
     }, []);
 
+    // --- トーナメント ---
+    const startTournament = useCallback((request: TournamentRequest) => {
+        const name = playerName || 'プレイヤー';
+        const session = request.kind === 'host'
+            ? new TournamentHub(request.size, request.showHands, name, request.playerClass)
+            : new TournamentClient(request.id, request.kind === 'join' ? { name, class: request.playerClass } : undefined);
+        if (request.kind !== 'watch') setSelectedClass(request.playerClass);
+        tournamentReportedRef.current = undefined;
+        setTournament({ session, organizer: request.kind === 'host' });
+        setReturnToHome(false);
+        setCurrentScreen('TOURNAMENT');
+    }, [playerName]);
+
+    const disconnectMatch = useCallback(() => {
+        networkAdapterRef.current?.disconnect();
+        networkAdapterRef.current = null;
+        setNetworkConnected(false);
+    }, []);
+
+    // 試合の選手として決着を知らせる（won: 自分の勝ち）。試合ごとに 1 回
+    const reportTournamentResult = useCallback((won: boolean) => {
+        const view = tournament?.session.getView();
+        const order = view?.order;
+        const match = order && view.bracket?.matches[order.match];
+        if (!tournament || !view?.me || !order || order.kind === 'watch' || !match || match.winner !== null) return;
+        if (tournamentReportedRef.current === order.match) return;
+        const opponent = match.a === view.me ? match.b : match.a;
+        if (!opponent) return;
+        tournamentReportedRef.current = order.match;
+        tournament.session.matchResult(order.match, won ? view.me : opponent);
+    }, [tournament]);
+
+    // 試合・観戦から表へ戻る。決着の前に選手が抜けたら棄権（相手の勝ち）
+    const backToBracket = useCallback(() => {
+        reportTournamentResult(false);
+        disconnectMatch();
+        setCurrentScreen('TOURNAMENT');
+    }, [reportTournamentResult, disconnectMatch]);
+
+    const leaveTournament = useCallback(() => {
+        tournament?.session.close();
+        setTournament(null);
+        disconnectMatch();
+        setCurrentScreen('TITLE');
+        setReturnToHome(true);
+        setRoomId('');
+        setGameMode('CPU');
+        setOpponentClass(undefined);
+    }, [tournament, disconnectMatch]);
+
+    useEffect(() => () => tournament?.session.close(), [tournament]);
+
+    // 主催からの指示（部屋を作る・入る・観戦）で、その試合の画面へ自動で移る
+    const tournamentOrder = tournamentView?.order;
+    useEffect(() => {
+        if (!tournamentOrder || !tournament) return;
+        const view = tournament.session.getView();
+        if (view.status !== 'running' || view.bracket?.matches[tournamentOrder.match]?.winner !== null) return;
+        disconnectMatch();
+        setOpponentClass(undefined);
+        setTournamentOrderKey(key => key + 1);
+        if (tournamentOrder.kind === 'watch') {
+            setRoomId(tournamentOrder.spectateId);
+            setCurrentScreen('SPECTATE');
+            return;
+        }
+        tournamentReportedRef.current = undefined;
+        setGameMode(tournamentOrder.kind === 'host' ? 'HOST' : 'JOIN');
+        setRoomId(tournamentOrder.kind === 'join' ? tournamentOrder.invite : '');
+        setCurrentScreen('LOBBY');
+    }, [tournamentOrder, tournament, disconnectMatch]);
+
+    // 試合が決まったら、結果を少し見せてから表へ戻る（始まる前に決まった時はすぐ）
+    const orderDecided = !!tournamentOrder && tournamentView?.bracket?.matches[tournamentOrder.match]?.winner != null;
+    useEffect(() => {
+        if (!tournament || !orderDecided || currentScreen === 'TOURNAMENT') return;
+        if (currentScreen !== 'LOBBY' && currentScreen !== 'GAME' && currentScreen !== 'SPECTATE') return;
+        const timer = setTimeout(() => {
+            disconnectMatch();
+            setCurrentScreen('TOURNAMENT');
+        }, currentScreen === 'LOBBY' ? 0 : RESULT_SHOW_MS);
+        return () => clearTimeout(timer);
+    }, [tournament, orderDecided, currentScreen, disconnectMatch]);
+
+    const watchTournamentMatch = useCallback(() => {
+        const order = tournament?.session.getView().order;
+        if (order?.kind !== 'watch') return;
+        setRoomId(order.spectateId);
+        setTournamentOrderKey(key => key + 1);
+        setCurrentScreen('SPECTATE');
+    }, [tournament]);
+
+    const tournamentGame = tournament && tournamentView?.order?.kind !== 'watch' ? { onResult: reportTournamentResult } : undefined;
+    const tournamentLobby = tournament && tournamentView ? {
+        showHands: tournamentView.showHands,
+        onRoomReady: (invite: string, spectateId: string) => {
+            const order = tournament.session.getView().order;
+            if (order?.kind === 'host') tournament.session.matchReady(order.match, invite, spectateId);
+        }
+    } : undefined;
+
     // Title BGM management (plays on TITLE and CLASS_SELECT screens)
     const titleBgmRef = useRef<HTMLAudioElement | null>(null);
     const titleBgmInitialized = useRef(false);
@@ -322,7 +444,7 @@ function App() {
         const audio = titleBgmRef.current;
         if (!audio) return;
 
-        if (currentScreen === 'TITLE' || currentScreen === 'CLASS_SELECT' || currentScreen === 'LOBBY') {
+        if (currentScreen === 'TITLE' || currentScreen === 'CLASS_SELECT' || currentScreen === 'LOBBY' || currentScreen === 'TOURNAMENT') {
             // Play title BGM on title, class select, match type select, and lobby screens if enabled
             if (audio.paused && audioSettings.bgmEnabled) {
                 audio.play().catch(() => {
@@ -340,7 +462,7 @@ function App() {
     useEffect(() => {
         const handleClick = () => {
             const audio = titleBgmRef.current;
-            if (audio && audio.paused && audioSettings.bgmEnabled && (currentScreen === 'TITLE' || currentScreen === 'CLASS_SELECT' || currentScreen === 'LOBBY')) {
+            if (audio && audio.paused && audioSettings.bgmEnabled && (currentScreen === 'TITLE' || currentScreen === 'CLASS_SELECT' || currentScreen === 'LOBBY' || currentScreen === 'TOURNAMENT')) {
                 audio.play().catch(() => {});
             }
         };
@@ -550,6 +672,7 @@ function App() {
                         setRoomId(id);
                         setCurrentScreen('SPECTATE');
                     }}
+                    onTournament={startTournament}
                     audioSettings={audioSettings}
                     onAudioSettingsChange={updateAudioSettings}
                     playerId={playerId}
@@ -588,11 +711,13 @@ function App() {
             )}
             {currentScreen === 'LOBBY' && (
                 <LobbyScreen
+                    key={tournament ? `t${tournamentOrderKey}` : 'room'}
                     gameMode={gameMode as 'HOST' | 'JOIN'}
                     targetRoomId={roomId}
                     playerClass={selectedClass}
                     onGameStart={handleLobbyGameStart}
-                    onBack={() => backToTitle(true)}
+                    onBack={tournament ? backToBracket : () => backToTitle(true)}
+                    tournament={tournamentLobby}
                 />
             )}
             {currentScreen === 'MATCHMAKING' && (
@@ -612,7 +737,7 @@ function App() {
                     opponentType={gameMode === 'CPU' ? 'CPU' : 'ONLINE'}
                     gameMode={gameMode}
                     targetRoomId={roomId}
-                    onLeave={() => backToTitle(true)}
+                    onLeave={tournament ? backToBracket : () => backToTitle(true)}
                     onRematching={handleRematching}
                     networkAdapter={networkAdapterRef.current}
                     networkConnected={networkConnected}
@@ -624,10 +749,21 @@ function App() {
                     opponentPlayerId={opponentPlayerId}
                     opponentRating={opponentRating}
                     opponentName={opponentName}
+                    tournament={tournamentGame}
                 />
             )}
             {currentScreen === 'SPECTATE' && (
-                <GameScreen gameMode="SPECTATE" targetRoomId={roomId} onLeave={() => backToTitle(true)} />
+                tournament
+                    ? <GameScreen key={`t${tournamentOrderKey}`} gameMode="SPECTATE" targetRoomId={roomId} onLeave={backToBracket} backLabel="トーナメント表へ" />
+                    : <GameScreen gameMode="SPECTATE" targetRoomId={roomId} onLeave={() => backToTitle(true)} />
+            )}
+            {currentScreen === 'TOURNAMENT' && tournament && tournamentView && (
+                <TournamentScreen
+                    view={tournamentView}
+                    isOrganizer={tournament.organizer}
+                    onWatch={tournamentView.order?.kind === 'watch' ? watchTournamentMatch : undefined}
+                    onLeave={leaveTournament}
+                />
             )}
             {currentScreen === 'REGISTER' && (
                 <RegisterScreen

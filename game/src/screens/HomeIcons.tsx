@@ -3,7 +3,7 @@ import React from 'react';
 // ホーム画面のアイコン（自前の SVG。色は currentColor）
 export type HomeIconName =
     | 'solo' | 'room' | 'random' | 'home' | 'ranking' | 'gallery' | 'settings'
-    | 'easy' | 'normal' | 'hard' | 'host' | 'join' | 'casual' | 'ranked' | 'dice';
+    | 'easy' | 'normal' | 'hard' | 'host' | 'join' | 'casual' | 'ranked' | 'dice' | 'tournament';
 
 const DARK = 'rgba(0, 0, 0, 0.5)';
 
@@ -104,6 +104,14 @@ const ICONS: Record<HomeIconName, React.ReactNode> = {
             <path d="M11 4.8L2.2 12.5h2.6v7.2a1 1 0 0 0 1 1h3.6v-5.2h3.2v5.2h3.6a1 1 0 0 0 1-1v-7.2h2.6z" />
             <circle cx="18.6" cy="5.8" r="4.2" opacity="0.85" />
             <path d="M17.9 3.4h1.4v1.7H21v1.4h-1.7v1.7h-1.4V6.5h-1.7V5.1h1.7z" fill={DARK} />
+        </>
+    ),
+    // 勝ち抜きの表と頂上の星
+    tournament: (
+        <>
+            <path d="M3 21v-4.2h2v2.2h4v-2.2h2V21zm10 0v-4.2h2v2.2h4v-2.2h2V21z" opacity="0.6" />
+            <path d="M6 16.8v-3.6h4v-3h4v3h4v3.6h-2v-1.6H8v1.6z" />
+            <path d="M12 1.6l1.5 3.1 3.4.4-2.5 2.3.7 3.4-3.1-1.7-3.1 1.7.7-3.4-2.5-2.3 3.4-.4z" />
         </>
     ),
     // 開いた扉
