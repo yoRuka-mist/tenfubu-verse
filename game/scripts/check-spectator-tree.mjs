@@ -261,7 +261,19 @@ console.log(`Snapshot JSON (UTF-8): empty boards ${measure(initialPlayer, initia
         }
     }
     assert.equal(redactHandLog('ホスト は 茶トラ を手札に加えた（コスト-1）'), 'ホスト はカードを手札に加えた');
-    assert.equal(redactHandLog('茶トラ のコストが2下がった（手札で働く）'), '手札のカードのコストが2下がった（手札で働く）');
+    assert.equal(redactHandLog('茶トラ のコストが2下がった（手札で働く）'), null, 'hand-effect lines are dropped');
+    // 手札で働く効果の行は丸ごと消し、消してから末尾 30 行を取る（範囲がずれない）。見せる部屋では残す
+    {
+        const base = Array.from({ length: 40 }, (_, i) => `行${i}`);
+        const withHandEffect = [...base.slice(0, 35), '茶トラ のコストが2下がった（手札で働く）', ...base.slice(35)];
+        const hiddenLogs = createSpectatorSnapshot({ ...game, logs: withHandEffect }, 1, 'normal', true, { handsVisible: false }).logs;
+        const plainLogs = createSpectatorSnapshot({ ...game, logs: base }, 1, 'normal', true, { handsVisible: false }).logs;
+        assert.deepEqual(hiddenLogs, plainLogs, 'dropping the line does not shift the 30-line window');
+        assert.equal(hiddenLogs.length, 30);
+        assert.equal(JSON.stringify(hiddenLogs).includes('手札で働く'), false);
+        const shownLogs = createSpectatorSnapshot({ ...game, logs: withHandEffect }, 1, 'normal', true, { handsVisible: true }).logs;
+        assert.ok(shownLogs.includes('茶トラ のコストが2下がった（手札で働く）'), 'shown rooms keep the line');
+    }
     assert.equal(redactHandLog('ゲスト のターン'), 'ゲスト のターン');
 
     // オン: 両方の手札の名前が届き、手札 → 盤面で別名が変わらない

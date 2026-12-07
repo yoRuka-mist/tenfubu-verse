@@ -35,11 +35,16 @@ function publicHandCard(card: Card, alias: SpectatorAlias): SpectatorHandCard {
 
 // 手札を見せない部屋では、ログからも手札に入ったカードの名前を消す
 const HAND_LOG_RULES: [RegExp, string][] = [
-    [/^(.+?) は .+? を手札に加えた.*$/, '$1 はカードを手札に加えた'],
-    [/^.+? のコストが(\d+)下がった（手札で働く）$/, '手札のカードのコストが$1下がった（手札で働く）']
+    [/^(.+?) は .+? を手札に加えた.*$/, '$1 はカードを手札に加えた']
+];
+// 手札の中で起きた変化（手札で働く効果）の行は丸ごと消す。名前を伏せても、起きた事と時刻から持っているカードを推測できる
+const HAND_LOG_DROP: RegExp[] = [
+    /^.+? のコストが\d+下がった（手札で働く）$/
 ];
 
-export function redactHandLog(line: string): string {
+/** 見せない部屋へ送るログの 1 行。行ごと消す時は null */
+export function redactHandLog(line: string): string | null {
+    if (HAND_LOG_DROP.some(pattern => pattern.test(line))) return null;
     for (const [pattern, replacement] of HAND_LOG_RULES) {
         if (pattern.test(line)) return line.replace(pattern, replacement);
     }
@@ -94,8 +99,12 @@ export function createSpectatorSnapshot(
 ) {
     const { phase, turnCount, activePlayerId, winnerId, firstPlayerId } = state;
     // rngSeed・lastHash・pendingEffects・netOutbox・山札の中身は入れない
-    const logs = (state.logs ?? []).slice(-MAX_SPECTATOR_LOGS)
-        .map(line => (handsVisible ? line : redactHandLog(line)).slice(0, MAX_LOG_TEXT));
+    // 消す行を先に消してから末尾を取る（消した分だけ表示の範囲がずれて、何かあったと分からないように）
+    const logs = (state.logs ?? [])
+        .map(line => handsVisible ? line : redactHandLog(line))
+        .filter((line): line is string => line !== null)
+        .slice(-MAX_SPECTATOR_LOGS)
+        .map(line => line.slice(0, MAX_LOG_TEXT));
     return {
         v: SPECTATOR_SNAPSHOT_VERSION, handsVisible,
         round, started: started || Boolean(winnerId), phase, turnCount, activePlayerId, winnerId, firstPlayerId,
