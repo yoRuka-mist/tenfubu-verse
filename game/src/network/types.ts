@@ -3,7 +3,7 @@ import type { StateCheck } from './battleSync';
 
 // Protocol Types
 export type NetworkMessage =
-    | { type: 'HANDSHAKE'; payload: { name: string; class: ClassType } }
+    | { type: 'HANDSHAKE'; payload: { name: string; class: ClassType; timer?: boolean } }
     | { type: 'ROOM_ACCEPT' }
     | { type: 'ROOM_REJECT'; reason: 'full' | 'invalid' }
     | { type: 'MATCH_FULL' }

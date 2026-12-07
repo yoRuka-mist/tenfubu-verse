@@ -5306,6 +5306,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
             // HANDSHAKE: Receive opponent's name and update GameState
             if (msg.type === 'HANDSHAKE') {
+                // 相手のタイマーの設定（ホストが代わりにターンを終えるのは、相手もタイマーを使っている時だけ。古い版は知らせないので使っていない扱い）
+                opponentTimerRef.current = msg.payload?.timer === true;
                 const rawName = msg.payload?.name;
                 // Validate and sanitize received name (max 12 chars, trim, fallback to default)
                 const sanitizedName = typeof rawName === 'string'
@@ -5793,7 +5795,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             handshakeSentRef.current = true;
             adapter.send({
                 type: 'HANDSHAKE',
-                payload: { name: playerName, class: playerClass }
+                payload: { name: playerName, class: playerClass, timer: timerEnabled }
             });
             console.log('[GameScreen] Sent HANDSHAKE:', playerName, playerClass);
         }
@@ -8968,11 +8970,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }
     };
 
+    const opponentTimerRef = useRef(false);
     // ホスト: ゲストの手番が制限時間を大きく過ぎても終わらない時（ゲストの画面が止まった・裏に回って動かない等）、
     // ホストがゲストの代わりにターンを終える。ゲストから操作が届くたびに待ち時間を延ばす
     const guestActivityRef = useRef(0);
     useEffect(() => {
-        if (!isHost || gameMode === 'CPU' || isSpectator || !timerEnabled || !timerStarted) return;
+        if (!isHost || gameMode === 'CPU' || isSpectator || !timerEnabled || !timerStarted || !opponentTimerRef.current) return;
         if (gameState.winnerId || gameState.activePlayerId !== opponentPlayerId) return;
         const guestFirst = gameState.firstPlayerId === opponentPlayerId;
         const turn = gameState.turnCount;
