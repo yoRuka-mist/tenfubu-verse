@@ -3744,6 +3744,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // These wrappers send effect info to JOIN when called on HOST
     const playEffectWithSync = (effectType: any, targetPlayerId?: string, targetIndex?: number, targetInstanceId?: string) => {
         playEffect(effectType, targetPlayerId, targetIndex, targetInstanceId);
+        if (spectatorHub) {
+            spectatorHub.fx({ kind: 'effect', effectType, targetPid: targetPlayerId || '', targetIndex, targetInstanceId });
+        }
 
         // Send effect to JOIN in online play
         if (isHost && gameMode !== 'CPU' && connected && adapter) {
@@ -3761,6 +3764,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     const playBuffEffectWithSync = (targetPlayerId: string, targetIndex: number, atkBuff: number, hpBuff: number, targetInstanceId?: string) => {
         playBuffEffect(targetPlayerId, targetIndex, atkBuff, hpBuff, targetInstanceId);
+        if (spectatorHub) {
+            spectatorHub.fx({ kind: 'effect', effectType: 'BUFF', targetPid: targetPlayerId, targetIndex, targetInstanceId, buff: { atk: atkBuff, hp: hpBuff } });
+        }
 
         // Send buff effect to JOIN in online play
         if (isHost && gameMode !== 'CPU' && connected && adapter) {
@@ -4867,6 +4873,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         /** 対象が反撃する時、その攻撃エフェクト（しない時は null） */
         counterEffectType?: string | null;
     }): number => {
+        if (spectatorHub) {
+            spectatorHub.fx({
+                kind: 'attack', pid: attack.attackerPid, attackerInstanceId: attack.attackerInstanceId,
+                targetIsLeader: attack.targetIsLeader, targetInstanceId: attack.targetInstanceId,
+                effectType: attack.effectType, power: attack.power, counterEffectType: attack.counterEffectType
+            });
+        }
         const mine = attack.attackerPid === currentPlayerId;
         const targetPid = mine ? opponentPlayerId : currentPlayerId;
         const effectType = attack.effectType || 'SLASH';
@@ -5453,6 +5466,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     // followerIndex is the actual board index, but opponentBoardRefs uses visual board indices
                     // Prefer instanceId from network message for accuracy, fallback to local lookup
                     const targetInstanceId = remoteInstanceId || (targetFollower as any).instanceId;
+                    if (spectatorHub) spectatorHub.fx({ kind: 'evolve', pid: playerId, instanceId: targetInstanceId, useSep: !!useSep });
                     const visualIndex = visualOpponentBoard.findIndex(
                         (c: any) => c && c.instanceId === targetInstanceId
                     );
@@ -5495,6 +5509,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             // PLAY_CARD_ANIM: Remote card play animation start
             if (msg.type === 'PLAY_CARD_ANIM') {
                 const { playerId, card, targetBoardIndex } = msg.payload;
+                if (card && spectatorHub) spectatorHub.fx({ kind: 'play', pid: playerId, card, targetBoardIndex });
                 if (card) {
                     // Get opponent's board for final position calculation
                     // Use targetBoardIndex from HOST if available (accurate), otherwise calculate from local state (may be outdated)
@@ -5955,6 +5970,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 payload: { playerId: currentPlayerId, followerIndex: actualFollowerIndex, useSep, targetId, instanceId: cardInstanceId }
             });
         }
+        if (spectatorHub) spectatorHub.fx({ kind: 'evolve', pid: currentPlayerId, instanceId: cardInstanceId, useSep });
 
         setEvolveAnimation({
             card,
@@ -6153,6 +6169,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 payload: { playerId: currentPlayerId, cardIndex: index, card, targetBoardIndex }
             });
         }
+        if (spectatorHub) spectatorHub.fx({ kind: 'play', pid: currentPlayerId, card, targetBoardIndex });
 
         setPlayingCardAnim({
             card,
@@ -8483,6 +8500,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     payload: { playerId: currentPlayerId, cardIndex: index, card: animCard, targetBoardIndex }
                 });
             }
+            if (spectatorHub) spectatorHub.fx({ kind: 'play', pid: currentPlayerId, card: animCard, targetBoardIndex });
 
             setPlayingCardAnim({
                 card: animCard,

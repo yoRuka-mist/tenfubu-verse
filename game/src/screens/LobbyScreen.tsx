@@ -12,6 +12,16 @@ interface LobbyScreenProps {
     onBack: () => void;
 }
 
+// 部屋の設定「観戦者に手札を見せる」（既定はオン。最後に選んだ値を覚える）
+const SHOW_HANDS_KEY = 'spectatorShowHands';
+const loadShowHands = () => {
+    try {
+        return localStorage.getItem(SHOW_HANDS_KEY) !== '0';
+    } catch {
+        return true;
+    }
+};
+
 export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     gameMode,
     targetRoomId,
@@ -25,12 +35,17 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     const [error, setError] = useState<string | null>(null);
     const [copied, setCopied] = useState<string>();
     const [attempt, setAttempt] = useState(0);
+    const [showHands, setShowHands] = useState(loadShowHands);
+    const showHandsRef = useRef(showHands);
+    // ゲスト: ホストの部屋が観戦者に手札を見せるか
+    const [handsShownToSpectators, setHandsShownToSpectators] = useState(false);
 
     const adapterRef = useRef<P2PAdapter | null>(null);
 
     useEffect(() => {
         const adapter = new P2PAdapter(gameMode === 'HOST');
         adapterRef.current = adapter;
+        if (gameMode === 'HOST') adapter.setSpectatorHandsVisible(showHandsRef.current);
         let handedOff = false;
         let classTimer: ReturnType<typeof setTimeout> | undefined;
         let startTimer: ReturnType<typeof setTimeout> | undefined;
@@ -61,6 +76,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
         const unsubscribeMessages = adapter.onMessage((message) => {
             if (message.type !== 'CLASS_INFO' || !isCurrent() || startTimer !== undefined) return;
+            if (gameMode === 'JOIN') {
+                adapter.spectatorHandsVisible = message.spectatorHands === true;
+                setHandsShownToSpectators(adapter.spectatorHandsVisible);
+            }
             clearTimeout(classTimer);
             startTimer = setTimeout(() => {
                 if (!isCurrent() || !adapter.isConnected()) return;
@@ -87,7 +106,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 if (gameMode === 'HOST') releaseSeat();
                 else showError('対戦相手の情報を受け取れませんでした。');
             }, PEER_TIMEOUT_MS);
-            adapter.send({ type: 'CLASS_INFO', playerClass });
+            adapter.send(gameMode === 'HOST'
+                ? { type: 'CLASS_INFO', playerClass, spectatorHands: adapter.spectatorHandsVisible }
+                : { type: 'CLASS_INFO', playerClass });
         });
 
         const roomId = targetRoomId?.trim();
@@ -110,7 +131,17 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         };
     }, [attempt, gameMode, targetRoomId, playerClass, onGameStart]);
 
+    const handleShowHandsChange = (show: boolean) => {
+        showHandsRef.current = show;
+        setShowHands(show);
+        try {
+            localStorage.setItem(SHOW_HANDS_KEY, show ? '1' : '0');
+        } catch { /* 保存できなくてもこの部屋には効く */ }
+        adapterRef.current?.setSpectatorHandsVisible(show);
+    };
+
     const handleRetry = () => {
+        setHandsShownToSpectators(false);
         setMyId('');
         setCopied(undefined);
         setConnected(false);
@@ -237,6 +268,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                             </div>
                         ))}
 
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontFamily: 'Tamanegi, sans-serif' }}>
+                            <input
+                                type="checkbox"
+                                checked={showHands}
+                                onChange={(e) => handleShowHandsChange(e.target.checked)}
+                            />
+                            観戦者に手札を見せる
+                        </label>
+
                         <div style={{
                             display: 'flex',
                             alignItems: 'center',
@@ -268,6 +308,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     }}>
                         <p style={{ fontSize: '1.5rem', color: '#48bb78', fontFamily: 'Tamanegi, sans-serif' }}>✓ 接続完了！</p>
                         <p style={{ fontFamily: 'Tamanegi, sans-serif' }}>ゲームを開始します...</p>
+                        {(gameMode === 'HOST' ? showHands : handsShownToSpectators) && (
+                            <p style={{ fontSize: '0.85rem', opacity: 0.7, fontFamily: 'Tamanegi, sans-serif' }}>観戦者に手札を公開中</p>
+                        )}
                     </div>
                 )}
 
