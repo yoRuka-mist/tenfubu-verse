@@ -868,18 +868,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         }}>
                         </div>
                     </div>
-                    <p style={{
-                        textAlign: 'center',
-                        marginTop: 10 * scale,
-                        fontSize: `${0.75 * scale}rem`,
-                        color: isRandomCard ? '#a0aec0' : '#888',
-                    }}>
-                        {isRandomCard ? (
-                            <>ランダム表示中<br /><span style={{ fontSize: `${0.65 * scale}rem` }}>ギャラリーでホームカードを設定</span></>
-                        ) : (
-                            'ドラッグで回転'
-                        )}
-                    </p>
                 </div>
                     );
                 })()}
