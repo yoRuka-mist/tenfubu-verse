@@ -1,4 +1,5 @@
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
+import { renderEffectText } from '../components/EffectText';
 import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE } from '../core/engine';
 import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState } from '../core/types';
 import { Card } from '../components/Card';
@@ -9628,7 +9629,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         borderTop: '1px solid #4a5568',
                                         paddingTop: 4 * scale
                                     }}>
-                                        {renderDescriptionWithCardLinks(selectedCard.card.description)}
+                                        {renderEffectText(selectedCard.card.description || '', renderDescriptionWithCardLinks)}
                                     </div>
                                 </div>
 

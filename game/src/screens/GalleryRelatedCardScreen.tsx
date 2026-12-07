@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { renderEffectText } from '../components/EffectText';
 import { MOCK_CARDS } from '../core/engine';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
@@ -394,7 +395,7 @@ export const GalleryRelatedCardScreen: React.FC<GalleryRelatedCardScreenProps> =
                             lineHeight: 1.7,
                             color: '#fff'
                         }}>
-                            {card.description}
+                            {renderEffectText(card.description || '')}
                         </p>
                     </div>
 
