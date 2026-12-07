@@ -1,49 +1,115 @@
+// 拡張子付き: scripts/check-*.mjs が node でそのまま読み込むため
+import { getCardDefinition } from '../core/engine.ts';
 import type { BoardCard, Card, GameState, Player } from '../core/types';
 
 export type SpectatorResultReason = 'normal' | 'surrender' | 'disconnect';
 
-function publicCard(card: Card): Card {
-    const { name, cost, type, attack, health, imageUrl, evolvedImageUrl, passiveAbilities } = card;
-    return { id: name, name, cost, type, attack, health, imageUrl, evolvedImageUrl, passiveAbilities, description: '' };
-}
+// v2: 盤面の別名・攻撃/進化の状態・ログ末尾・（部屋の設定で）手札を足した写し
+export const SPECTATOR_SNAPSHOT_VERSION = 2;
+export const MAX_SPECTATOR_LOGS = 30;
+const MAX_LOG_TEXT = 120;
 
-function publicBoardCard(card: BoardCard) {
-    // Runtime instance IDs may include the RNG seed or a card's original deck position.
-    const {
-        currentAttack, currentHealth, maxHealth, hasEvolved, hasBarrier, baseAttack, baseHealth
-    } = card;
-    return {
-        ...publicCard(card), currentAttack, currentHealth, maxHealth,
-        hasEvolved, hasBarrier, baseAttack, baseHealth
+// 本物の instanceId / card.id には乱数の種（token_${rngSeed}_…）と山札の位置（${playerId}_c${n}）が入る。
+// 観戦者へは試合ごとの通し番号の別名（c1, c2…）だけを渡す。ハッシュにしない（種は 32 ビットで総当たりできる）。
+export type SpectatorAlias = (key: string) => string;
+
+export function createSpectatorAliases(): SpectatorAlias {
+    const table = new Map<string, string>();
+    return key => {
+        let alias = table.get(key);
+        if (!alias) {
+            alias = `c${table.size + 1}`;
+            table.set(key, alias);
+        }
+        return alias;
     };
 }
 
-function publicPlayer(player: Player) {
+const cardKey = (card: Card) => card.instanceId ?? card.id;
+
+export interface SpectatorHandCard { alias: string; name: string; cost: number }
+
+function publicHandCard(card: Card, alias: SpectatorAlias): SpectatorHandCard {
+    return { alias: alias(cardKey(card)), name: card.name, cost: card.cost };
+}
+
+// 手札を見せない部屋では、ログからも手札に入ったカードの名前を消す
+const HAND_LOG_RULES: [RegExp, string][] = [
+    [/^(.+?) は .+? を手札に加えた.*$/, '$1 はカードを手札に加えた'],
+    [/^.+? のコストが(\d+)下がった（手札で働く）$/, '手札のカードのコストが$1下がった（手札で働く）']
+];
+
+export function redactHandLog(line: string): string {
+    for (const [pattern, replacement] of HAND_LOG_RULES) {
+        if (pattern.test(line)) return line.replace(pattern, replacement);
+    }
+    return line;
+}
+
+// 盤面のカードは名前と今の値だけ送る。絵・元の攻撃力などは受け取った側が定義（getCardDefinition）から組み直す
+function publicBoardCard(card: BoardCard, alias: SpectatorAlias) {
+    // Runtime instance IDs may include the RNG seed or a card's original deck position.
+    const {
+        name, cost, passiveAbilities, currentAttack, currentHealth, maxHealth, hasEvolved, hasBarrier, baseAttack, baseHealth,
+        canAttack, attacksMade, turnPlayed, hadStealth
+    } = card;
+    return {
+        alias: alias(cardKey(card)), name, cost, passiveAbilities, currentAttack, currentHealth, maxHealth,
+        hasEvolved, hasBarrier, baseAttack, baseHealth, canAttack, attacksMade, turnPlayed, hadStealth
+    };
+}
+
+function publicPlayer(player: Player, alias: SpectatorAlias, handsVisible: boolean) {
     const { name, class: playerClass, hp, maxHp, pp, maxPp, sep, leaderDamageShield, extraPpActive, comboCount } = player;
     return {
         name, class: playerClass, hp, maxHp, pp, maxPp, sep, leaderDamageShield, extraPpActive,
         // つぶまる: そのターンのコンボ数と、リーダー効果（ID だけ。説明文は送らない）
         comboCount: comboCount ?? 0,
         leaderEffects: (player.leaderEffects ?? []).map(effect => effect.id),
+        evolutionsUsed: player.evolutionsUsed ?? 0,
+        canEvolveThisTurn: player.canEvolveThisTurn === true,
+        extraPpUsedEarly: player.extraPpUsedEarly === true,
+        extraPpUsedLate: player.extraPpUsedLate === true,
         handCount: player.hand.length,
+        // 見せない部屋では中身を作らない（別名も振らない。盤面か FX に出た時に初めて振る）
+        hand: handsVisible ? player.hand.slice(0, MAX_SPECTATOR_HAND).map(card => publicHandCard(card, alias)) : undefined,
         deckCount: player.deck.length,
         // Drop empty slots before any cap: a follower behind a null slot must still be shown.
-        board: player.board.filter((card): card is BoardCard => !!card).map(publicBoardCard),
+        board: player.board.filter((card): card is BoardCard => !!card).map(card => publicBoardCard(card, alias)),
         graveyard: player.graveyard.map(card => card.name)
     };
 }
 
+export interface SpectatorSnapshotOptions {
+    /** ハブの別名表。省略すると写しごとに新しい表（検査用） */
+    alias?: SpectatorAlias;
+    /** 部屋の設定「観戦者に手札を見せる」 */
+    handsVisible?: boolean;
+}
+
 // started: the engine keeps phase 'INIT' during play, so the host tells spectators explicitly
-export function createSpectatorSnapshot(state: GameState, round: number, reason: SpectatorResultReason, started = true) {
+export function createSpectatorSnapshot(
+    state: GameState, round: number, reason: SpectatorResultReason, started = true,
+    { alias = createSpectatorAliases(), handsVisible = false }: SpectatorSnapshotOptions = {}
+) {
     const { phase, turnCount, activePlayerId, winnerId, firstPlayerId } = state;
+    // rngSeed・lastHash・pendingEffects・netOutbox・山札の中身は入れない
+    const logs = (state.logs ?? []).slice(-MAX_SPECTATOR_LOGS)
+        .map(line => (handsVisible ? line : redactHandLog(line)).slice(0, MAX_LOG_TEXT));
     return {
+        v: SPECTATOR_SNAPSHOT_VERSION, handsVisible,
         round, started: started || Boolean(winnerId), phase, turnCount, activePlayerId, winnerId, firstPlayerId,
         reason: winnerId ? reason : undefined,
-        players: { p1: publicPlayer(state.players.p1), p2: publicPlayer(state.players.p2) }
+        players: {
+            p1: publicPlayer(state.players.p1, alias, handsVisible),
+            p2: publicPlayer(state.players.p2, alias, handsVisible)
+        },
+        logs
     };
 }
 
-export type SpectatorSnapshot = ReturnType<typeof createSpectatorSnapshot>;
+/** ホストが送る形（中継・画面は sanitizeSpectatorSnapshot を通した SpectatorSnapshot を使う） */
+export type SpectatorWireSnapshot = ReturnType<typeof createSpectatorSnapshot>;
 
 export const MAX_SPECTATOR_HAND = 20;
 export const MAX_SPECTATOR_BOARD = 5;
@@ -65,20 +131,42 @@ export function safeImagePath(value: unknown): string | undefined {
     return [...value].some(ch => ch === String.fromCharCode(92) || ch === ':' || ch <= ' ') ? undefined : value;
 }
 
+const ALIAS_PATTERN = /^c\d{1,6}$/;
+const cleanAlias = (value: unknown) => typeof value === 'string' && ALIAS_PATTERN.test(value) ? value : undefined;
+const playerId = (value: unknown) => value === 'p1' || value === 'p2' ? value : undefined;
+
+// 名前でカードの定義を引く（ID では引かない）。定義に無い名前は名前だけのカードになる
+function definitionByName(name: string): Card | undefined {
+    const definition = name ? getCardDefinition(name) : undefined;
+    return definition?.name === name ? definition : undefined;
+}
+
 function cleanCard(raw: unknown) {
     if (!isRecord(raw)) return null;
+    const name = text(raw.name);
+    const definition = definitionByName(name);
     return {
-        id: text(raw.name), name: text(raw.name), cost: int(raw.cost), type: raw.type === 'SPELL' ? 'SPELL' as const : 'FOLLOWER' as const,
-        attack: int(raw.attack), health: int(raw.health), imageUrl: safeImagePath(raw.imageUrl), evolvedImageUrl: safeImagePath(raw.evolvedImageUrl),
+        id: name, name, cost: int(raw.cost), type: (definition?.type ?? (raw.type === 'SPELL' ? 'SPELL' : 'FOLLOWER')) as Card['type'],
+        attack: definition?.attack ?? int(raw.attack), health: definition?.health ?? int(raw.health),
+        imageUrl: safeImagePath(definition?.imageUrl) ?? safeImagePath(raw.imageUrl),
+        evolvedImageUrl: safeImagePath(definition?.evolvedImageUrl) ?? safeImagePath(raw.evolvedImageUrl),
+        attackEffectType: definition?.attackEffectType,
         passiveAbilities: Array.isArray(raw.passiveAbilities) ? raw.passiveAbilities.slice(0, 12).map(text) as any[] : undefined,
         description: '',
+        alias: cleanAlias(raw.alias),
         currentAttack: int(raw.currentAttack), currentHealth: int(raw.currentHealth), maxHealth: int(raw.maxHealth),
         hasEvolved: raw.hasEvolved === true, hasBarrier: raw.hasBarrier === true,
-        baseAttack: int(raw.baseAttack), baseHealth: int(raw.baseHealth)
+        baseAttack: int(raw.baseAttack), baseHealth: int(raw.baseHealth),
+        canAttack: raw.canAttack === true, attacksMade: int(raw.attacksMade, 9), turnPlayed: int(raw.turnPlayed, 1000),
+        hadStealth: raw.hadStealth === true
     };
 }
 
-function cleanPlayer(raw: unknown) {
+function cleanHandCard(raw: Record<string, any>): SpectatorHandCard {
+    return { alias: cleanAlias(raw.alias) ?? '', name: text(raw.name), cost: int(raw.cost, 99) };
+}
+
+function cleanPlayer(raw: unknown, handsVisible: boolean) {
     if (!isRecord(raw) || !Array.isArray(raw.board) || !Array.isArray(raw.graveyard)) return undefined;
     return {
         name: text(raw.name), class: (SPECTATOR_CLASSES.includes(raw.class) ? raw.class : 'SENKA') as Player['class'],
@@ -86,23 +174,212 @@ function cleanPlayer(raw: unknown) {
         leaderDamageShield: raw.leaderDamageShield === true, extraPpActive: raw.extraPpActive === true,
         comboCount: int(raw.comboCount, 99),
         leaderEffects: Array.isArray(raw.leaderEffects) ? raw.leaderEffects.slice(0, MAX_LEADER_EFFECTS).map(text) : [],
-        handCount: int(raw.handCount, MAX_SPECTATOR_HAND), deckCount: int(raw.deckCount, 60),
+        evolutionsUsed: int(raw.evolutionsUsed, 9), canEvolveThisTurn: raw.canEvolveThisTurn === true,
+        extraPpUsedEarly: raw.extraPpUsedEarly === true, extraPpUsedLate: raw.extraPpUsedLate === true,
+        handCount: int(raw.handCount, MAX_SPECTATOR_HAND),
+        // 見せない部屋の写しに手札が付いていても転送しない
+        hand: handsVisible && Array.isArray(raw.hand)
+            ? raw.hand.filter(isRecord).slice(0, MAX_SPECTATOR_HAND).map(cleanHandCard) : undefined,
+        deckCount: int(raw.deckCount, 60),
         board: raw.board.filter(isRecord).slice(0, MAX_SPECTATOR_BOARD).map(cleanCard),
         graveyard: raw.graveyard.slice(0, MAX_GRAVEYARD).map(text)
     };
 }
 
+export type SpectatorPlayer = NonNullable<ReturnType<typeof cleanPlayer>>;
+export type SpectatorSnapshot = NonNullable<ReturnType<typeof sanitizeSpectatorSnapshot>>;
+
 // Relays are third-party browsers: never trust or forward a snapshot before clamping it.
-export function sanitizeSpectatorSnapshot(raw: unknown): SpectatorSnapshot | undefined {
+export function sanitizeSpectatorSnapshot(raw: unknown) {
     if (!isRecord(raw) || !isRecord(raw.players)) return undefined;
-    const p1 = cleanPlayer(raw.players.p1);
-    const p2 = cleanPlayer(raw.players.p2);
+    const handsVisible = raw.handsVisible === true;
+    const p1 = cleanPlayer(raw.players.p1, handsVisible);
+    const p2 = cleanPlayer(raw.players.p2, handsVisible);
     if (!p1 || !p2) return undefined;
-    const id = (value: unknown) => value === 'p1' || value === 'p2' ? value : undefined;
     return {
+        v: int(raw.v, 99), handsVisible,
         round: int(raw.round, 1_000_000), started: raw.started === true, phase: text(raw.phase) as GameState['phase'],
-        turnCount: int(raw.turnCount, 1000), activePlayerId: id(raw.activePlayerId) as any, winnerId: id(raw.winnerId) as any,
-        firstPlayerId: id(raw.firstPlayerId) as any, reason: REASONS.includes(raw.reason) ? raw.reason : undefined,
-        players: { p1, p2 }
-    } as SpectatorSnapshot;
+        turnCount: int(raw.turnCount, 1000), activePlayerId: playerId(raw.activePlayerId) as string, winnerId: playerId(raw.winnerId) as string | undefined,
+        firstPlayerId: playerId(raw.firstPlayerId) as string, reason: (REASONS.includes(raw.reason) ? raw.reason : undefined) as SpectatorResultReason | undefined,
+        players: { p1, p2 },
+        logs: Array.isArray(raw.logs)
+            ? raw.logs.filter((line): line is string => typeof line === 'string').slice(-MAX_SPECTATOR_LOGS).map(line => line.slice(0, MAX_LOG_TEXT))
+            : []
+    };
+}
+
+// ===== 演出の出来事（SPECTATE_FX）: 写しの差分では分からない攻撃・プレイ・進化・効果 =====
+
+export const SPECTATOR_EFFECT_TYPES = [
+    'SLASH', 'FIREBALL', 'LIGHTNING', 'IMPACT', 'SHOT', 'SUMI', 'WATER', 'RAY', 'ICE', 'THUNDER', 'FIRE', 'BLUE_FIRE', 'HEAL', 'BUFF'
+] as const;
+export type SpectatorEffectType = typeof SPECTATOR_EFFECT_TYPES[number];
+type Pid = 'p1' | 'p2';
+
+export type SpectatorFx =
+    | {
+        kind: 'attack'; pid: Pid; attacker: string; targetIsLeader: boolean; target?: string;
+        effectType?: SpectatorEffectType; power: number; counterEffectType?: SpectatorEffectType
+    }
+    | { kind: 'play'; pid: Pid; card: SpectatorHandCard & { type: 'FOLLOWER' | 'SPELL' }; targetBoardIndex?: number }
+    | { kind: 'evolve'; pid: Pid; card: string; useSep: boolean }
+    | {
+        kind: 'effect'; effectType: SpectatorEffectType; targetPid: Pid; targetIndex: number; target?: string;
+        buff?: { atk: number; hp: number }
+    };
+
+// ホストが手元の値（本物の instanceId・カード）で渡す形。ハブが別名に置き換えて SpectatorFx にする
+export type SpectatorFxSource =
+    | {
+        kind: 'attack'; pid: string; attackerInstanceId?: string; targetIsLeader: boolean; targetInstanceId?: string;
+        effectType?: string; power: number; counterEffectType?: string | null
+    }
+    | { kind: 'play'; pid: string; card: Card | undefined; targetBoardIndex?: number }
+    | { kind: 'evolve'; pid: string; instanceId?: string; useSep: boolean }
+    | {
+        kind: 'effect'; effectType: string; targetPid: string; targetIndex?: number; targetInstanceId?: string;
+        buff?: { atk: number; hp: number }
+    };
+
+const effectType = (value: unknown) =>
+    (SPECTATOR_EFFECT_TYPES as readonly unknown[]).includes(value) ? value as SpectatorEffectType : undefined;
+const signed = (value: unknown, max = 99) => typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(max, Math.max(-max, Math.trunc(value))) : 0;
+// -1 はリーダー
+const slot = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < MAX_SPECTATOR_BOARD ? value : -1;
+
+/** 本物の ID を別名に置き換える。送れない（ID が無い・種類が許可外）時は undefined */
+export function createSpectatorFx(source: SpectatorFxSource, toAlias: SpectatorAlias): SpectatorFx | undefined {
+    const pid = (value: string) => playerId(value);
+    const aliasOf = (instanceId?: string) => instanceId ? toAlias(instanceId) : undefined;
+    switch (source.kind) {
+        case 'attack': {
+            const p = pid(source.pid);
+            if (!p || !source.attackerInstanceId || (!source.targetIsLeader && !source.targetInstanceId)) return;
+            return {
+                kind: 'attack', pid: p, attacker: toAlias(source.attackerInstanceId), targetIsLeader: source.targetIsLeader,
+                target: source.targetIsLeader ? undefined : aliasOf(source.targetInstanceId),
+                effectType: effectType(source.effectType), power: int(source.power, 99),
+                counterEffectType: effectType(source.counterEffectType)
+            };
+        }
+        case 'play': {
+            const p = pid(source.pid);
+            const card = source.card;
+            if (!p || !card || typeof card.name !== 'string') return;
+            return {
+                kind: 'play', pid: p,
+                card: { ...publicHandCard(card, toAlias), type: card.type === 'SPELL' ? 'SPELL' : 'FOLLOWER' },
+                targetBoardIndex: typeof source.targetBoardIndex === 'number' ? slot(source.targetBoardIndex) : undefined
+            };
+        }
+        case 'evolve': {
+            const p = pid(source.pid);
+            if (!p || !source.instanceId) return;
+            return { kind: 'evolve', pid: p, card: toAlias(source.instanceId), useSep: source.useSep === true };
+        }
+        case 'effect': {
+            const p = pid(source.targetPid);
+            const type = effectType(source.effectType);
+            if (!p || !type) return;
+            return {
+                kind: 'effect', effectType: type, targetPid: p, targetIndex: slot(source.targetIndex),
+                target: aliasOf(source.targetInstanceId),
+                buff: source.buff ? { atk: signed(source.buff.atk), hp: signed(source.buff.hp) } : undefined
+            };
+        }
+    }
+}
+
+/** 中継から来た出来事を許可リストで組み直す。おかしな物は undefined（捨てる） */
+export function sanitizeSpectatorFx(raw: unknown): SpectatorFx | undefined {
+    if (!isRecord(raw)) return;
+    switch (raw.kind) {
+        case 'attack': {
+            const p = playerId(raw.pid);
+            const attacker = cleanAlias(raw.attacker);
+            if (!p || !attacker) return;
+            const targetIsLeader = raw.targetIsLeader === true;
+            const target = targetIsLeader ? undefined : cleanAlias(raw.target);
+            if (!targetIsLeader && !target) return;
+            return {
+                kind: 'attack', pid: p, attacker, targetIsLeader, target,
+                effectType: effectType(raw.effectType), power: int(raw.power, 99), counterEffectType: effectType(raw.counterEffectType)
+            };
+        }
+        case 'play': {
+            const p = playerId(raw.pid);
+            if (!p || !isRecord(raw.card)) return;
+            const card = cleanHandCard(raw.card);
+            if (!card.alias || !card.name) return;
+            return {
+                kind: 'play', pid: p, card: { ...card, type: raw.card.type === 'SPELL' ? 'SPELL' : 'FOLLOWER' },
+                targetBoardIndex: typeof raw.targetBoardIndex === 'number' ? slot(raw.targetBoardIndex) : undefined
+            };
+        }
+        case 'evolve': {
+            const p = playerId(raw.pid);
+            const card = cleanAlias(raw.card);
+            if (!p || !card) return;
+            return { kind: 'evolve', pid: p, card, useSep: raw.useSep === true };
+        }
+        case 'effect': {
+            const p = playerId(raw.targetPid);
+            const type = effectType(raw.effectType);
+            if (!p || !type) return;
+            return {
+                kind: 'effect', effectType: type, targetPid: p, targetIndex: slot(raw.targetIndex), target: cleanAlias(raw.target),
+                buff: isRecord(raw.buff) ? { atk: signed(raw.buff.atk), hp: signed(raw.buff.hp) } : undefined
+            };
+        }
+        default:
+            return;
+    }
+}
+
+/** 出来事が指す別名（中継で「知らない別名」を確かめる用）。play のカードは新しく出る物なので含めない */
+export function spectatorFxAliases(fx: SpectatorFx): string[] {
+    switch (fx.kind) {
+        case 'attack': return fx.target ? [fx.attacker, fx.target] : [fx.attacker];
+        case 'evolve': return [fx.card];
+        case 'effect': return fx.target ? [fx.target] : [];
+        case 'play': return [];
+    }
+}
+
+// 出来事は 1 秒 40 件まで。超えた分は捨てる（中継が送りつけてきても下流と画面を守る）
+export const MAX_SPECTATOR_FX_PER_SECOND = 40;
+const MAX_KNOWN_ALIASES = 2_000;
+
+/** 中継の関所: 写しに出た別名を覚え、数の上限・形・知らない別名を確かめてから出来事を通す */
+export function createSpectatorFxGate() {
+    let known = new Set<string>();
+    let round: number | undefined;
+    let windowStart = -Infinity;
+    let inWindow = 0;
+    return {
+        remember(snapshot: SpectatorSnapshot): void {
+            if (snapshot.round !== round || known.size > MAX_KNOWN_ALIASES) {
+                round = snapshot.round;
+                known = new Set();
+            }
+            for (const player of [snapshot.players.p1, snapshot.players.p2]) {
+                for (const card of [...player.board, ...(player.hand ?? [])]) {
+                    if (card?.alias) known.add(card.alias);
+                }
+            }
+        },
+        accept(raw: unknown, now = Date.now()): SpectatorFx | undefined {
+            if (now - windowStart >= 1_000) {
+                windowStart = now;
+                inWindow = 0;
+            }
+            if (++inWindow > MAX_SPECTATOR_FX_PER_SECOND) return;
+            const fx = sanitizeSpectatorFx(raw);
+            if (!fx || !spectatorFxAliases(fx).every(alias => known.has(alias))) return;
+            // 出たばかりのカードは次の写しより先に攻撃・進化の対象になり得る
+            if (fx.kind === 'play') known.add(fx.card.alias);
+            return fx;
+        }
+    };
 }

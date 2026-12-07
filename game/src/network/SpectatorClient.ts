@@ -1,7 +1,10 @@
 import { PeerErrorType, type DataConnection } from 'peerjs';
 import { createMatchPeer, PEER_TIMEOUT_MS, reconnectDelay, SIGNALING_RECOVERY_MS } from './peerConfig';
 import { safeSend, SPECTATOR_LINK_DEAD_MS, SPECTATOR_PING_MS, SpectatorChildren, type SpectatorMessage, type SpectatorStamp } from './SpectatorHub';
-import { sanitizeSpectatorSnapshot, SPECTATOR_CLASSES, type SpectatorSnapshot } from './spectatorSnapshot';
+import {
+    createSpectatorFxGate, sanitizeSpectatorSnapshot, SPECTATOR_CLASSES,
+    type SpectatorFx, type SpectatorSnapshot
+} from './spectatorSnapshot';
 import { MAX_SPECTATORS, SPECTATOR_DEPTH, SPECTATOR_FANOUT } from './spectatorTree';
 
 export type SpectatorStatus = 'connecting' | 'watching' | 'reconnecting' | 'full' | 'unavailable' | 'disconnected';
@@ -19,6 +22,8 @@ interface SpectatorEvents {
     onSnapshot: (snapshot: SpectatorSnapshot) => void;
     onCount: (count: number) => void;
     onStamp: (stamp: SpectatorStamp) => void;
+    /** 演出の出来事（無ければ受け取らない。今の観戦画面は使わない） */
+    onFx?: (fx: SpectatorFx) => void;
 }
 
 export class SpectatorClient {
@@ -41,6 +46,8 @@ export class SpectatorClient {
     private reconnectSince = 0;
     private count?: RelayMessage;
     private snapshot?: RelayMessage;
+    // 出来事の関所（数の上限・形・この試合の写しに出ていない別名を捨てる）
+    private readonly fxGate = createSpectatorFxGate();
     private readonly children = new SpectatorChildren(
         () => this.depth,
         () => [this.snapshot, this.count].filter(message => message !== undefined),
@@ -267,12 +274,20 @@ export class SpectatorClient {
                     if (!snapshot) return;
                     // Forward the clamped copy, not what the parent sent.
                     message = { type: 'SPECTATE_STATE', snapshot: JSON.stringify(snapshot) };
+                    this.fxGate.remember(snapshot);
                     this.events.onSnapshot(snapshot);
                     this.snapshot = message;
                 } catch (error) {
                     console.warn('[Spectate] Invalid snapshot:', error);
                     return;
                 }
+                break;
+            }
+            case 'SPECTATE_FX': {
+                const fx = this.fxGate.accept(message.fx);
+                if (!fx) return;
+                message = { type: 'SPECTATE_FX', fx };
+                this.events.onFx?.(fx);
                 break;
             }
             case 'SPECTATE_COUNT':

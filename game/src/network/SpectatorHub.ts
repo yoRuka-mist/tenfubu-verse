@@ -2,7 +2,10 @@ import type { DataConnection } from 'peerjs';
 import type { ClassType, GameState, StampId } from '../core/types';
 import { PEER_TIMEOUT_MS } from './peerConfig';
 import { countSpectators, placeSpectator, SPECTATOR_FANOUT } from './spectatorTree';
-import { createSpectatorSnapshot, type SpectatorResultReason } from './spectatorSnapshot';
+import {
+    createSpectatorAliases, createSpectatorFx, createSpectatorSnapshot,
+    type SpectatorFx, type SpectatorFxSource, type SpectatorResultReason
+} from './spectatorSnapshot';
 
 export type SpectatorStamp = { playerId: string; stampId: StampId; playerClass: ClassType };
 
@@ -14,7 +17,8 @@ export type SpectatorMessage =
     | { type: 'SPECTATE_BRANCH_SIZE'; size: number }
     | { type: 'SPECTATE_COUNT'; count: number }
     | { type: 'SPECTATE_STATE'; snapshot: string }
-    | { type: 'SPECTATE_STAMP'; stamp: SpectatorStamp };
+    | { type: 'SPECTATE_STAMP'; stamp: SpectatorStamp }
+    | { type: 'SPECTATE_FX'; fx: SpectatorFx };
 
 type StateMessage = Extract<SpectatorMessage, { type: 'SPECTATE_STATE' }>;
 const SNAPSHOT_INTERVAL_MS = 150;
@@ -174,6 +178,10 @@ export class SpectatorHub {
     private latest: { state: GameState; reason: SpectatorResultReason; started: boolean; encoded?: StateMessage } | undefined;
     private sendTimer: ReturnType<typeof setTimeout> | undefined;
     private lastBroadcast?: string;
+    // 部屋の設定「観戦者に手札を見せる」。安全側の既定は隠す（ロビーが設定を渡す）
+    private showHands = false;
+    // 本物の instanceId → 通し番号の別名（試合ごとに作り直す）
+    private alias = createSpectatorAliases();
     private readonly children = new SpectatorChildren(
         () => 0,
         () => {
@@ -215,8 +223,29 @@ export class SpectatorHub {
         }
     }
 
+    get handsVisible(): boolean {
+        return this.showHands;
+    }
+
+    // 対戦が始まった後は変えない（観戦者の見え方が途中で変わらないように）
+    setShowHands(show: boolean): void {
+        if (this.latest?.started || this.showHands === show) return;
+        this.showHands = show;
+        if (this.latest) this.latest.encoded = undefined;
+    }
+
+    /** 演出の出来事を送る。先に未送信の最新の写しを出してから（攻撃前の写し → 出来事 → 攻撃後の写し） */
+    fx(source: SpectatorFxSource): void {
+        if (!this.children.hasChildren) return;
+        this.flush();
+        const fx = createSpectatorFx(source, this.alias);
+        if (!fx) return;
+        this.children.broadcast({ type: 'SPECTATE_FX', fx });
+    }
+
     startRematch(state: GameState): void {
         this.round += 1;
+        this.alias = createSpectatorAliases();
         this.latest = undefined;
         this.record(state, 'normal', false);
     }
@@ -238,7 +267,10 @@ export class SpectatorHub {
     private getSnapshot(): StateMessage | undefined {
         if (!this.latest) return;
         if (!this.latest.encoded) {
-            const snapshot = JSON.stringify(createSpectatorSnapshot(this.latest.state, this.round, this.latest.reason, this.latest.started));
+            const snapshot = JSON.stringify(createSpectatorSnapshot(
+                this.latest.state, this.round, this.latest.reason, this.latest.started,
+                { alias: this.alias, handsVisible: this.showHands }
+            ));
             this.latest.encoded = { type: 'SPECTATE_STATE', snapshot };
         }
         return this.latest.encoded;

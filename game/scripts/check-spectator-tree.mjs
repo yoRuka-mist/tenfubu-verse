@@ -58,12 +58,12 @@ const player = {
 const state = {
     phase: 'GAME_OVER', turnCount: 5, activePlayerId: 'p2', firstPlayerId: 'p1', winnerId: 'p1',
     players: { p1: player, p2: { ...player, name: 'ゲスト', class: 'AJA' } },
-    logs: ['PRIVATE_LOG_MARKER'], pendingEffects: [{ sourceCard: privateCard }],
+    logs: ['ホスト は 非公開カード を手札に加えた'], pendingEffects: [{ sourceCard: privateCard }],
     rngSeed: 987654321, lastHash: 'PRIVATE_HASH_MARKER'
 };
 const snapshot = createSpectatorSnapshot(state, 2, 'surrender');
 const wire = JSON.stringify(snapshot);
-for (const marker of ['PRIVATE_', 'rngSeed', '987654321', 'lastHash', 'logs', 'pendingEffects', '"hand":', '"deck":']) {
+for (const marker of ['PRIVATE_', 'rngSeed', '987654321', 'lastHash', 'pendingEffects', '"hand":', '"deck":', '非公開カード']) {
     assert.equal(wire.includes(marker), false, marker);
 }
 for (const side of Object.values(snapshot.players)) {
@@ -74,6 +74,7 @@ for (const side of Object.values(snapshot.players)) {
     assert.equal(side.board[0].currentAttack, 4);
     assert.deepEqual(side.graveyard, ['公開済みのカード']);
 }
+assert.deepEqual(snapshot.logs, ['ホスト はカードを手札に加えた']);
 assert.equal(snapshot.round, 2);
 assert.equal(snapshot.winnerId, 'p1');
 assert.equal(snapshot.reason, 'surrender');
@@ -105,7 +106,7 @@ try {
     for (const card of [follower, token]) {
         assert.equal(encoded.includes(card.id), false, card.id);
         assert.equal(encoded.includes(card.instanceId), false, card.instanceId);
-        assert.ok(publicState.players.p1.board.some(entry => entry?.id === card.name), card.name);
+        assert.ok(publicState.players.p1.board.some(entry => entry?.name === card.name), card.name);
     }
 } finally {
     console.log = originalLog;
@@ -183,4 +184,216 @@ console.log(`Snapshot JSON (UTF-8): empty boards ${measure(initialPlayer, initia
     assert.equal(clamped.players.p1.leaderEffects.length, 8);
     assert.equal(clamped.players.p1.leaderEffects[0].length, 40);
     console.log('PASS: TSUBUMARU class, combo count and leader effects reach spectators (clamped)');
+}
+
+// 便1: 写し v2（別名・手札・ログ）と演出の出来事（SPECTATE_FX）
+{
+    const {
+        createSpectatorAliases, createSpectatorFx, createSpectatorFxGate, sanitizeSpectatorFx, sanitizeSpectatorSnapshot,
+        redactHandLog, MAX_SPECTATOR_FX_PER_SECOND
+    } = await import('../src/network/spectatorSnapshot.ts');
+    const SEED = 424242;
+    const quiet = console.log;
+    console.log = () => {};
+    let game;
+    let beforePlay;
+    let played;
+    const alias = createSpectatorAliases();
+    try {
+        game = initializeGame('ホスト', 'AJA', 'ゲスト', 'SENKA', SEED);
+        const host = game.players.p1;
+        host.pp = host.maxPp = 10;
+        const deck = [...host.hand, ...host.deck];
+        const cats = deck.find(card => card.name === '茶トラ');
+        const follower = deck.find(card => card !== cats && card.type === 'FOLLOWER' && card.cost <= 4);
+        host.hand = [cats, follower];
+        host.deck = deck.filter(card => card !== cats && card !== follower);
+        game = gameReducer(game, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: cats.instanceId } });
+        while (game.pendingEffects.length) {
+            game = gameReducer(game, { type: 'RESOLVE_EFFECT', playerId: game.pendingEffects[0].sourcePlayerId, payload: {} });
+        }
+        // 手札を見せる部屋: 手札に居る時から別名を振る
+        beforePlay = createSpectatorSnapshot(game, 1, 'normal', true, { alias, handsVisible: true });
+        played = follower;
+        const cardIndex = game.players.p1.hand.findIndex(card => card.instanceId === follower.instanceId);
+        game = gameReducer(game, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex, instanceId: follower.instanceId } });
+    } finally {
+        console.log = quiet;
+    }
+    assert.ok(game.logs.some(line => / は .+ を手札に加えた/.test(line)), 'the engine logged the name of a card added to the hand');
+
+    const secrets = new Set();
+    for (const side of Object.values(game.players)) {
+        for (const card of [...side.hand, ...side.deck, ...side.graveyard, ...side.board]) {
+            if (!card) continue;
+            if (card.instanceId) secrets.add(card.instanceId);
+            if (card.id && card.id !== card.name && !/^c_/.test(card.id)) secrets.add(card.id);
+        }
+    }
+    assert.ok([...secrets].some(id => id.startsWith('token_')), 'a seeded token ID exists in the real state');
+    const assertNoSecrets = (wire, label) => {
+        for (const marker of ['PRIVATE_', 'rngSeed', String(SEED), 'lastHash', 'pendingEffects', 'netOutbox', '"deck":']) {
+            assert.equal(wire.includes(marker), false, `${label}: ${marker}`);
+        }
+        assert.equal(/_c\d/.test(wire), false, `${label}: deck position pattern`);
+        for (const id of secrets) assert.equal(wire.includes(`"${id}"`), false, `${label}: ${id}`);
+    };
+
+    const shown = createSpectatorSnapshot(game, 1, 'normal', true, { alias, handsVisible: true });
+    const hidden = createSpectatorSnapshot(game, 1, 'normal', true, { handsVisible: false });
+    const shownWire = JSON.stringify(shown);
+    const hiddenWire = JSON.stringify(hidden);
+    assertNoSecrets(shownWire, 'hands shown');
+    assertNoSecrets(hiddenWire, 'hands hidden');
+    assertNoSecrets(JSON.stringify(beforePlay), 'before play');
+
+    // オフ: 手札の中身も別名も無く、ログから手札のカード名が消える
+    assert.equal(hidden.v, 2);
+    assert.equal(hidden.handsVisible, false);
+    assert.equal(hiddenWire.includes('"hand":'), false);
+    assert.equal(hidden.players.p1.handCount, game.players.p1.hand.length);
+    assert.ok(hidden.logs.length > 0 && hidden.logs.length <= 30);
+    assert.equal(hidden.logs.some(line => / は .+ を手札に加えた/.test(line)), false, 'hidden logs keep no hand card names');
+    assert.ok(hidden.logs.some(line => line === 'ホスト はカードを手札に加えた'));
+    for (const card of game.players.p1.hand) {
+        if (!game.players.p1.board.some(entry => entry?.name === card.name)) {
+            assert.equal(hiddenWire.includes(card.name), false, `hidden hand card ${card.name}`);
+        }
+    }
+    assert.equal(redactHandLog('ホスト は 茶トラ を手札に加えた（コスト-1）'), 'ホスト はカードを手札に加えた');
+    assert.equal(redactHandLog('茶トラ のコストが2下がった（手札で働く）'), '手札のカードのコストが2下がった（手札で働く）');
+    assert.equal(redactHandLog('ゲスト のターン'), 'ゲスト のターン');
+
+    // オン: 両方の手札の名前が届き、手札 → 盤面で別名が変わらない
+    assert.equal(shown.handsVisible, true);
+    assert.deepEqual(shown.players.p1.hand.map(card => card.name), game.players.p1.hand.map(card => card.name));
+    assert.deepEqual(shown.players.p2.hand.map(card => card.name), game.players.p2.hand.map(card => card.name));
+    assert.ok(shown.players.p1.hand.every(card => /^c\d+$/.test(card.alias)));
+    const handAlias = beforePlay.players.p1.hand.find(card => card.name === played.name).alias;
+    const boardCard = shown.players.p1.board.find(card => card.name === played.name);
+    assert.equal(boardCard.alias, handAlias, 'hand -> board keeps the alias');
+    assert.equal(typeof boardCard.canAttack, 'boolean');
+    assert.equal(boardCard.turnPlayed, game.turnCount);
+    assert.ok(shown.logs.some(line => / は .+ を手札に加えた/.test(line)), 'shown logs keep the names');
+    for (const key of ['evolutionsUsed', 'canEvolveThisTurn', 'extraPpUsedEarly', 'extraPpUsedLate']) {
+        assert.ok(key in shown.players.p1, key);
+    }
+
+    // 写しの sanitize: 往復で中身が保たれ、2 回目は変わらない
+    const relayed = sanitizeSpectatorSnapshot(JSON.parse(shownWire));
+    assert.equal(relayed.v, 2);
+    assert.equal(relayed.handsVisible, true);
+    assert.deepEqual(relayed.players.p1.hand, shown.players.p1.hand);
+    assert.deepEqual(relayed.players.p1.board.map(card => card.alias), shown.players.p1.board.map(card => card.alias));
+    assert.deepEqual(relayed.logs, shown.logs);
+    assert.equal(JSON.stringify(sanitizeSpectatorSnapshot(JSON.parse(JSON.stringify(relayed)))), JSON.stringify(relayed));
+    assert.equal(sanitizeSpectatorSnapshot(JSON.parse(hiddenWire)).players.p1.hand, undefined);
+
+    // 壊れた入力の丸め
+    const evil = JSON.parse(shownWire);
+    evil.v = 1e9;
+    evil.players.p1.hand = Array(50).fill({ alias: '../x', name: 'あ'.repeat(500), cost: -3, instanceId: 'PRIVATE_X' });
+    evil.players.p2.hand = 'nope';
+    evil.players.p1.board[0].alias = 'token_1_2';
+    evil.players.p1.board[0].attacksMade = 1e9;
+    evil.logs = [...Array(100).fill('ロ'.repeat(500)), 7, null];
+    const clamped = sanitizeSpectatorSnapshot(evil);
+    assert.equal(clamped.v, 99);
+    assert.equal(clamped.players.p1.hand.length, 20);
+    assert.deepEqual(clamped.players.p1.hand[0], { alias: '', name: 'あ'.repeat(40), cost: 0 });
+    assert.equal(clamped.players.p2.hand, undefined);
+    assert.equal(clamped.players.p1.board[0].alias, undefined);
+    assert.equal(clamped.players.p1.board[0].attacksMade, 9);
+    assert.equal(clamped.logs.length, 30);
+    assert.ok(clamped.logs.every(line => line.length === 120));
+    assert.equal(JSON.stringify(clamped).includes('PRIVATE_'), false);
+    const sneaky = JSON.parse(shownWire);
+    sneaky.handsVisible = false;
+    assert.equal(sanitizeSpectatorSnapshot(sneaky).players.p1.hand, undefined, 'a hidden room never forwards hands');
+    console.log('PASS: snapshot v2 (aliases, hands shown/hidden, redacted logs, no seed or real IDs, sanitize round trip and clamps)');
+
+    // 出来事: 本物の ID は別名に置き換わり、表と同じ別名を指す
+    const attacker = game.players.p1.board.find(Boolean);
+    const sources = [
+        { kind: 'attack', pid: 'p1', attackerInstanceId: attacker.instanceId, targetIsLeader: true, effectType: 'SLASH', power: 3, counterEffectType: null },
+        { kind: 'play', pid: 'p1', card: game.players.p1.hand[0], targetBoardIndex: 2 },
+        { kind: 'evolve', pid: 'p1', instanceId: attacker.instanceId, useSep: true },
+        { kind: 'effect', effectType: 'BUFF', targetPid: 'p1', targetIndex: 0, targetInstanceId: attacker.instanceId, buff: { atk: 2, hp: -1 } },
+        { kind: 'effect', effectType: 'HEAL', targetPid: 'p2' }
+    ];
+    const fxs = sources.map(source => createSpectatorFx(source, alias));
+    const fxWire = JSON.stringify(fxs);
+    assertNoSecrets(fxWire, 'fx');
+    assert.equal(fxs[0].attacker, shown.players.p1.board.find(card => card.name === attacker.name).alias);
+    assert.equal(fxs[1].card.alias, shown.players.p1.hand[0].alias);
+    assert.equal(fxs[2].card, fxs[0].attacker);
+    assert.deepEqual(fxs[3].buff, { atk: 2, hp: -1 });
+    assert.equal(fxs[4].targetIndex, -1);
+    for (const fx of fxs) assert.equal(JSON.stringify(sanitizeSpectatorFx(JSON.parse(JSON.stringify(fx)))), JSON.stringify(fx));
+    // 送れない物は作らない
+    assert.equal(createSpectatorFx({ kind: 'attack', pid: 'p1', targetIsLeader: true, power: 1 }, alias), undefined);
+    assert.equal(createSpectatorFx({ kind: 'attack', pid: 'p1', attackerInstanceId: attacker.instanceId, targetIsLeader: false, power: 1 }, alias), undefined);
+    assert.equal(createSpectatorFx({ kind: 'effect', effectType: 'NUKE', targetPid: 'p1' }, alias), undefined);
+    assert.equal(createSpectatorFx({ kind: 'effect', effectType: 'HEAL', targetPid: '' }, alias), undefined);
+
+    // FX の sanitize: pid・種類・効果の種類は許可リスト、別名は c+数字、数は丸める
+    for (const bad of [
+        null, 'x', { kind: 'boom' }, { kind: 'attack', pid: 'p3', attacker: 'c1', targetIsLeader: true },
+        { kind: 'attack', pid: 'p1', attacker: 'token_9', targetIsLeader: true },
+        { kind: 'attack', pid: 'p1', attacker: 'c1', targetIsLeader: false },
+        { kind: 'evolve', pid: 'p2', card: 'c1234567' },
+        { kind: 'effect', effectType: 'EVIL', targetPid: 'p1' },
+        { kind: 'play', pid: 'p1', card: { alias: 'zz', name: 'x', cost: 1 } }
+    ]) assert.equal(sanitizeSpectatorFx(bad), undefined, JSON.stringify(bad));
+    assert.deepEqual(sanitizeSpectatorFx({
+        kind: 'effect', effectType: 'BUFF', targetPid: 'p2', targetIndex: 99, target: 'c3', buff: { atk: 1e9, hp: -1e9 }, extra: 'PRIVATE_'
+    }), { kind: 'effect', effectType: 'BUFF', targetPid: 'p2', targetIndex: -1, target: 'c3', buff: { atk: 99, hp: -99 } });
+    assert.deepEqual(sanitizeSpectatorFx({
+        kind: 'attack', pid: 'p1', attacker: 'c1', targetIsLeader: true, target: 'c2', effectType: 'EVIL', power: 1e9, counterEffectType: 'FIRE'
+    }), { kind: 'attack', pid: 'p1', attacker: 'c1', targetIsLeader: true, target: undefined, effectType: undefined, power: 99, counterEffectType: 'FIRE' });
+
+    // 中継の関所: 知らない別名は捨て、出たばかりのカードは通し、1 秒 40 件を超えたら捨てる
+    const gate = createSpectatorFxGate();
+    gate.remember(relayed);
+    const known = relayed.players.p1.board[0].alias;
+    assert.ok(gate.accept({ kind: 'evolve', pid: 'p1', card: known }, 0));
+    assert.equal(gate.accept({ kind: 'evolve', pid: 'p1', card: 'c999' }, 0), undefined);
+    assert.ok(gate.accept({ kind: 'play', pid: 'p2', card: { alias: 'c998', name: '新顔', cost: 1 } }, 0));
+    assert.ok(gate.accept({ kind: 'attack', pid: 'p2', attacker: 'c998', targetIsLeader: false, target: known }, 0));
+    // 4 件（捨てた 1 件も数える）の後、同じ 1 秒で通るのは残りの 36 件だけ
+    let passed = 0;
+    for (let i = 0; i < 100; i++) if (gate.accept({ kind: 'effect', effectType: 'HEAL', targetPid: 'p1' }, 500)) passed++;
+    assert.equal(passed, MAX_SPECTATOR_FX_PER_SECOND - 4, 'only 40 events per second');
+    assert.ok(gate.accept({ kind: 'effect', effectType: 'HEAL', targetPid: 'p1' }, 1000), 'the next second opens again');
+    gate.remember({ ...relayed, round: relayed.round + 1, players: { p1: { ...relayed.players.p1, board: [], hand: [] }, p2: { ...relayed.players.p2, board: [], hand: [] } } });
+    assert.equal(gate.accept({ kind: 'evolve', pid: 'p1', card: known }, 1000), undefined, 'a new round forgets old aliases');
+    console.log('PASS: SPECTATE_FX (aliases match the snapshot, no real IDs, sanitize allowlists, relay gate)');
+
+    // 満杯の写し: 盤面 5+5・手札 9+9（見せる）・墓地 60+60・ログ 30 行でも 8KB 以下
+    const pool = [...game.players.p1.deck, ...game.players.p2.deck];
+    const followers = pool.filter(card => card.type === 'FOLLOWER');
+    const toBoard = card => ({ ...card, currentAttack: 12, currentHealth: 12, maxHealth: 12, canAttack: true, attacksMade: 1,
+        turnPlayed: 20, hasEvolved: true, hasBarrier: true, baseAttack: 10, baseHealth: 10, hadStealth: true });
+    const fullState = (names, logs) => {
+        const side = id => ({
+            ...game.players[id],
+            hand: names.slice(0, 9).map((card, i) => ({ ...card, instanceId: `${id}_hand_${i}` })),
+            board: [...followers].sort((a, b) => (b.passiveAbilities?.length ?? 0) - (a.passiveAbilities?.length ?? 0))
+                .slice(0, 5).map((card, i) => toBoard({ ...card, instanceId: `${id}_board_${i}` })),
+            graveyard: Array.from({ length: 60 }, (_, i) => names[i % names.length]),
+            leaderEffects: [{ id: 'hamuchan_storm', description: '' }]
+        });
+        return { ...game, turnCount: 20, players: { p1: side('p1'), p2: side('p2') }, logs };
+    };
+    const bytes = (state, handsVisible) => Buffer.byteLength(JSON.stringify(createSpectatorSnapshot(state, 1, 'normal', true, { handsVisible })), 'utf8');
+    // 山札のカードを順に（ふつうの名前の長さ）、ログはエンジンの書き方の長めの行
+    const typicalLogs = Array.from({ length: 30 }, (_, i) => `${pool[i].name} の効果で ${pool[i + 1].name} に 5 ダメージを与えた`);
+    const typical = fullState(pool, typicalLogs);
+    const fullBytes = bytes(typical, true);
+    assert.ok(fullBytes <= 8 * 1024, `full snapshot ${fullBytes} bytes`);
+    // 参考: いちばん長い名前だけ・ログ 30 行すべて 120 字（現実には無い上限）
+    const longest = [...pool].sort((a, b) => b.name.length - a.name.length);
+    const worst = bytes(fullState(longest.slice(0, 9), Array(30).fill('ロ'.repeat(120))), true);
+    console.log(`PASS: full snapshot v2 ${fullBytes} bytes with hands shown, ${bytes(typical, false)} bytes hidden (limit 8192); ` +
+        `worst case (longest names, 120-char logs) ${worst} bytes`);
 }

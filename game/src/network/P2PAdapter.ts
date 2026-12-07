@@ -23,6 +23,8 @@ export class P2PAdapter implements NetworkAdapter {
     private accepted = false;
     private battleCode?: string;
     public spectatorHub?: SpectatorHub;
+    // 部屋の設定「観戦者に手札を見せる」。ホストはロビーで決め、ゲストは CLASS_INFO で知る
+    public spectatorHandsVisible = false;
     private spectatorCount = 0;
     private readonly spectatorCountListeners = new Set<() => void>();
 
@@ -40,6 +42,7 @@ export class P2PAdapter implements NetworkAdapter {
                 this.setSpectatorCount(count);
                 this.send({ type: 'SPECTATE_COUNT', count });
             });
+            this.spectatorHub.setShowHands(this.spectatorHandsVisible);
         }
         document.addEventListener('visibilitychange', this.onVisibilityChange);
 
@@ -165,6 +168,11 @@ export class P2PAdapter implements NetworkAdapter {
         this.conn = null;
         this.accepted = false;
         conn.close();
+    }
+
+    setSpectatorHandsVisible(visible: boolean): void {
+        this.spectatorHandsVisible = visible;
+        this.spectatorHub?.setShowHands(visible);
     }
 
     getBattleInvite(peerId: string): string {

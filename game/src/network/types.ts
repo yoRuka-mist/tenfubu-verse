@@ -11,7 +11,7 @@ export type NetworkMessage =
     | { type: 'STATE_CHECK'; payload: StateCheck }
     | { type: 'BATTLE_EFFECTS'; sequence: number; through: number }
     | { type: 'ACTION'; payload: GameAction; sequence?: number; effectsBefore?: number; request?: number }
-    | { type: 'CLASS_INFO'; playerClass: ClassType }
+    | { type: 'CLASS_INFO'; playerClass: ClassType; spectatorHands?: boolean }
     | { type: 'PLAYER_INFO'; playerName: string; playerClass: ClassType; playerId?: string; rating?: number }
     | { type: 'INIT_GAME'; payload: GameState }
     | { type: 'EVOLVE_ANIM'; payload: { playerId: string; followerIndex: number; useSep: boolean; targetId?: string; instanceId?: string } }
