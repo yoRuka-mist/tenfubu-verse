@@ -5982,8 +5982,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const spectatorDrawnSeqRef = useRef(spectatorSync.seq);
     useEffect(() => {
         if (!isSpectator) return;
-        spectatorDrawnSeqRef.current = spectatorSync.seq;
-        for (const fx of spectatorFxQueueRef.current.release(spectatorSync.seq)) spectatorHandlersRef.current.fx(fx);
+        const seq = spectatorSync.seq;
+        // 表示用の盤面（useVisualBoard）は、この描画の effect で更新を予約して次の描画で DOM と参照に入る。
+        // 2 フレーム待ってから出すと、出したばかりのカードの要素と visual*BoardRef がそろっている
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (seq > spectatorDrawnSeqRef.current) spectatorDrawnSeqRef.current = seq;
+            for (const fx of spectatorFxQueueRef.current.release(seq)) spectatorHandlersRef.current.fx(fx);
+        }));
     }, [isSpectator, spectatorSync.seq]);
     const spectateFeed = spectate?.feed;
     useEffect(() => {
