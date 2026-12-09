@@ -4,7 +4,8 @@ import { CARD_POOL, DECK_SIZE } from './cardPool.ts';
 
 // ===== デッキの保存（Ver 2.0 デッキ構築・localStorage） =====
 // クラスごとに名前付きのデッキを MAX_DECKS_PER_CLASS 個まで保存し、クラスごとに「使うデッキ」を 1 つ選べる。
-// 読み込む時に毎回 validateDeck で確かめ、壊れている・決まりを満たさないデッキは無い物として扱う（使うデッキなら既定に戻る）。
+// 読み込む時に毎回 validateDeck で確かめ、決まりを満たさないデッキは対戦に使わない（使うデッキなら既定に戻る）。
+// 形が正しければ一覧（listAllDecks）には『要修正』として理由つきで出し、開いて直す・消すができる。形が壊れた物だけ出さない。
 // 保存した中身は消さない（決まりが変わって違反になったデッキも、決まりが戻れば使える）。
 
 export interface SavedDeck {
@@ -162,7 +163,15 @@ export interface DeckEntry extends SavedDeck {
     count: number;
     /** 決まりを全部満たしていて対戦に使える */
     complete: boolean;
+    /** 要修正の理由（入れられないカード・枚数の上限こえ・41 枚以上）。作りかけ（40 枚に足りないだけ）は空 */
+    problems: string[];
 }
+
+/** 形だけの確かめ（カードの ID は文字列・枚数は 1 以上の整数）。決まりは見ない */
+const isDeckShape = (list: unknown): list is DeckList => Array.isArray(list) && list.length <= 200 && list.every(entry => {
+    const { cardId, count } = (entry ?? {}) as { cardId?: unknown; count?: unknown };
+    return typeof cardId === 'string' && typeof count === 'number' && Number.isInteger(count) && count >= 1;
+});
 
 const countCards = (cards: DeckList): number => cards.reduce((sum, entry) => sum + entry.count, 0);
 
@@ -190,17 +199,41 @@ export function validateDraft(cls: ClassType, list: unknown): { ok: boolean; err
     return { ok: errors.length === 0, errors };
 }
 
-/** クラスの保存済みデッキ全部（作りかけも含む。新しく直した順）。壊れている物は出さない */
+/** クラスの保存済みデッキ全部（作りかけ・要修正も含む。新しく直した順）。形が壊れている物だけ出さない */
 export function listAllDecks(cls: ClassType): DeckEntry[] {
     return readStore().decks
-        .filter(deck => deck.cls === cls && validateDraft(cls, deck.cards).ok)
+        .filter(deck => deck.cls === cls && isDeckShape(deck.cards))
         .sort((a, b) => b.updatedAt - a.updatedAt)
-        .map(deck => ({
-            ...deck,
-            cards: deck.cards.map(e => ({ cardId: e.cardId, count: e.count })),
-            count: countCards(deck.cards),
-            complete: isUsable(deck),
-        }));
+        .map(deck => {
+            const count = countCards(deck.cards);
+            const check = validateDeck(cls, deck.cards);
+            // 40 枚に足りないだけなら作りかけ（要修正ではない）
+            const problems = check.errors.filter(error => !(count < DECK_SIZE && error.startsWith(`デッキは${DECK_SIZE}枚ちょうど`)));
+            return {
+                ...deck,
+                cards: deck.cards.map(e => ({ cardId: e.cardId, count: e.count })),
+                count,
+                complete: check.ok,
+                problems,
+            };
+        });
+}
+
+/**
+ * 使うデッキが対戦に使えなくなっていた（決まりの変更・作りかけに戻した）クラスを返し、そのクラスを既定のデッキに戻す。
+ * 戻した事を画面で 1 回だけ知らせるため、返すのは 1 回だけ（デッキ自体は消さない。一覧に要修正で残る）
+ */
+export function takeInvalidActiveDecks(): { cls: ClassType; name: string }[] {
+    const store = readStore();
+    const taken: { cls: ClassType; name: string }[] = [];
+    for (const [cls, id] of Object.entries(store.active) as [ClassType, string][]) {
+        const deck = store.decks.find(d => d.id === id && d.cls === cls);
+        if (deck && isUsable(deck)) continue;
+        delete store.active[cls];
+        if (deck) taken.push({ cls, name: deck.name });
+    }
+    if (Object.keys(store.active).length !== Object.keys(readStore().active).length) writeStore(store);
+    return taken;
 }
 
 /** 作りかけでも保存する（40 枚そろっていれば saveDeck と同じ結果）。入れられないカード・上限こえは保存しない */

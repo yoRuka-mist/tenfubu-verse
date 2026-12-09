@@ -92,6 +92,24 @@ export function countsFromList(cards: DeckList, allowed?: ReadonlySet<string>): 
     return counts;
 }
 
+/**
+ * 決まりに合わせて直したデッキ（要修正のデッキを開いた時）。そのクラスに入れられないカードを外し、上限を超えた枚数を減らし、
+ * 40 枚を超えた分を後ろから外す。removed は外した枚数
+ */
+export function fitDeckToRules(cls: ClassType, cards: DeckList): { cards: DeckList; removed: number } {
+    let removed = 0;
+    let total = 0;
+    const fitted: DeckList = [];
+    for (const [cardId, count] of countsFromList(cards)) {
+        const affiliation = Object.prototype.hasOwnProperty.call(CARD_POOL, cardId) ? CARD_POOL[cardId] : undefined;
+        const allowed = affiliation === cls || affiliation === 'NEUTRAL' ? Math.min(count, getDeckLimit(cardId), DECK_SIZE - total) : 0;
+        removed += count - allowed;
+        total += allowed;
+        if (allowed > 0) fitted.push({ cardId, count: allowed });
+    }
+    return { cards: fitted, removed };
+}
+
 /** デッキの中身の署名（行の順番・行の分け方が違っても、中身が同じなら同じ）。中身が変わった事を見分けるのに使う */
 export function deckSignature(cards: DeckList): string {
     return [...countsFromList(cards)].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([cardId, count]) => `${cardId}*${count}`).join(',');

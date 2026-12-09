@@ -21,6 +21,7 @@ interface Tile {
     id: string | null; // null = 既定のデッキ
     name: string;
     cards: DeckList;
+    problems?: string[]; // 要修正の理由（決まりが変わって違反になった保存デッキ）
 }
 
 /**
@@ -77,19 +78,22 @@ export const DeckSelectPanel: React.FC<{
                             const sum = summarize(tile.cards);
                             const short = DECK_SIZE - sum.count;
                             const inUse = cls === activeClass && tile.id === activeId;
+                            const fix = (tile.problems?.length ?? 0) > 0; // 要修正: 開いて直す・消すはできる。対戦には使えない
                             return (
                                 <div key={tile.id ?? 'default'} className={`v-tile${inUse ? ' on' : ''}`} style={{ animationDelay: `${index * 0.04}s` }}>
                                     {inUse && <div className="tag t">使用中</div>}
+                                    {fix && <div className="tag t fix">要修正</div>}
                                     <div className="art" style={{ backgroundImage: sum.face ? `url(${assetUrl(cardImage(sum.face))})` : undefined }} />
                                     <div className="inf">
                                         <div className="dn t">{tile.name}</div>
+                                        {fix && <div className="why" title={tile.problems!.join(' / ')}>{tile.problems![0]}</div>}
                                         <div className="row">
                                             <div className={`cnt t${short > 0 ? ' short' : ''}`}>{sum.count}<small>/{DECK_SIZE}</small></div>
                                             <Curve curve={sum.curve} />
                                         </div>
                                         <div className="acts">
-                                            <button type="button" className={`v-btn use${inUse ? ' lit' : ''}`} disabled={short > 0 || inUse} onClick={() => use(tile)}>
-                                                {inUse ? '使用中' : short > 0 ? `あと ${short} 枚` : 'これを使う'}
+                                            <button type="button" className={`v-btn use${inUse ? ' lit' : ''}`} disabled={fix || short > 0 || inUse} onClick={() => use(tile)}>
+                                                {inUse ? '使用中' : fix ? '要修正' : short > 0 ? `あと ${short} 枚` : 'これを使う'}
                                             </button>
                                             {tile.id !== null
                                                 ? <button type="button" className="v-btn ed" aria-label="編集" onClick={() => onEdit({ cls, id: tile.id!, name: tile.name, cards: tile.cards })}><Icon name="edit" /></button>

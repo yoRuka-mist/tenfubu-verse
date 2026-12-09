@@ -5,7 +5,7 @@ import { DECK_SIZE } from '../core/cardPool';
 import { deleteDeck, saveDeckDraft, DECK_NAME_MAX } from '../core/deckStorage';
 import { renderEffectText } from '../components/EffectText';
 import { CLASS_INFO, assetUrl, isPhoneLayout, useV2Rem } from '../ui/classInfo';
-import { canAdd, cardById, countsFromList, cardImage, isClassCard, isExpansion, isRestricted, poolFor, sortedEntries, summarize } from '../ui/deckUtil';
+import { canAdd, cardById, countsFromList, fitDeckToRules, cardImage, isClassCard, isExpansion, isRestricted, poolFor, sortedEntries, summarize } from '../ui/deckUtil';
 import { Curve } from '../ui/Curve';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { Icon } from '../ui/Icon';
@@ -42,13 +42,15 @@ export const DeckBuilderScreen: React.FC<{
     // 拡張パックのカードが 1 枚でもあれば「基本｜拡張」の絞り込みを出す
     const hasExpansion = useMemo(() => pool.some(isExpansion), [pool]);
 
-    const [counts, setCounts] = useState<Map<string, number>>(() => countsFromList(target.cards, poolIds));
+    // 要修正のデッキ（決まりが変わって違反になった物）は、開いた時に決まりに合わせて外す（保存するまで元の保存は変わらない）
+    const [fitted] = useState(() => fitDeckToRules(cls, target.cards));
+    const [counts, setCounts] = useState<Map<string, number>>(() => countsFromList(fitted.cards, poolIds));
     const [name, setName] = useState(target.name);
     const [editingName, setEditingName] = useState(false);
     const [deckId, setDeckId] = useState(target.id);
     const snapshot = (n: string, c: ReadonlyMap<string, number>) => JSON.stringify([n, [...c].filter(([, v]) => v > 0).sort()]);
     // 新しいデッキ（まだ保存していない）は、最初から「保存していない変更あり」
-    const [savedSnapshot, setSavedSnapshot] = useState(() => target.id ? snapshot(target.name, counts) : '');
+    const [savedSnapshot, setSavedSnapshot] = useState(() => target.id ? snapshot(target.name, countsFromList(target.cards)) : '');
     const [changed, setChanged] = useState(false);
 
     const [selId, setSelId] = useState<string>(() => pool.find(card => counts.has(card.id))?.id ?? pool[0]?.id ?? '');
@@ -165,6 +167,10 @@ export const DeckBuilderScreen: React.FC<{
     };
     const leave = () => dirty ? setAsk('leave') : onClose(changed);
 
+    // 要修正のデッキを開いた時: 決まりに合わせて外した事を 1 回知らせる
+    useEffect(() => {
+        if (fitted.removed > 0) say(`決まりに合わせて ${fitted.removed} 枚外しました`);
+    }, [fitted, say]);
     useEffect(() => {
         if (findOpen) findRef.current?.focus();
     }, [findOpen]);

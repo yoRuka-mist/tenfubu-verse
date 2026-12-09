@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 
 const bundle = await build({
     stdin: {
-        contents: "export * from './src/core/engine.ts'; export * from './src/core/cardPool.ts'; export * from './src/core/deckStorage.ts'; export { countsFromList, deckSignature } from './src/ui/deckUtil.ts';",
+        contents: "export * from './src/core/engine.ts'; export * from './src/core/cardPool.ts'; export * from './src/core/deckStorage.ts'; export { countsFromList, deckSignature, fitDeckToRules } from './src/ui/deckUtil.ts';",
         resolveDir: fileURLToPath(new URL('..', import.meta.url)),
     },
     bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
@@ -16,7 +16,7 @@ const {
     SENKA_DECK_TEMPLATE, AJA_DECK_TEMPLATE, YORUKA_DECK_TEMPLATE, TSUBUMARU_DECK_TEMPLATE,
     listDecks, saveDeck, deleteDeck, getActiveDeck, getActiveDeckId, setActiveDeck,
     DECK_STORAGE_KEY, MAX_DECKS_PER_CLASS,
-    countsFromList, deckSignature,
+    countsFromList, deckSignature, fitDeckToRules, takeInvalidActiveDecks,
     validateDraft, listAllDecks, saveDeckDraft, getActiveClass, setActiveClass, ACTIVE_CLASS_KEY,
 } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
@@ -253,11 +253,58 @@ try {
         assert.equal(listAllDecks('TSUBUMARU').length, MAX_DECKS_PER_CLASS);
         assert.equal(deleteDeck(draft.deck.id), true);
         assert.equal(listAllDecks('TSUBUMARU').length, MAX_DECKS_PER_CLASS - 1);
-        // 壊れた中身は一覧に出ない
+        // 形は正しいが決まりに違反した中身は『要修正』として一覧に出る（理由つき。対戦には使えない）
         const rawAll = JSON.parse(memory.get(DECK_STORAGE_KEY));
         rawAll.decks[0].cards = [{ cardId: 'c_y', count: 40 }];
         memory.set(DECK_STORAGE_KEY, JSON.stringify(rawAll));
+        all = listAllDecks('TSUBUMARU');
+        assert.equal(all.length, MAX_DECKS_PER_CLASS - 1, '要修正のデッキも一覧に出る');
+        const broken = all.find(d => d.id === rawAll.decks[0].id);
+        assert.equal(broken.complete, false);
+        assert.ok(broken.problems.length > 0 && broken.problems[0].includes('枚まで'), `理由: ${broken.problems}`);
+        // 形が壊れた中身だけは出さない
+        rawAll.decks[0].cards = [{ cardId: 1, count: 'x' }];
+        memory.set(DECK_STORAGE_KEY, JSON.stringify(rawAll));
         assert.equal(listAllDecks('TSUBUMARU').length, MAX_DECKS_PER_CLASS - 2);
+
+        // 決まりが変わって違反になった保存デッキ（旧 AJA: 制限カードのサラ 2 枚）: 一覧に要修正で出て、直す・消すができる
+        memory.clear();
+        {
+            const old = clone(AJA_DECK_TEMPLATE);
+            const sara = old.find(e => e.cardId === 'c_sara');
+            const other = old.find(e => e.cardId !== 'c_sara' && e.count > 1);
+            sara.count += 1; other.count -= 1;
+            assert.equal(total(old), 40);
+            assert.equal(validateDeck('AJA', old).ok, false, '今の決まりでは違反');
+            const raw = { decks: Array.from({ length: MAX_DECKS_PER_CLASS }, (_, i) => ({ id: `old${i}`, name: `旧デッキ${i}`, cls: 'AJA', cards: clone(old), updatedAt: i })), active: { AJA: 'old3' } };
+            memory.set(DECK_STORAGE_KEY, JSON.stringify(raw));
+            const listed = listAllDecks('AJA');
+            assert.equal(listed.length, MAX_DECKS_PER_CLASS, '10 個とも一覧に出る（一覧 0 個なのに保存できない、にならない）');
+            assert.ok(listed.every(d => !d.complete && d.problems.some(p => p.includes('制限カード'))), '要修正の理由は制限カード');
+            assert.equal(listed.every(d => d.count === 40), true);
+            // 使うデッキは既定に戻り、そのことを 1 回だけ知らせる
+            assert.equal(getActiveDeckId('AJA'), null);
+            assert.deepEqual(getActiveDeck('AJA'), AJA_DECK_TEMPLATE);
+            assert.deepEqual(takeInvalidActiveDecks(), [{ cls: 'AJA', name: '旧デッキ3' }]);
+            assert.deepEqual(takeInvalidActiveDecks(), [], '知らせは 1 回だけ');
+            // 開いて直す: 決まりに合わせて外す（サラ 1 枚）。直して保存すると対戦に使える
+            const fit = fitDeckToRules('AJA', old);
+            assert.equal(fit.removed, 1);
+            assert.equal(countsFromList(fit.cards).get('c_sara'), 1);
+            assert.equal(validateDraft('AJA', fit.cards).ok, true, '外した後は作りかけとして保存できる');
+            const fixed = [...fit.cards.map(e => ({ ...e })), ];
+            fixed.find(e => e.cardId === other.cardId).count += 1;
+            const resaved = saveDeckDraft({ id: 'old0', name: '直した', cls: 'AJA', cards: fixed });
+            assert.equal(resaved.ok, true); assert.equal(resaved.deck.id, 'old0');
+            assert.equal(listAllDecks('AJA').find(d => d.id === 'old0').complete, true);
+            assert.equal(setActiveDeck('AJA', 'old0'), true);
+            // 消せば保存枠が空く
+            assert.equal(deleteDeck('old1'), true);
+            assert.equal(saveDeckDraft({ name: '新しい', cls: 'AJA', cards: [] }).ok, true);
+            // 他クラス専用・入れられないカードも外す
+            const mixed = fitDeckToRules('AJA', [{ cardId: 'c_haruka', count: 2 }, { cardId: 'TOKEN_RICE', count: 1 }, { cardId: 'c_sara', count: 3 }]);
+            assert.deepEqual([mixed.removed, mixed.cards], [5, [{ cardId: 'c_sara', count: 1 }]]);
+        }
 
         // 同じカードが 2 行に分かれた保存（validateDeck は許す）を開いても枚数が減らない
         {

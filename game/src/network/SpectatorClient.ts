@@ -5,7 +5,7 @@ import {
     createSpectatorFxGate, sanitizeSpectatorSnapshot, SPECTATOR_CLASSES,
     type SpectatorFx, type SpectatorSnapshot
 } from './spectatorSnapshot';
-import { MAX_SPECTATORS, SPECTATOR_DEPTH, SPECTATOR_FANOUT } from './spectatorTree';
+import { MAX_SPECTATORS, SPECTATOR_DEPTH, SPECTATOR_FANOUT, SPECTATOR_PROTOCOL } from './spectatorTree';
 
 export type SpectatorStatus = 'connecting' | 'watching' | 'reconnecting' | 'full' | 'unavailable' | 'disconnected';
 type Hello = Extract<SpectatorMessage, { type: 'SPECTATE_WELCOME' | 'SPECTATE_REDIRECT' | 'SPECTATE_FULL' }>;
@@ -185,7 +185,7 @@ export class SpectatorClient {
 
     private connectTo(target: string, depth: number): Promise<Hello | undefined> {
         if (this.stopped || !this.peer.open) return Promise.resolve(undefined);
-        const conn = this.peer.connect(target, { reliable: true, metadata: { role: 'spectator' } });
+        const conn = this.peer.connect(target, { reliable: true, metadata: { role: 'spectator', protocol: SPECTATOR_PROTOCOL } });
         if (!conn) return Promise.resolve(undefined);
 
         return new Promise(resolve => {

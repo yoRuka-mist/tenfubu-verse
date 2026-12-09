@@ -264,6 +264,8 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-tile .row { display: flex; align-items: flex-end; gap: .8rem; margin: .3rem 0 .7rem; }
 .v-tile .cnt { font-size: 1.5rem; color: #ffe9a8; } .v-tile .cnt small { font-size: .85rem; color: var(--dim); }
 .v-tile .cnt.short { color: #ff7b86; }
+.v-tile .tag.fix { background: linear-gradient(90deg, #9a6414, #4d3208); }
+.v-tile .why { font-size: .8rem; color: #ff9aa3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px #000; }
 .v-tile .v-curve { height: 2.3rem; }
 .v-tile .acts { display: flex; gap: .5rem; }
 .v-tile .acts .v-btn { height: 2.8rem; font-size: 1.05rem; } .v-tile .acts .use { flex: 1; --c: #e8a93a; min-width: 0; } .v-tile .acts .ed { width: 3.4rem; --c: #8f7fd0; flex: none; }
