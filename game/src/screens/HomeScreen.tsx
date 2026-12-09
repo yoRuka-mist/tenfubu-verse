@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AIDifficulty, AudioSettings, ClassType } from '../core/types';
 import { MOCK_CARDS } from '../core/engine';
 import { DECK_SIZE } from '../core/cardPool';
-import { getActiveClass } from '../core/deckStorage';
+import { getActiveClass, takeInvalidActiveDecks } from '../core/deckStorage';
 import { getAllClassRatings } from '../firebase/playerData';
 import { getRankFromRating, RANK_DISPLAY_NAMES, type ClassRating } from '../firebase/rating';
 import { parseBattleInvite } from '../network/peerConfig';
@@ -158,9 +158,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const [tournamentShowHands, setTournamentShowHands] = useState(() => readStored(SHOW_HANDS_KEY) !== '0');
     const [tournamentId, setTournamentId] = useState('');
     const [tournamentNotice, setTournamentNotice] = useState('');
+    // 使うデッキが対戦に使えなくなって既定に戻った時の知らせ（1 回だけ）
+    const [deckNotice, setDeckNotice] = useState<{ text: string; key: number }>();
     const [randomCardId] = useState(() => MOCK_CARDS[Math.floor(Math.random() * MOCK_CARDS.length)].id);
     const leaveTimer = useRef<ReturnType<typeof setTimeout>>();
 
+    // 読み直すたびに、使えなくなった使うデッキを既定に戻し、あれば短く知らせる（activeDeckInfo より先に）
+    const fallbacks = useMemo(() => takeInvalidActiveDecks(), [deckVersion]);
+    useEffect(() => {
+        if (fallbacks.length) setDeckNotice({ text: `「${fallbacks[0].name}」は要修正のため既定デッキにしました`, key: Date.now() });
+    }, [fallbacks]);
     const activeClass = useMemo(() => getActiveClass(), [deckVersion]);
     const [browseClass, setBrowseClass] = useState<ClassType>(activeClass); // デッキを選ぶ板で開いているクラス
     const deck = useMemo(() => activeDeckInfo(activeClass), [activeClass, deckVersion]);
@@ -273,6 +280,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return (
         <div className="v2" style={{ '--cc': classInfo.color } as React.CSSProperties}>
             <div className={`v-bg ${tab === 'home' ? 'soft' : 'dim'}`} style={{ backgroundImage: `url(${TITLE_BG})` }} />
+            {deckNotice && <div key={deckNotice.key} className="v-toast" role="status">{deckNotice.text}</div>}
 
             <div className="v-tabbody v-fade" key={tab}>
                 {tab === 'home' && <>
