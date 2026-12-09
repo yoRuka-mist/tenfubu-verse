@@ -1,6 +1,6 @@
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { renderEffectText } from '../components/EffectText';
-import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, type DeckList } from '../core/engine';
+import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, matchesCardFilter, defIdOf, type DeckList } from '../core/engine';
 import { getActiveDeck } from '../core/deckStorage';
 import { PROTOCOL_VERSION } from '../network/types';
 import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState } from '../core/types';
@@ -4414,15 +4414,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         playBuffEffectWithSync(targetPid, vIdx, atkBuff, hpBuff, (current.sourceCard as any).instanceId);
                     }
                 } else if (current.effect.targetType === 'ALL_FOLLOWERS') {
-                    // Buff all own followers (with optional conditions like nameIn)
+                    // Buff all own followers (with optional conditions like tag / characterIn)
                     const vBoard = targetPid === currentPlayerId ? visualPlayerBoard : visualOpponentBoard;
                     const board = gameState.players[targetPid].board;
                     const conditions = current.effect.conditions;
                     board.forEach((c) => {
                         if (c) {
                             // Apply conditions if present
-                            if (conditions?.tag && !c.tags?.includes(conditions.tag)) return;
-                            if (conditions?.nameIn && !conditions.nameIn.includes(c.name)) return;
+                            if (!matchesCardFilter(c, conditions)) return;
 
                             const vIdx = vBoard.findIndex(v => v?.instanceId === c.instanceId);
                             if (vIdx !== -1) {
@@ -4438,8 +4437,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     board.forEach((c) => {
                         if (c && c.instanceId !== (current.sourceCard as any).instanceId) {
                             // Apply conditions if present
-                            if (conditions?.tag && !c.tags?.includes(conditions.tag)) return;
-                            if (conditions?.nameIn && !conditions.nameIn.includes(c.name)) return;
+                            if (!matchesCardFilter(c, conditions)) return;
 
                             const vIdx = vBoard.findIndex(v => v?.instanceId === c.instanceId);
                             if (vIdx !== -1) {
@@ -6841,8 +6839,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     if (nearLethalWindow) {
                         const needDamage = Math.max(0, playerHp - currentDamage);
                         // Cards that directly push face damage are prioritized around 9/10T
-                        if (card.id === 'c_senka_knuckler') score += Math.round(148 * aiPolicy.faceBias);
-                        if (card.id === 's_final_cannon') score += Math.round(218 * aiPolicy.faceBias);
+                        if (defIdOf(card) === 'c_senka_knuckler') score += Math.round(148 * aiPolicy.faceBias);
+                        if (defIdOf(card) === 's_final_cannon') score += Math.round(218 * aiPolicy.faceBias);
                         if (card.passiveAbilities?.includes('STORM')) score += Math.round(64 * aiPolicy.faceBias);
                         if (needDamage <= (card.attack || 0) * (card.passiveAbilities?.includes('DOUBLE_ATTACK') ? 2 : 1)) {
                             score += Math.round(170 * aiPolicy.faceBias);
@@ -6850,10 +6848,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     }
 
                     // 8T盞華先切り抑制: 9/10Tリーサル期待が高い時は温存寄り（抑制しすぎない）
-                    if (card.id === 'c_senka_knuckler' && turnCount === 8) {
+                    if (defIdOf(card) === 'c_senka_knuckler' && turnCount === 8) {
                         const hasFollowupBurst = aiHand.some((h: any) =>
-                            h.id === 's_final_cannon' ||
-                            (h.id !== 'c_senka_knuckler' && h.passiveAbilities?.includes('STORM'))
+                            defIdOf(h) === 's_final_cannon' ||
+                            (defIdOf(h) !== 'c_senka_knuckler' && h.passiveAbilities?.includes('STORM'))
                         );
                         const potentialByBoard = currentDamage;
                         const likelyLethalSoon = hasFollowupBurst || playerHp <= potentialByBoard + 8;
@@ -6905,7 +6903,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     }
 
                     // 白ツバキを序〜中盤の除去強要圧として高評価
-                    if (card.id === 'c_white_tsubaki') {
+                    if (defIdOf(card) === 'c_white_tsubaki') {
                         if (turnCount <= 8) {
                             score += Math.round(74 * aiPolicy.whiteTsubakiPriority);
                         } else {
@@ -7182,7 +7180,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             }
                         }
 
-                        if (target.id === 'c_white_tsubaki') {
+                        if (defIdOf(target) === 'c_white_tsubaki') {
                             targetScore += Math.round(28 * aiPolicy.whiteTsubakiAnswer);
                         }
 
