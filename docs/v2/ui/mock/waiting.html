@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>待機・結果（Ver 2.0 の見本）</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+/* 待機（マッチング中・部屋で待つ）はホームの上に重ねる板にまとめる。?m=random | room | result
+   広告・応援の枠は、押せる部品（やめる・再戦）から離した所に置く。対戦中の画面には出さない。 */
+.box { position: absolute; left: 50%; top: 45%; translate: -50% -50%; width: 50rem; padding: 1.5rem 2rem 1.6rem; display: grid; grid-template-columns: 1fr auto 1fr; gap: 1rem 1.5rem; align-items: center; z-index: 3; }
+.box h1 { grid-column: 1 / -1; margin: 0; text-align: center; font-size: 1.8rem; font-weight: 400; color: #8df0a8; }
+.side { display: flex; flex-direction: column; align-items: center; gap: .45rem; }
+.pic { width: 11rem; aspect-ratio: 1; border-radius: .8rem; border: .14rem solid var(--gold); background-size: 190%; background-position: 50% 8%; position: relative; }
+.pic.q { display: grid; place-items: center; background: radial-gradient(circle, #2a2233, #0e0c14); font-size: 4.5rem; color: var(--gold); }
+.pic.q::before { content: ''; position: absolute; inset: 1.2rem; border-radius: 50%; border: .2rem solid transparent; border-top-color: #ffe08a; border-right-color: rgba(255,224,138,.4); animation: spin 1.4s linear infinite; }
+@keyframes spin { to { rotate: 360deg; } }
+.l1 { font-size: 1.3rem; } .l2 { font-size: .9rem; color: var(--dim); }
+.vs { font-size: 3rem; color: #ff6b7f; text-shadow: 0 0 1rem #a31c33; }
+.status { grid-column: 1 / -1; display: flex; justify-content: center; align-items: center; gap: 1rem; font-size: 1.05rem; }
+.status b { font-size: 1.5rem; color: #ffe9a8; }
+.cancel { grid-column: 1 / -1; justify-self: center; width: 14rem; height: 3.3rem; font-size: 1.15rem; --c: #888; }
+.roomid { grid-column: 1 / -1; display: flex; justify-content: center; align-items: center; gap: 1rem; }
+.roomid .id { font-size: 3rem; letter-spacing: .25em; color: #ffe9a8; padding: .2rem 1.4rem; border-radius: .6rem; background: rgba(0,0,0,.55); border: 1px solid rgba(232,200,119,.5); }
+.roomid .btn { height: 3.2rem; padding: 0 1.1rem; font-size: 1rem; --c: #4f8fe8; }
+.opts { grid-column: 1 / -1; display: flex; justify-content: center; gap: .8rem; }
+.opts .btn { height: 2.7rem; padding: 0 1rem; font-size: .95rem; --c: #9a5fe0; }
+.ad-side { position: absolute; right: 2rem; top: 50%; translate: 0 -55%; width: 18.75rem; height: 15.6rem; z-index: 3; }
+.ad-top { position: absolute; left: 50%; top: 1.2rem; translate: -50% 0; width: 29.25rem; height: 3.75rem; z-index: 3; }
+.sup { position: absolute; right: 2rem; bottom: 2rem; z-index: 3; }
+.gap { position: absolute; z-index: 3; font-size: .75rem; color: #8df0a8; border-top: 1px dashed #8df0a8; text-align: center; padding-top: .2rem; }
+
+/* 結果 */
+.res-art { position: absolute; left: 0; top: 0; bottom: 0; width: 52%; background-size: cover; background-position: 50% 15%; mask-image: linear-gradient(90deg, #000 62%, transparent); }
+.res { position: absolute; right: 5rem; top: 50%; translate: 0 -50%; width: 36rem; padding: 1.6rem 1.8rem; display: flex; flex-direction: column; gap: 1.1rem; align-items: center; z-index: 3; }
+.res .win { font-size: 5.5rem; line-height: 1; color: #ffe08a; text-shadow: 0 0 1.5rem #e8a93a, 0 .2rem 0 #5b3f18; }
+.res .rate { display: flex; align-items: baseline; gap: 1rem; font-size: 1.1rem; } .res .rate b { font-size: 2.2rem; color: #8df0a8; } .res .rate i { font-style: normal; color: #8df0a8; }
+.res .dk { display: flex; align-items: center; gap: .7rem; padding: .4rem 1.2rem .4rem .5rem; border-radius: 2rem; background: rgba(0,0,0,.5); border: 1px solid rgba(232,200,119,.45); font-size: 1.1rem; }
+.res .dk em { width: 2.4rem; height: 2.4rem; border-radius: 50%; background-size: 250%; background-position: 50% 14%; border: .1rem solid var(--gold); }
+.res .acts { display: flex; gap: .8rem; width: 100%; } .res .acts .btn { flex: 1; height: 3.5rem; font-size: 1.15rem; }
+.ad-res { position: absolute; left: 2rem; bottom: 2rem; width: 29.25rem; height: 3.75rem; z-index: 3; }
+
+@media (max-height: 500px) {
+    .box { width: 54rem; top: 54%; padding: .9rem 1.4rem 1rem; gap: .5rem 1.2rem; }
+    .box h1 { font-size: 1.7rem; } .side { flex-direction: row; gap: .9rem; } .pic { width: 9rem; } .l1 { font-size: 1.5rem; } .l2 { font-size: 1.1rem; }
+    .status { font-size: 1.25rem; } .cancel { height: 4.4rem; font-size: 1.4rem; width: 18rem; }
+    .roomid .id { font-size: 2.6rem; } .roomid .btn { height: 4.4rem; font-size: 1.25rem; } .opts .btn { height: 4.4rem; font-size: 1.2rem; }
+    .ad-side { display: none; } .ad-top { top: .5rem; width: 32rem; height: 5rem; } .sup { right: 1rem; bottom: 1rem; }
+    .res { right: 2rem; width: 38rem; padding: 1rem 1.2rem; gap: .7rem; top: 55%; } .res .win { font-size: 4.6rem; } .res .rate { font-size: 1.3rem; }
+    .res .dk { font-size: 1.3rem; } .res .acts .btn { height: 4.6rem; font-size: 1.35rem; }
+    .ad-res { left: 1rem; bottom: 1rem; width: 32rem; height: 5rem; }
+}
+</style>
+</head>
+<body>
+<div class="stage">
+    <div class="bg dim"></div>
+    <div id="app"></div>
+</div>
+<script src="common.js"></script>
+<script>
+const m = q.get('m') || 'random', C = CLASSES.SENKA, D = DECKS.SENKA[0];
+const me = `<div class="side"><div class="pic" style="background-image:url(${C.leader})"></div><div><div class="l1 t">${D.name}</div><div class="l2">ゲスト ・ ${C.name}</div></div></div>`;
+const foe = `<div class="side"><div class="pic q t">？</div><div><div class="l1 t">さがし中</div><div class="l2">&nbsp;</div></div></div>`;
+const app = document.getElementById('app');
+if (m === 'random') app.innerHTML = `
+    <div class="adslot ad-top">広告の枠（スマホ 320×50 ／ PC 468×60）</div>
+    <div class="adslot ad-side">広告の枠 300×250<br>（PC だけ）</div>
+    <section class="box panel gem rise"><h1 class="t">ランダムマッチ ・ カジュアル</h1>${me}<div class="vs t">VS</div>${foe}
+        <div class="status">対戦相手を探しています <b class="t">0:12</b></div><button class="btn cancel">やめる</button></section>`;
+else if (m === 'room') app.innerHTML = `
+    <div class="adslot ad-top">広告の枠（スマホ 320×50 ／ PC 468×60）</div>
+    <section class="box panel gem rise"><h1 class="t" style="color:#8fc1ff">ルームマッチ ・ 部屋で待つ</h1>
+        <div class="roomid"><div class="id t">482 913</div><button class="btn">${ic('copy')}IDをコピー</button></div>
+        ${me}<div class="vs t">VS</div>${foe}
+        <div class="opts"><button class="btn">${ic('eye')}観戦用IDをコピー</button><button class="btn lit">${ic('eye')}観戦者に手札を見せる</button></div>
+        <button class="btn cancel">部屋を閉じる</button></section>
+    <button class="btn support sup">${ic('heart')}応援する</button>`;
+else app.innerHTML = `
+    <div class="res-art" style="background-image:url(${ASSET}/leaders/senka_win.png)"></div>
+    <section class="res panel gem rise"><div class="win t">WIN</div>
+        <div class="rate">レート <b class="t">1,218</b><i>▲ 18</i></div>
+        <div class="dk"><em style="background-image:url(${C.leader})"></em>${D.name}</div>
+        <div class="acts"><button class="btn lit" style="--c:#e8a93a">もう一度</button><button class="btn" style="--c:#c9a24d">${ic('swap')}デッキ</button><button class="btn" style="--c:#888">${ic('home')}ホーム</button></div></section>
+    <div class="adslot ad-res">広告の枠（スマホ 320×50 ／ PC 468×60）</div>
+    <button class="btn support" style="position:absolute;left:2rem;top:1.5rem;z-index:3">${ic('heart')}応援する</button>`;
+</script>
+</body>
+</html>

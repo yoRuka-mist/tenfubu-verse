@@ -1,12 +1,10 @@
 import { useState, useRef, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { TitleScreen } from './screens/TitleScreen';
-import { ClassSelectScreen } from './screens/ClassSelectScreen';
 import { LobbyScreen } from './screens/LobbyScreen';
 import { MatchmakingScreen } from './screens/MatchmakingScreen';
 import { GameScreen } from './screens/GameScreen';
 import { RegisterScreen } from './screens/RegisterScreen';
 import { LoginScreen } from './screens/LoginScreen';
-import { ProfileScreen } from './screens/ProfileScreen';
 import { ClassType, AIDifficulty, AudioSettings } from './core/types';
 import { bgmPath, titleBgm } from './audio/bgmCatalog';
 import { NetworkAdapter } from './network/types';
@@ -16,6 +14,7 @@ import { TournamentClient } from './network/TournamentClient';
 import { RESULT_SHOW_MS, type TournamentSession, type TournamentSize, type TournamentView } from './network/tournament';
 import { signInAnonymousUser, onAuthStateChange, logOut } from './firebase/auth';
 import { getOrCreatePlayerData } from './firebase/playerData';
+import { setActiveClass } from './core/deckStorage';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
 const getAssetUrl = (path: string): string => {
@@ -54,8 +53,8 @@ const loadAudioSettings = (): AudioSettings => {
     }
 };
 
-type Screen = 'TITLE' | 'CLASS_SELECT' | 'LOBBY' | 'MATCHMAKING' | 'GAME' | 'SPECTATE' |
-                'REGISTER' | 'LOGIN' | 'PROFILE' | 'TOURNAMENT';
+type Screen = 'TITLE' | 'LOBBY' | 'MATCHMAKING' | 'GAME' | 'SPECTATE' |
+                'REGISTER' | 'LOGIN' | 'TOURNAMENT';
 
 /** ホームから大会を始める: 開く（主催）・参加・観戦 */
 export type TournamentRequest =
@@ -301,6 +300,8 @@ function App() {
         setOpponentPlayerId(undefined);
         setOpponentRating(undefined);
         setSelectedClass(deckType);
+        // 結果の画面でクラスを変えて探し直したら、ホームの「使うデッキ」もそのクラスにする
+        setActiveClass(deckType);
         setCurrentScreen('MATCHMAKING');
     }, []);
 
@@ -434,7 +435,7 @@ function App() {
 
         if (!audioSettings.bgmEnabled) {
             audio.pause();
-        } else if (audio.paused && (currentScreen === 'TITLE' || currentScreen === 'CLASS_SELECT')) {
+        } else if (audio.paused && (currentScreen === 'TITLE' || currentScreen === 'LOBBY' || currentScreen === 'MATCHMAKING' || currentScreen === 'TOURNAMENT')) {
             audio.play().catch(() => {});
         }
     }, [audioSettings.bgm, audioSettings.bgmEnabled, currentScreen]);
@@ -444,7 +445,7 @@ function App() {
         const audio = titleBgmRef.current;
         if (!audio) return;
 
-        if (currentScreen === 'TITLE' || currentScreen === 'CLASS_SELECT' || currentScreen === 'LOBBY' || currentScreen === 'TOURNAMENT') {
+        if (currentScreen === 'TITLE' || currentScreen === 'LOBBY' || currentScreen === 'MATCHMAKING' || currentScreen === 'TOURNAMENT') {
             // Play title BGM on title, class select, match type select, and lobby screens if enabled
             if (audio.paused && audioSettings.bgmEnabled) {
                 audio.play().catch(() => {
@@ -462,7 +463,7 @@ function App() {
     useEffect(() => {
         const handleClick = () => {
             const audio = titleBgmRef.current;
-            if (audio && audio.paused && audioSettings.bgmEnabled && (currentScreen === 'TITLE' || currentScreen === 'CLASS_SELECT' || currentScreen === 'LOBBY' || currentScreen === 'TOURNAMENT')) {
+            if (audio && audio.paused && audioSettings.bgmEnabled && (currentScreen === 'TITLE' || currentScreen === 'LOBBY' || currentScreen === 'MATCHMAKING' || currentScreen === 'TOURNAMENT')) {
                 audio.play().catch(() => {});
             }
         };
@@ -478,43 +479,19 @@ function App() {
         // ホーム画面からゲームを開始したら、returnToHomeフラグをリセット
         setReturnToHome(false);
 
-        // classTypeが指定されている場合は、ClassSelectScreenをスキップ
-        if (classType) {
-            setSelectedClass(classType);
-            // 直接適切な画面に遷移
-            if (mode === 'CPU') {
-                // 新しいゲームセッションを開始（GameScreenをリマウント）
-                setGameSessionId(prev => prev + 1);
-                setCurrentScreen('GAME');
-            } else if (mode === 'CASUAL_MATCH' || mode === 'RANKED_MATCH') {
-                setCurrentScreen('MATCHMAKING');
-            } else {
-                // HOST/JOIN → ロビー画面へ
-                setCurrentScreen('LOBBY');
-            }
-        } else {
-            // classTypeが指定されていない場合は従来通りClassSelectScreenへ
-            setCurrentScreen('CLASS_SELECT');
-        }
-    }, []);
-
-    const startGame = useCallback((cls: ClassType) => {
-        setSelectedClass(cls);
-        // CPU mode: go directly to game
-        // CASUAL_MATCH/RANKED_MATCH: go to matchmaking screen
-        // HOST/JOIN mode: go to lobby first to wait for connection
-        if (gameMode === 'CPU') {
+        // クラスはホームの「使うデッキ」で決まっている（クラスだけを選ぶ画面は無い）
+        if (classType) setSelectedClass(classType);
+        if (mode === 'CPU') {
             // 新しいゲームセッションを開始（GameScreenをリマウント）
             setGameSessionId(prev => prev + 1);
             setCurrentScreen('GAME');
-        } else if (gameMode === 'CASUAL_MATCH' || gameMode === 'RANKED_MATCH') {
-            // カジュアル/ランクマッチ → マッチメイキング画面へ
+        } else if (mode === 'CASUAL_MATCH' || mode === 'RANKED_MATCH') {
             setCurrentScreen('MATCHMAKING');
         } else {
-            // HOST/JOIN → ロビー画面へ
+            // HOST/JOIN → 待機（部屋）へ
             setCurrentScreen('LOBBY');
         }
-    }, [gameMode]);
+    }, []);
 
     const backToTitle = useCallback((toHomeScreen: boolean = false) => {
         // Disconnect network if connected
@@ -576,20 +553,6 @@ function App() {
     }, []);
 
     const backFromLogin = useCallback(() => {
-        setCurrentScreen('TITLE');
-    }, []);
-
-    const handleNavigateToProfile = useCallback(() => {
-        setCurrentScreen('PROFILE');
-    }, []);
-
-    const handleProfileUpdateSuccess = useCallback((newName: string) => {
-        setPlayerName(newName);
-        localStorage.setItem('playerName', newName);
-        setCurrentScreen('TITLE');
-    }, []);
-
-    const backFromProfile = useCallback(() => {
         setCurrentScreen('TITLE');
     }, []);
 
@@ -681,32 +644,19 @@ function App() {
                     isAnonymous={isAnonymous}
                     userId={userId}
                     currentPlayerName={playerName}
-                    onPlayerNameUpdate={(newName) => setPlayerName(newName)}
+                    onPlayerNameUpdate={(newName) => {
+                        setPlayerName(newName);
+                        localStorage.setItem('playerName', newName);
+                    }}
                     onNavigateToRegister={handleNavigateToRegister}
                     onNavigateToLogin={handleNavigateToLogin}
-                    onNavigateToProfile={handleNavigateToProfile}
                     onLogout={handleLogout}
-                    returnToHome={returnToHome}
-                />
-            )}
-            {currentScreen === 'CLASS_SELECT' && (
-                <ClassSelectScreen
-                    onSelectClass={startGame}
-                    onBack={() => backToTitle(true)}
-                    gameMode={gameMode}
-                    aiDifficulty={aiDifficulty}
-                    onDifficultyChange={setAiDifficulty}
-                    playerName={playerName}
-                    onPlayerNameChange={(name: string) => {
-                        setPlayerName(name);
-                        localStorage.setItem('playerName', name);
-                    }}
                     timerEnabled={timerEnabled}
-                    onTimerEnabledChange={(enabled: boolean) => {
+                    onTimerEnabledChange={(enabled) => {
                         setTimerEnabled(enabled);
                         localStorage.setItem('timerEnabled', JSON.stringify(enabled));
                     }}
-                    playerId={playerId}
+                    returnToHome={returnToHome}
                 />
             )}
             {currentScreen === 'LOBBY' && (
@@ -715,6 +665,7 @@ function App() {
                     gameMode={gameMode as 'HOST' | 'JOIN'}
                     targetRoomId={roomId}
                     playerClass={selectedClass}
+                    playerName={playerName || 'プレイヤー'}
                     onGameStart={handleLobbyGameStart}
                     onBack={tournament ? backToBracket : () => backToTitle(true)}
                     tournament={tournamentLobby}
@@ -775,14 +726,6 @@ function App() {
                 <LoginScreen
                     onLoginSuccess={handleLoginSuccess}
                     onBack={backFromLogin}
-                />
-            )}
-            {currentScreen === 'PROFILE' && (
-                <ProfileScreen
-                    playerId={playerId}
-                    currentPlayerName={playerName}
-                    onUpdateSuccess={handleProfileUpdateSuccess}
-                    onBack={backFromProfile}
                 />
             )}
         </div>
