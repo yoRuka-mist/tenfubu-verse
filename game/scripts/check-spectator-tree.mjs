@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { countSpectators, MAX_SPECTATORS, placeSpectator, SPECTATOR_FANOUT } from '../src/network/spectatorTree.ts';
+import { countSpectators, MAX_SPECTATORS, placeSpectator, SPECTATOR_FANOUT, SPECTATOR_PROTOCOL, spectatorProtocolOf } from '../src/network/spectatorTree.ts';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
 import { createSpectatorSnapshot } from '../src/network/spectatorSnapshot.ts';
 import { gameReducer, initializeGame } from '../src/core/engine.ts';
 
@@ -436,4 +438,61 @@ console.log(`Snapshot JSON (UTF-8): empty boards ${measure(initialPlayer, initia
     assert.equal(createSpectatorSnapshot(typical, 1, 'normal', true, { handsVisible: true }).logs.length, 30);
     console.log(`PASS: full snapshot v2 ${fullBytes} bytes with hands shown, ${bytes(typical, false)} bytes hidden (limit 8192); ` +
         `worst case (longest names, 120-char logs) ${worst} bytes; expansion worst case ${x1Bytes} bytes (${x1Snap.logs.length} logs kept)`);
+}
+
+// ===== 観戦の版の確かめ: 古い版（版の印なし）は中継に入れない =====
+// 古い版は受けた写しを古い形に整え直して転送する（墓地の枚数・山札切れの理由が落ちる）ので、中継役（深さ 1 の枝）には選ばない。
+// 古い版も観戦だけはできる（葉として受け入れる。古い版の分かるメッセージだけで済む）
+{
+    assert.equal(spectatorProtocolOf({ role: 'spectator' }), 1, '版の印が無い = 古い版');
+    assert.equal(spectatorProtocolOf({ role: 'spectator', protocol: SPECTATOR_PROTOCOL }), SPECTATOR_PROTOCOL);
+    for (const junk of [undefined, null, 'x', { protocol: '2' }, { protocol: 2.5 }, { protocol: -1 }]) assert.equal(spectatorProtocolOf(junk), 1, JSON.stringify(junk));
+    // 古い版の枝は振り分け先に出さない（新しい版の枝だけ、空いている順）
+    const mixed = [
+        { peerId: 'old', size: 1, relay: false },
+        { peerId: 'new-a', size: 3, relay: true },
+        { peerId: 'new-b', size: 2, relay: true },
+        { peerId: 'new-c', size: 1 + SPECTATOR_FANOUT, relay: true },
+    ];
+    assert.deepEqual(placeSpectator(0, mixed), { kind: 'redirect', candidates: ['new-b', 'new-a'] }, '古い版と満杯の枝は候補にしない');
+    // 新しい版の枝が全部満杯なら満員（古い版の葉の空きは数えない）
+    assert.equal(placeSpectator(0, mixed.map(b => b.relay ? { ...b, size: 1 + SPECTATOR_FANOUT } : b)).kind, 'full');
+
+    // 接続の受け入れ（SpectatorChildren）: 古い版も葉として受け入れて写しを送るが、中継の候補には出さない。歓迎に版を載せる
+    const stub = { name: 'stub-peerjs', setup(b) { b.onResolve({ filter: /^peerjs$/ }, () => ({ path: 'peerjs', namespace: 'stub' })); b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export default class Peer {}' })); } };
+    const bundled = await build({
+        stdin: { contents: "export * from './src/network/SpectatorHub.ts';", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
+        bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent', plugins: [stub],
+    });
+    const { SpectatorChildren } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
+    const fakeConn = (peer, metadata) => {
+        const handlers = {};
+        return {
+            peer, metadata, open: true, sent: [], closed: false, dataChannel: { bufferedAmount: 0 },
+            on(event, fn) { handlers[event] = fn; },
+            send(message) { this.sent.push(message); },
+            close() { this.closed = true; this.open = false; handlers.close?.(); },
+            fire(event, data) { handlers[event]?.(data); },
+        };
+    };
+    const quietLog = console.log; console.log = () => {};
+    const children = new SpectatorChildren(() => 0, () => [{ type: 'SPECTATE_STATE', snapshot: '{}' }], () => {});
+    const conns = [fakeConn('old-1', { role: 'spectator' }), fakeConn('new-1', { role: 'spectator', protocol: SPECTATOR_PROTOCOL })];
+    for (const conn of conns) { children.accept(conn); conn.fire('open'); }
+    console.log = quietLog;
+    for (const conn of conns) {
+        assert.equal(conn.sent[0].type, 'SPECTATE_WELCOME', `${conn.peer} は観戦できる`);
+        assert.equal(conn.sent[0].protocol, SPECTATOR_PROTOCOL, '歓迎に版を載せる');
+        assert.equal(conn.sent[1].type, 'SPECTATE_STATE', `${conn.peer} にも写しを送る`);
+    }
+    // 根が満杯になったら、振り分け先は新しい版の枝だけ
+    const more = [1, 2].map(i => fakeConn(`new-${i + 1}`, { protocol: SPECTATOR_PROTOCOL }));
+    for (const conn of more) { console.log = () => {}; children.accept(conn); conn.fire('open'); console.log = quietLog; }
+    const late = fakeConn('late', { protocol: SPECTATOR_PROTOCOL });
+    console.log = () => {}; children.accept(late); late.fire('open'); console.log = quietLog;
+    assert.equal(late.sent[0].type, 'SPECTATE_REDIRECT');
+    assert.ok(!late.sent[0].candidates.includes('old-1'), '古い版の枝には振り分けない');
+    assert.deepEqual([...late.sent[0].candidates].sort(), ['new-1', 'new-2', 'new-3']);
+    console.log = () => {}; children.close(); console.log = quietLog; // 心拍のタイマーを止める
+    console.log('PASS: spectator protocol (old versions watch as leaves, never relay; welcome carries the protocol)');
 }
