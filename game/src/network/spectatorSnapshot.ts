@@ -2,12 +2,18 @@
 import { getCardDefinition } from '../core/engine.ts';
 import type { BoardCard, Card, GameState, Player } from '../core/types';
 
-export type SpectatorResultReason = 'normal' | 'surrender' | 'disconnect';
+export type SpectatorResultReason = 'normal' | 'surrender' | 'disconnect' | 'deckout';
 
 // v2: 盤面の別名・攻撃/進化の状態・ログ末尾・（部屋の設定で）手札を足した写し
 export const SPECTATOR_SNAPSHOT_VERSION = 2;
 export const MAX_SPECTATOR_LOGS = 30;
 const MAX_LOG_TEXT = 120;
+// 墓地は枚数と、新しい方からこの枚数の名前だけ送る（長い試合・名前の長い拡張カードで写しが膨らまないように）
+export const MAX_SPECTATOR_GRAVEYARD = 10;
+// 写し 1 通の UTF-8 の目安。超えそうならログを古い方から削る。
+// 送受信の本当の上限ではない（PeerJS の既定 binary は 16300 バイトごとに分けて送り、受け手で組み直す）が、
+// 1 通が 16300 を超えると分割が要り、json の送り方に変えると送れなくなるので、余裕を持ってこの大きさに抑える
+export const SPECTATOR_SNAPSHOT_BYTE_BUDGET = 8 * 1024;
 
 // 本物の instanceId / card.id には乱数の種（token_${rngSeed}_…）と山札の位置（${playerId}_c${n}）が入る。
 // 観戦者へは試合ごとの通し番号の別名（c1, c2…）だけを渡す。ハッシュにしない（種は 32 ビットで総当たりできる）。
@@ -81,7 +87,8 @@ function publicPlayer(player: Player, alias: SpectatorAlias, handsVisible: boole
         deckCount: player.deck.length,
         // Drop empty slots before any cap: a follower behind a null slot must still be shown.
         board: player.board.filter((card): card is BoardCard => !!card).map(card => publicBoardCard(card, alias)),
-        graveyard: player.graveyard.map(card => card.name)
+        graveyardCount: player.graveyard.length,
+        graveyard: player.graveyard.slice(-MAX_SPECTATOR_GRAVEYARD).map(card => card.name)
     };
 }
 
@@ -105,7 +112,7 @@ export function createSpectatorSnapshot(
         .filter((line): line is string => line !== null)
         .slice(-MAX_SPECTATOR_LOGS)
         .map(line => line.slice(0, MAX_LOG_TEXT));
-    return {
+    const snapshot = {
         v: SPECTATOR_SNAPSHOT_VERSION, handsVisible,
         round, started: started || Boolean(winnerId), phase, turnCount, activePlayerId, winnerId, firstPlayerId,
         reason: winnerId ? reason : undefined,
@@ -115,7 +122,16 @@ export function createSpectatorSnapshot(
         },
         logs
     };
+    // 目安を超えたら古いログから削る（ログ 1 行は JSON で「"…",」の分だけ減る）
+    let bytes = utf8Bytes(JSON.stringify(snapshot));
+    while (bytes > SPECTATOR_SNAPSHOT_BYTE_BUDGET && logs.length > 0) {
+        bytes -= utf8Bytes(JSON.stringify(logs.shift())) + 1;
+    }
+    return snapshot;
 }
+
+const utf8Encoder = new TextEncoder();
+const utf8Bytes = (value: string) => utf8Encoder.encode(value).byteLength;
 
 /** ホストが送る形（中継・画面は sanitizeSpectatorSnapshot を通した SpectatorSnapshot を使う） */
 export type SpectatorWireSnapshot = ReturnType<typeof createSpectatorSnapshot>;
@@ -127,7 +143,7 @@ const MAX_NUMBER = 9999;
 const MAX_TEXT = 40;
 export const SPECTATOR_CLASSES: readonly string[] = ['SENKA', 'YORUKA', 'AJA', 'TSUBUMARU'] satisfies Player['class'][];
 const MAX_LEADER_EFFECTS = 8;
-const REASONS = ['normal', 'surrender', 'disconnect'];
+const REASONS = ['normal', 'surrender', 'disconnect', 'deckout'];
 
 const isRecord = (value: unknown): value is Record<string, any> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const int = (value: unknown, max = MAX_NUMBER) => typeof value === 'number' && Number.isFinite(value)
@@ -191,7 +207,9 @@ function cleanPlayer(raw: unknown, handsVisible: boolean) {
             ? raw.hand.filter(isRecord).slice(0, MAX_SPECTATOR_HAND).map(cleanHandCard) : undefined,
         deckCount: int(raw.deckCount, 60),
         board: raw.board.filter(isRecord).slice(0, MAX_SPECTATOR_BOARD).map(cleanCard),
-        graveyard: raw.graveyard.slice(0, MAX_GRAVEYARD).map(text)
+        // 墓地の枚数（無い古い写しは名前の数）と、新しい方の名前
+        graveyardCount: int(typeof raw.graveyardCount === 'number' ? raw.graveyardCount : raw.graveyard.length, 999),
+        graveyard: raw.graveyard.slice(-MAX_GRAVEYARD).map(text)
     };
 }
 

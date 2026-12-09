@@ -16,8 +16,39 @@ const bundle = await build({
 const moduleUrl = 'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64');
 const {
     battleReducer, createRNG, gameReducer, getCardDefinition, getStateCheck, initializeGame,
-    queueBattleAction, refreshQueuedAction, unsentOutbox,
+    queueBattleAction, refreshQueuedAction, unsentOutbox, validateDeck, getDefaultDeck, MOCK_CARDS,
 } = await import(moduleUrl);
+
+// 拡張 1 弾入りのデッキ: 設計書 3.5 の入れ替えの例（クラスごとに 2 つの型）。NEUTRAL の新カードも 1 枚ずつ混ぜる
+const swap = (cls, out, add) => {
+    const list = getDefaultDeck(cls);
+    for (const [cardId, count] of Object.entries(out)) list.find(e => e.cardId === cardId).count -= count;
+    return [...list.filter(e => e.count > 0), ...Object.entries(add).map(([cardId, count]) => ({ cardId, count }))];
+};
+const X1_DECKS = {
+    SENKA: [
+        swap('SENKA', { c_potechi: 3, c_sia: 2, c_bucchi: 1, c_valkyrie: 1 }, { x1_yuki_momiji: 3, x1_shieko_kitsune: 2, x1_senka_kensei: 1, x1_kasuga_setchu: 1 }), // 拳撃型
+        swap('SENKA', { c_sia: 2, c_blue_tsubaki: 2, c_bucchi: 2, c_ruiyu: 1 }, { x1_white_tsubaki_shihan: 3, x1_potechi_sogeki: 2, x1_senka_gourei: 1, x1_bucchi_bucchiin: 1 }), // 総力型
+    ],
+    AJA: [
+        swap('AJA', { c_alice: 3, s_3cats: 2, c_amandava: 2, c_y: 1 }, { x1_urara_banshaku: 3, x1_yunagi_hosaku: 2, x1_ruiyu_hanamizake: 2, x1_manary_ashiyu: 1 }), // 宴型
+        swap('AJA', { c_alice: 1, s_3cats: 2, c_amandava: 1, c_ruiyu: 1 }, { x1_azya_mamore: 1, x1_barura_chushin: 2, x1_azya_shikikan: 1, x1_tsubumaru_yofukashi: 1 }), // 親衛隊型
+    ],
+    YORUKA: [
+        swap('YORUKA', { c_yoruka: 2, s_night_parade: 1, c_nayuta: 3, c_alice: 1 }, { x1_y_suminagashi: 3, x1_haruka_kagenui: 2, x1_yoruka_sumizome: 1, x1_alice_renkin: 1 }), // 残夢型
+        swap('YORUKA', { c_tsubumaru: 2, s_3cats: 3, c_mono: 1 }, { x1_setsuna_kagebashiri: 3, x1_yuka_gekka: 1, x1_haruka_genei: 1, x1_mono_jusou: 1 }), // 影討ち型
+    ],
+    TSUBUMARU: [
+        swap('TSUBUMARU', { c_ruiyu: 2, s_3cats: 3, c_y: 1 }, { x1_tsubumaru_oyabun: 3, x1_ikirin_totsugeki: 2, x1_tsubumaru_hamuou: 1 }), // 軍団型
+        swap('TSUBUMARU', { s_3cats: 3, c_tsulion: 2 }, { x1_tsubumaru_osakini: 3, x1_panda_okawari: 1, x1_gorilla_drumming: 1 }), // 早退型
+    ],
+};
+for (const [cls, decks] of Object.entries(X1_DECKS)) {
+    for (const deck of decks) assert.deepEqual(validateDeck(cls, deck), { ok: true, errors: [] }, `拡張入りのデッキが合格: ${cls}`);
+}
+// 0: 既定のデッキ、1・2: 拡張入りの型（16 試合ごとに切り替える）
+const deckFor = (cls, variant) => variant === 0 ? undefined : X1_DECKS[cls][variant - 1];
+const x1Ids = MOCK_CARDS.filter(c => c.pack === 'X1').map(c => c.id);
 
 // 4 クラスの総当たり（i % 4 と floor(i / 4) % 4 で 16 通りを順に回す）
 const classes = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU'];
@@ -28,7 +59,20 @@ const stats = {
     extraPpOn: 0, extraPpPaid: 0, extraPpKept: 0,
     // つぶまる: コンボの最大値とリーダー効果が付いた回数（仕組みが動いたことの確かめ）
     maxCombo: 0, leaderEffects: 0,
+    // 拡張: 新しい仕組みが動いた回数
+    x1Games: 0, onAttack: 0, onLeaderHeal: 0, allyCountHit: 0,
+    // 山札切れ（ドローできずに負け）で決着した試合
+    deckOuts: 0,
 };
+const x1Played = new Set();
+// 決着した試合を数える（山札切れは理由も確かめる: 負けた側は本当に山札が 0 枚）
+function finish(state) {
+    if (state.winReason === 'DECK_OUT') {
+        const loser = state.winnerId === 'p1' ? 'p2' : 'p1';
+        assert.equal(state.players[loser].deck.length, 0, 'deck-out loser still had cards');
+        stats.deckOuts++;
+    }
+}
 const classPairs = new Set();
 const failures = [];
 
@@ -106,9 +150,9 @@ function drain(state, mirrored = false) {
     return state;
 }
 
-function play(seed, p1Class, p2Class, p1First, mirrored) {
+function play(seed, p1Class, p2Class, p1First, mirrored, variant = 0) {
     const random = createRNG(seed);
-    let state = initializeGame('p1', p1Class, 'p2', p2Class, seed, p1First);
+    let state = initializeGame('p1', p1Class, 'p2', p2Class, seed, p1First, { p1: deckFor(p1Class, variant), p2: deckFor(p2Class, variant) });
     let guest = mirrored ? unpack(pack(state)) : undefined;
     let sequence = 0;
     let lastNoticeDropped = false;
@@ -116,6 +160,15 @@ function play(seed, p1Class, p2Class, p1First, mirrored) {
         const before = state.players[action.playerId];
         const after = applyMove(action);
         const now = after.players[action.playerId];
+        if (action.type === 'PLAY_CARD') {
+            const card = before.hand.find(c => c.instanceId === action.payload.instanceId);
+            if (card?.pack === 'X1' && !now.hand.some(c => c.instanceId === card.instanceId)) x1Played.add(card.defId);
+        }
+        const newLogs = after.logs.slice(state.logs.length);
+        stats.onAttack += newLogs.filter(line => line.includes('の攻撃時の効果！')).length;
+        if (after.players.p1.board.concat(after.players.p2.board).some(c => c?.triggers?.some(t => t.trigger === 'ON_LEADER_HEAL')) &&
+            newLogs.some(line => line.includes('HP回復しました'))) stats.onLeaderHeal++;
+        if (newLogs.some(line => line.includes('他の味方フォロワー') && line.includes('突進'))) stats.allyCountHit++;
         stats.maxCombo = Math.max(stats.maxCombo, now.comboCount ?? 0);
         if ((now.leaderEffects?.length ?? 0) > (before.leaderEffects?.length ?? 0)) stats.leaderEffects++;
         if (action.type === 'TOGGLE_EXTRA_PP' && now.extraPpActive && !before.extraPpActive) stats.extraPpOn++;
@@ -159,13 +212,20 @@ function play(seed, p1Class, p2Class, p1First, mirrored) {
             state = apply(choices[Math.floor(random() * choices.length)]);
             stats.actions++;
         }
-        if (state.winnerId) return;
+        if (state.winnerId) return finish(state);
         const previous = state;
         state = apply({ type: 'END_TURN', playerId: previous.activePlayerId });
         stats.turns++;
-        if (state.winnerId) return;
+        if (state.winnerId) return finish(state);
         assert.notEqual(state.activePlayerId, previous.activePlayerId, 'turn ' + previous.turnCount + ' did not advance');
         assert.equal(state.turnCount, previous.turnCount + Number(state.activePlayerId === state.firstPlayerId));
+    }
+    if (process.env.SOAK_DEBUG) {
+        for (const pid of ['p1', 'p2']) {
+            const pl = state.players[pid];
+            console.error(pid, 'hp', pl.hp, pl.maxHp, 'deck', pl.deck.length, 'hand', pl.hand.map(c => c.name + ':' + c.cost).join(','), 'board', pl.board.map(c => c && `${c.name}${c.currentAttack}/${c.currentHealth}${c.canAttack ? '' : 'x'}`).join(','));
+        }
+        console.error(state.logs.slice(-40).join(String.fromCharCode(10)));
     }
     throw new Error('no winner after 150 turns');
 }
@@ -278,13 +338,16 @@ try {
         const p1 = classes[i % classes.length];
         const p2 = classes[Math.floor(i / classes.length) % classes.length];
         try {
-            const mirrored = i < classes.length ** 2 + 2; // 全 16 通りをホストとゲストの照合つきで
+            // 全 16 通りをホストとゲストの照合つきで（既定のデッキ・拡張入りのデッキの両方）
+            const variant = Math.floor(i / classes.length ** 2) % 3;
+            const mirrored = i < classes.length ** 2 * 3 + 2;
             classPairs.add(p1 + '-' + p2);
-            play(seed, p1, p2, i % 2 === 0, mirrored);
+            play(seed, p1, p2, i % 2 === 0, mirrored, variant);
             stats.wins++;
+            if (variant > 0) stats.x1Games++;
             if (mirrored) stats.mirroredGames++;
         } catch (error) {
-            failures.push({ seed, p1, p2, first: i % 2 === 0 ? 'p1' : 'p2', cause: error.message });
+            failures.push({ seed, p1, p2, first: i % 2 === 0 ? 'p1' : 'p2', variant: Math.floor(i / classes.length ** 2) % 3, cause: error.message });
         }
     }
 } finally {
@@ -294,5 +357,11 @@ if (stats.overtakenEffectNotices === 0) failures.push({ cause: 'no overtaken eff
 if (!stats.extraPpOn || !stats.extraPpPaid || !stats.extraPpKept) failures.push({ cause: 'extra PP was not exercised' });
 if (total >= classes.length ** 2 && classPairs.size !== classes.length ** 2) failures.push({ cause: 'not every class pair was played' });
 if (total >= classes.length ** 2 && (!stats.maxCombo || !stats.leaderEffects)) failures.push({ cause: 'TSUBUMARU combo / leader effect was not exercised' });
-console.log(JSON.stringify({ games: total, classPairs: classPairs.size, ...stats, stalls: failures.length, failures }, null, 2));
+// 拡張入りのデッキを十分に回した時は、30 枚が全部 1 回は出て、攻撃時・回復時・連携が動いていること
+if (total >= 200) {
+    const unplayed = x1Ids.filter(id => !x1Played.has(id));
+    if (unplayed.length) failures.push({ cause: 'x1 cards never played: ' + unplayed.join(', ') });
+    if (!stats.onAttack || !stats.onLeaderHeal || !stats.allyCountHit) failures.push({ cause: 'x1 mechanics were not exercised' });
+}
+console.log(JSON.stringify({ games: total, classPairs: classPairs.size, ...stats, x1CardsPlayed: x1Played.size, stalls: failures.length, failures }, null, 2));
 if (failures.length) process.exitCode = 1;

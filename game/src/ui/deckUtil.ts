@@ -2,6 +2,7 @@ import type { Card, ClassType } from '../core/types';
 import { MOCK_CARDS, getDeckLimit, getDefaultDeck, type DeckList } from '../core/engine';
 import { CARD_POOL, DECK_SIZE } from '../core/cardPool';
 import { getActiveDeck, getActiveDeckId, listAllDecks } from '../core/deckStorage';
+import { resolveCardArt } from '../core/cardArt';
 
 // デッキの画面（選択・構築・ホームの板）で使う、絵に依らない計算
 
@@ -10,7 +11,8 @@ export const DEFAULT_DECK_NAME = 'はじめてのデッキ';
 const CARD_BY_ID = new Map<string, Card>(MOCK_CARDS.map(card => [card.id, card]));
 export const cardById = (id: string): Card | undefined => CARD_BY_ID.get(id);
 
-export const cardImage = (card: Card): string => card.imageUrl || `/cards/${card.id}.png`;
+// 拡張の絵が読めない時は元のカードの絵（描く部品は useCardArtVersion() で描き直しを購読する）
+export const cardImage = (card: Card): string => resolveCardArt(card.imageUrl || `/cards/${card.id}.png`);
 
 const byCostThenName = (a: Card, b: Card) => a.cost - b.cost || a.name.localeCompare(b.name, 'ja');
 

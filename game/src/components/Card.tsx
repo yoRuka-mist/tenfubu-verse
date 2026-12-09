@@ -1,6 +1,7 @@
 import React from 'react';
 import { Card as CardType } from '../core/types';
 import './Card.css';
+import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
 const getAssetUrl = (path: string): string => {
@@ -56,7 +57,8 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
     // Determine which image to show (evolved or base)
     const hasEvolved = 'hasEvolved' in card ? (card as any).hasEvolved : false;
     const evolvedImageUrl = 'evolvedImageUrl' in card ? (card as any).evolvedImageUrl : undefined;
-    const rawImageUrl = (hasEvolved && evolvedImageUrl) ? evolvedImageUrl : card.imageUrl;
+    useCardArtVersion(); // 拡張の絵が読めないと分かったら元の絵で描き直す
+    const rawImageUrl = resolveCardArt((hasEvolved && evolvedImageUrl) ? evolvedImageUrl : card.imageUrl);
     // Apply base URL for GitHub Pages deployment
     const displayImageUrl = rawImageUrl ? getAssetUrl(rawImageUrl) : undefined;
 

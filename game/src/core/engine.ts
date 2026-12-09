@@ -1,5 +1,6 @@
 import type { GameState, Player, Card, ClassType, BoardCard, GameAction, AbilityEffect, StampDefinition, StampId } from './types';
 import { CARD_POOL, RESTRICTED_CARDS, DECK_SIZE, MAX_COPIES, MAX_RESTRICTED_COPIES, RESTRICTED_COST } from './cardPool.ts';
+import { X1_CARDS } from './cardsX1.ts';
 // Unused imports from abilities removed to clear lints
 
 export const INITIAL_HP = 20;
@@ -250,22 +251,6 @@ export const MOCK_CARDS: Card[] = [
         ]
     },
 
-    // Ward Variants for Azya Summon
-    { id: 'c_yunagi_ward', name: 'ゆうなぎ', cost: 2, type: 'FOLLOWER', attack: 2, health: 2, description: '[守護]\nファンファーレ：「米」1枚を手札に加える。', imageUrl: '/cards/yunagi.png', evolvedImageUrl: '/cards/yunagi_2.png', relatedCards: ['TOKEN_RICE'], passiveAbilities: ['WARD'], triggers: [{ trigger: 'FANFARE', effects: [{ type: 'GENERATE_CARD', targetCardId: 'TOKEN_RICE' }] }] },
-    {
-        id: 'c_nayuta_ward', name: 'なゆた', cost: 4, type: 'FOLLOWER',
-        attack: 3, health: 3,
-        description: '[守護]\nファンファーレ：「なゆた」1体を出す。\n進化時：「なゆた」1体を出す。',
-        imageUrl: '/cards/nayuta.png',
-        evolvedImageUrl: '/cards/nayuta_2.png',
-        passiveAbilities: ['WARD'],
-        attackEffectType: 'RAY',
-        triggers: [
-            { trigger: 'FANFARE', effects: [{ type: 'SUMMON_CARD', targetCardId: 'c_nayuta' }] },
-            { trigger: 'EVOLVE', effects: [{ type: 'SUMMON_CARD', targetCardId: 'c_nayuta' }] }
-        ]
-    },
-
     {
         id: 'c_azya', name: 'あじゃ', cost: 8, type: 'FOLLOWER',
         attack: 4, health: 4,
@@ -284,7 +269,7 @@ export const MOCK_CARDS: Card[] = [
                     { type: 'HEAL_LEADER', value: 2, targetType: 'SELF' },
                     { type: 'RANDOM_DESTROY', value: 1 },
                     { type: 'RANDOM_BOUNCE', value: 1 },
-                    { type: 'REDUCE_HAND_COST', value: 2, conditions: { nameIn: ['つぶまる', 'ゆうなぎ', 'なゆた'] } }
+                    { type: 'REDUCE_HAND_COST', value: 2, conditions: { characterIn: ['つぶまる', 'ゆうなぎ', 'なゆた'] } }
                 ]
             },
             {
@@ -1242,8 +1227,16 @@ export const MOCK_CARDS: Card[] = [
                 ]
             }
         ]
-    }
+    },
+    // ===== 拡張 1 弾『天下布舞 弐ノ舞 -ニュージェネシス-』（cardsX1.ts） =====
+    ...X1_CARDS
 ];
+
+// 定義の ID（defId）と所属パックを入れる。デッキ・生成・召喚のカードは定義を写して作るので、defId はどこでも残る
+for (const card of MOCK_CARDS) {
+    card.defId = card.id;
+    card.pack ??= 'BASE';
+}
 
 // --- Deterministic RNG (Simple LCG) ---
 export function createRNG(seed: number) {
@@ -1310,12 +1303,12 @@ export const AJA_DECK_TEMPLATE: { cardId: string, count: number }[] = [
     { cardId: 'c_azya', count: 3 },             // あじゃ
     { cardId: 'c_ruiyu', count: 2 },            // ルイ・ユー
     { cardId: 'c_y', count: 2 },                // Y
-    { cardId: 'c_sara', count: 2 },             // sara
+    { cardId: 'c_sara', count: 1 },             // sara（制限カード）
     { cardId: 'c_urara', count: 3 },            // ウララ
     { cardId: 'c_yunagi', count: 3 },           // ゆうなぎ
     { cardId: 'c_tsubumaru', count: 3 },        // つぶまる
     { cardId: 'c_nayuta', count: 3 },           // なゆた
-    { cardId: 'c_yuri', count: 2 },             // ユウリ
+    { cardId: 'c_yuri', count: 3 },             // ユウリ（sara を制限にした分 2→3）
     { cardId: 'c_alice', count: 3 },            // ありす
     { cardId: 'c_kasuga', count: 1 },           // かすが
     { cardId: 'c_barura', count: 3 },           // バルラ
@@ -1384,6 +1377,122 @@ export function getAllCardNames(): string[] {
 // canAttack を true にする時は必ずこれを通す（攻撃済みのフォロワーが同じターンにもう一度殴れないように）。
 export function hasAttacksLeft(card: BoardCard): boolean {
     return (card.attacksMade || 0) < (card.passiveAbilities?.includes('DOUBLE_ATTACK') ? 2 : 1);
+}
+
+// ===== カードの見分け方（Ver 2.0・設計書 7.3） =====
+// 特定のカード・能力の出どころ → defId、人物に効く効果 → character、場の同じ 1 体 → instanceId。
+// デッキのカードは id が p1_c0 のように上書きされるので、id や名前でカードの種類を見分けない。
+export const defIdOf = (card: Card | null | undefined): string | undefined => card ? (card.defId ?? card.id) : undefined;
+
+/** 山札が無くてドローできない: そのプレイヤーの負け（Shadowverse と同じ。ターン開始のドローも効果のドローも） */
+function loseByDeckOut(state: GameState, loserId: string): void {
+    if (state.winnerId) return;
+    state.winnerId = loserId === 'p1' ? 'p2' : 'p1';
+    state.winReason = 'DECK_OUT';
+    state.phase = 'GAME_OVER';
+    state.logs.push(`${state.players[loserId].name} は山札が無くてドローできなかった（山札切れ）`);
+}
+
+/**
+ * 場のフォロワーを手札に戻す時のカードを作る。元の定義から組み直すので、進化・強化・場で付いたタグや能力（ナックラー化で得た疾走など）は全部消える。
+ * id（デッキの p1_cN）と instanceId は引き継ぐ。定義が見つからない（生成専用等）時は場だけの状態を外して戻す。
+ */
+export function toReturnedHandCard(card: BoardCard): Card {
+    const originalDef = getCardDefinition(defIdOf(card)!) || getCardDefinition(card.name);
+    if (originalDef) {
+        return { ...originalDef, id: card.id, instanceId: card.instanceId };
+    }
+    const { currentHealth, maxHealth, canAttack, attacksMade, hasEvolved, baseAttack, baseHealth, turnPlayed, hasBarrier, ...baseCard } = card;
+    return { ...baseCard } as Card;
+}
+// 人物指定の効果の対象になる人物名。スペルは絵に人物がいても人物指定の対象にしない（character を付けない）
+export const characterOf = (card: Card): string => card.character ?? card.name;
+
+// 元の盞華（常在効果: 手札のナックラー -2・ナックラーに疾走）。二つ名版の盞華には無い
+const SENKA_AURA_ID = 'c_senka_knuckler';
+const hasSenkaAura = (player: Player): boolean => player.board.some(c => defIdOf(c) === SENKA_AURA_ID);
+
+// 効果の対象の絞り込み（tag・characterIn・passive）
+// ===== 対象を選ぶ効果（1 体・複数） =====
+export const SELECT_TARGET_TYPES: readonly string[] = ['SELECT_FOLLOWER', 'SELECT_ALLY_FOLLOWER', 'SELECT_OTHER_ALLY_FOLLOWER'];
+
+/** 対象を選ぶ効果で選べるフォロワーの instanceId（場の並び順）。相手のフォロワーは隠密・オーラを除く。選ぶ効果でなければ空 */
+export function selectCandidates(state: GameState, playerId: string, effect: AbilityEffect, sourceInstanceId?: string): string[] {
+    const targetType = effect.targetType;
+    if (!targetType || !SELECT_TARGET_TYPES.includes(targetType)) return [];
+    const enemy = targetType === 'SELECT_FOLLOWER';
+    const board = state.players[enemy ? (playerId === 'p1' ? 'p2' : 'p1') : playerId]?.board ?? [];
+    return board
+        .filter((card): card is BoardCard => !!card)
+        .filter(card => !enemy || (!card.passiveAbilities?.includes('STEALTH') && !card.passiveAbilities?.includes('AURA')))
+        .filter(card => targetType !== 'SELECT_OTHER_ALLY_FOLLOWER' || card.instanceId !== sourceInstanceId)
+        .map(card => card.instanceId!);
+}
+
+/** 選ぶ数の範囲。選べる数が足りなければ min・max も選べる数まで下げる。select の無い効果は 1 体（min 1・max 1） */
+export function selectRange(effect: AbilityEffect, candidateCount: number): { min: number; max: number } {
+    const min = effect.select?.min ?? 1;
+    const max = effect.select?.max ?? 1;
+    return { min: Math.min(min, candidateCount), max: Math.min(max, candidateCount) };
+}
+
+/** 選んだ対象（順番つき）が正しいか: 配列・重複なし・全部選べる対象・数が範囲内 */
+export function isValidSelection(state: GameState, playerId: string, effect: AbilityEffect, targetIds: unknown, sourceInstanceId?: string): boolean {
+    if (!Array.isArray(targetIds) || !targetIds.every(id => typeof id === 'string')) return false;
+    const candidates = selectCandidates(state, playerId, effect, sourceInstanceId);
+    const { min, max } = selectRange(effect, candidates.length);
+    if (targetIds.length < min || targetIds.length > max) return false;
+    if (new Set(targetIds).size !== targetIds.length) return false;
+    return targetIds.every(id => candidates.includes(id));
+}
+
+/** 操作で選んだ対象（順番つき）。旧形式の targetId だけなら 1 要素の配列。形が正しいかは isValidSelection が見る */
+export function chosenTargetIds(payload: { targetId?: string; targetIds?: unknown }): unknown {
+    if (payload.targetIds !== undefined) return payload.targetIds;
+    return payload.targetId ? [payload.targetId] : [];
+}
+
+/** カードを出す・進化する時の、複数選ぶ効果（最初の 1 つ）。無ければ undefined */
+export function multiSelectEffectOf(card: Card, trigger: 'FANFARE' | 'EVOLVE' | 'SUPER_EVOLVE'): AbilityEffect | undefined {
+    return card.triggers?.filter(t => t.trigger === trigger).flatMap(t => t.effects).find(e => e.select);
+}
+
+export function matchesCardFilter(card: Card | BoardCard, conditions?: { [key: string]: any }): boolean {
+    if (!conditions) return true;
+    if (conditions.tag && !card.tags?.includes(conditions.tag)) return false;
+    if (conditions.characterIn && !conditions.characterIn.includes(characterOf(card))) return false;
+    if (conditions.passive && !card.passiveAbilities?.includes(conditions.passive)) return false;
+    return true;
+}
+
+// 出した時（効果を並べる時）に判定する条件: minTurn・combo（コンボ N：）・maxCombo（コンボ N：かわりに の反対側）・allyCount（連携 N：）
+function queueConditionsMet(effect: AbilityEffect, state: GameState, player: Player, sourceInstanceId?: string): boolean {
+    const cond = effect.conditions;
+    if (!cond) return true;
+    if (cond.minTurn && state.turnCount < cond.minTurn) return false;
+    if (cond.combo && player.comboCount < cond.combo) return false;
+    if (cond.maxCombo !== undefined && player.comboCount > cond.maxCombo) return false;
+    if (cond.allyCount !== undefined) {
+        const allies = player.board.filter(c => c && c.instanceId !== sourceInstanceId).length;
+        if (allies < cond.allyCount) return false;
+    }
+    return true;
+}
+
+// 場に出た時の共通の処理（プレイ・どの召喚でもここを通す）: 元の盞華がいればナックラーは疾走、リーダー効果でハムチャンは疾走
+// 疾走を得ても使った攻撃回数は戻さない（hasAttacksLeft）
+function applyEnterBoardEffects(state: GameState, player: Player, card: BoardCard): void {
+    if (!card.passiveAbilities) card.passiveAbilities = [];
+    if (card.tags?.includes('Knuckler') && !card.passiveAbilities.includes('STORM') && hasSenkaAura(player)) {
+        card.passiveAbilities.push('STORM');
+        card.canAttack = hasAttacksLeft(card);
+        state.logs.push(`${card.name} は 盞華 の効果で疾走を得た！`);
+    }
+    if (defIdOf(card) === 'TOKEN_HAMUCHAN' && player.leaderEffects?.some(e => e.id === 'hamuchan_storm') && !card.passiveAbilities.includes('STORM')) {
+        card.passiveAbilities.push('STORM');
+        card.canAttack = hasAttacksLeft(card);
+        state.logs.push(`${card.name} はリーダー効果で疾走を得た！`);
+    }
 }
 
 // パッシブ能力を日本語に変換
@@ -1594,6 +1703,24 @@ function processSingleEffect(
     targetId?: string,
     targetIds?: string[] // Pre-calculated targets
 ): GameState {
+    // 残夢 N（minGraveyard）・その反対側（maxGraveyard）: 効果ごとに、解決する直前の自分の墓地の枚数で判定する。
+    // スペルは出した時に墓地へ入っているので、スペル自身を除いた枚数で見る（設計書 6.0 M2）
+    if (effect.conditions?.minGraveyard !== undefined || effect.conditions?.maxGraveyard !== undefined) {
+        const graveyard = state.players[sourcePlayerId].graveyard.length - (sourceCard.type === 'SPELL' ? 1 : 0);
+        if (effect.conditions.minGraveyard !== undefined && graveyard < effect.conditions.minGraveyard) return state;
+        if (effect.conditions.maxGraveyard !== undefined && graveyard > effect.conditions.maxGraveyard) return state;
+    }
+    // 複数選ぶ効果: 選んだ順に 1 体ずつ、その順番の効果（slots[i]。無ければこの効果）を解決する。いなくなった対象は飛ばす
+    if (effect.select) {
+        let resolved = state;
+        (targetIds ?? []).forEach((id, i) => {
+            if (resolved.winnerId) return;
+            const slot = effect.slots?.[i] ?? effect;
+            resolved = processSingleEffect(resolved, sourcePlayerId, sourceCard,
+                { ...slot, targetType: slot.targetType ?? effect.targetType, select: undefined, slots: undefined }, id);
+        });
+        return resolved;
+    }
     const targetType = effect.targetType;
     if (targetType === 'SELECT_FOLLOWER' || targetType === 'SELECT_ALLY_FOLLOWER' || targetType === 'SELECT_OTHER_ALLY_FOLLOWER') {
         const targetPlayer = targetType === 'SELECT_FOLLOWER' ? getOpponentId(sourcePlayerId) : sourcePlayerId;
@@ -1784,7 +1911,11 @@ function processSingleEffect(
             const count = effect.value || 1;
             const player = newState.players[sourcePlayerId];
             for (let i = 0; i < count; i++) {
-                if (player.deck.length > 0) {
+                if (player.deck.length === 0) {
+                    loseByDeckOut(newState, sourcePlayerId);
+                    break;
+                }
+                {
                     const c = player.deck.pop();
                     if (c) {
                         if (player.hand.length < 9) {
@@ -1817,8 +1948,18 @@ function processSingleEffect(
         case 'HEAL_LEADER': {
             const amount = effect.value || 0;
             const player = newState.players[sourcePlayerId];
+            const before = player.hp;
             player.hp = Math.min(player.maxHp, player.hp + amount);
             newState.logs.push(`${player.name} は ${amount} HP回復しました`);
+            // 自分のリーダーが回復するたび（ON_LEADER_HEAL）: 実際に 1 以上回復した 1 回の処理につき 1 回、場のフォロワーごとに発動
+            if (player.hp > before) {
+                const healTriggers = player.board.flatMap(c => (c?.triggers ?? [])
+                    .filter(t => t.trigger === 'ON_LEADER_HEAL')
+                    .flatMap(t => t.effects.map(eff => ({ sourceCard: c!, effect: eff, sourcePlayerId }))));
+                if (healTriggers.length > 0) {
+                    newState.pendingEffects = [...(newState.pendingEffects || []), ...healTriggers];
+                }
+            }
             break;
         }
         case 'DESTROY': {
@@ -1918,12 +2059,11 @@ function processSingleEffect(
         case 'REDUCE_HAND_COST': {
             // 手札の特定カード名のコストを減少させる
             const reduction = effect.value || 0;
-            const targetNames = effect.conditions?.nameIn || [];
             const player = newState.players[sourcePlayerId];
 
             let reducedCount = 0;
             player.hand = player.hand.map(card => {
-                if (!targetNames.includes(card.name)) return card;
+                if (!matchesCardFilter(card, effect.conditions)) return card;
                 const cost = Math.max(0, card.cost - reduction);
                 if (cost === card.cost) return card;
                 reducedCount++;
@@ -2179,7 +2319,8 @@ function processSingleEffect(
                 const player = newState.players[sourcePlayerId];
                 // Count non-null cards on board (exclude destroyed cards that are still in array as null)
                 const actualBoardCount = player.board.filter(c => c !== null).length;
-                if (actualBoardCount < 5) { // MAX_BOARD_SIZE
+                // keepFreeSlots: 場にこの数の空きを残す（〈ハム王〉つぶまる）
+                if (actualBoardCount < MAX_BOARD_SIZE - (effect.conditions?.keepFreeSlots ?? 0)) {
                     const newCard: BoardCard = {
                         ...template,
                         instanceId: `token_${newState.rngSeed}_${Math.floor(rng() * 1000)}`,
@@ -2196,27 +2337,7 @@ function processSingleEffect(
                         hadStealth: template.passiveAbilities?.includes('STEALTH') ?? false // 隠密持ちは守護無視効果を永続化
                     };
 
-                    // 盞華のオーラ効果: 場に盞華がいる場合、ナックラーに疾走を付与
-                    // NOTE: passiveAbilitiesは上で必ず[]で初期化済み
-                    if (template.tags?.includes('Knuckler') && !newCard.passiveAbilities!.includes('STORM')) {
-                        // NOTE: カードIDはデッキ構築時に上書きされるため、カード名で比較する
-                        const hasSenkaOnBoard = player.board.some(c => c?.name === '盞華');
-                        if (hasSenkaOnBoard) {
-                            newCard.passiveAbilities!.push('STORM');
-                            newCard.canAttack = true;
-                            newState.logs.push(`${template.name} は 盞華 の効果で疾走を得た！`);
-                        }
-                    }
-
-                    // リーダー効果: ハムチャンが場に出た時、疾走を得る
-                    if (template.name === 'ハムチャン' && player.leaderEffects?.find(e => e.id === 'hamuchan_storm')) {
-                        if (!newCard.passiveAbilities!.includes('STORM')) {
-                            newCard.passiveAbilities!.push('STORM');
-                            newCard.canAttack = true;
-                            newState.logs.push(`${template.name} はリーダー効果で疾走を得た！`);
-                        }
-                    }
-
+                    applyEnterBoardEffects(newState, player, newCard);
                     player.board.push(newCard);
                     newState.logs.push(`${player.name} は ${template.name} を場に出した`);
                 }
@@ -2246,17 +2367,11 @@ function processSingleEffect(
                         passiveAbilities: template.passiveAbilities ? [...template.passiveAbilities] : [],
                         hadStealth: template.passiveAbilities?.includes('STEALTH') ?? false // 隠密持ちは守護無視効果を永続化
                     };
-                    // 盞華のオーラ効果: 場に盞華がいる場合、ナックラーに疾走を付与（突進より優先）
-                    let grantedStormFromSenka = false;
-                    if (template.tags?.includes('Knuckler') && !newCard.passiveAbilities!.includes('STORM')) {
-                        // NOTE: カードIDはデッキ構築時に上書きされるため、カード名で比較する
-                        const hasSenkaOnBoard = player.board.some(c => c?.name === '盞華');
-                        if (hasSenkaOnBoard) {
-                            newCard.passiveAbilities!.push('STORM');
-                            grantedStormFromSenka = true;
-                            newState.logs.push(`${template.name} は 盞華 の効果で疾走を得た！`);
-                        }
-                    }
+                    // 場に出た時の効果で疾走を得たら、突進は付けない
+                    const hadStorm = newCard.passiveAbilities!.includes('STORM');
+                    applyEnterBoardEffects(newState, player, newCard);
+                    const grantedStormFromSenka = !hadStorm && newCard.passiveAbilities!.includes('STORM');
+                    newCard.canAttack = true; // RUSH付与なので攻撃可能
 
                     // 疾走が付与されなかった場合のみ突進を付与
                     if (!grantedStormFromSenka && !newCard.passiveAbilities!.includes('RUSH')) {
@@ -2300,15 +2415,7 @@ function processSingleEffect(
                         passiveAbilities: template.passiveAbilities ? [...template.passiveAbilities] : [],
                         hadStealth: template.passiveAbilities?.includes('STEALTH') ?? false
                     };
-                    // 盞華のオーラ効果: 場に盞華がいる場合、ナックラーに疾走を付与
-                    if (template.tags?.includes('Knuckler') && !newCard.passiveAbilities!.includes('STORM')) {
-                        const hasSenkaOnBoard = player.board.some(c => c?.name === '盞華');
-                        if (hasSenkaOnBoard) {
-                            newCard.passiveAbilities!.push('STORM');
-                            newCard.canAttack = true;
-                            newState.logs.push(`${template.name} は 盞華 の効果で疾走を得た！`);
-                        }
-                    }
+                    applyEnterBoardEffects(newState, player, newCard);
                     // 突進持ちの場合は攻撃可能に
                     if (newCard.passiveAbilities?.includes('RUSH') || newCard.passiveAbilities?.includes('STORM')) {
                         newCard.canAttack = true;
@@ -2367,16 +2474,7 @@ function processSingleEffect(
                         hadStealth: template.passiveAbilities?.includes('STEALTH') ?? false
                     };
 
-                    // 盞華のオーラ効果: 場に盞華がいる場合、ナックラーに疾走を付与
-                    if (template.tags?.includes('Knuckler') && !newCard.passiveAbilities!.includes('STORM')) {
-                        const hasSenkaOnBoard = player.board.some(c => c?.name === '盞華');
-                        if (hasSenkaOnBoard) {
-                            newCard.passiveAbilities!.push('STORM');
-                            newCard.canAttack = true;
-                            newState.logs.push(`${template.name} は 盞華 の効果で疾走を得た！`);
-                        }
-                    }
-
+                    applyEnterBoardEffects(newState, player, newCard);
                     player.board.push(newCard);
                     summoned++;
                     newState.logs.push(`${player.name} は ${template.name} を場に出した`);
@@ -2465,9 +2563,9 @@ function processSingleEffect(
                 targetOwner.board[idx] = null;
                 newState.logs.push(`${card.name} は ${sourceCard.name} の効果で破壊されました`);
 
-                // 手札に加えるカードを作成（カード名で定義を検索）
+                // 手札に加えるカードを作成（元の定義の ID で検索）
                 const myPlayer = newState.players[sourcePlayerId];
-                const baseCardDef = getCardDefinition(card.name);
+                const baseCardDef = getCardDefinition(defIdOf(card)!) ?? getCardDefinition(card.name);
                 if (baseCardDef) {
                     // コスト減少を永続化するため、baseCostも減少後の値に設定
                     const reducedCost = Math.max(0, baseCardDef.cost + (effect.value || 0));
@@ -2505,18 +2603,8 @@ function processSingleEffect(
 
                 // Add to hand if space
                 const opponent = newState.players[opponentId];
-                // Convert back to Card (strip board props AND reset evolution state)
-                // CRITICAL FIX: Reset hasEvolved, evolvedImageUrl display, and restore base stats
-                const originalDef = getCardDefinition(card.id) || getCardDefinition(card.name);
-                const { currentHealth, maxHealth, canAttack, attacksMade, hasEvolved, baseAttack, baseHealth, turnPlayed, hasBarrier, attack, health, ...baseCard } = card;
-
-                // Reset to base state - remove evolution status and restore original stats
-                const resetCard = {
-                    ...baseCard,
-                    attack: originalDef?.attack ?? attack,
-                    health: originalDef?.health ?? health,
-                    // hasEvolved is stripped out, so it returns to false (undefined)
-                } as Card;
+                // 元の定義から組み直す（進化・強化・場で付いたタグや疾走は消える）
+                const resetCard = toReturnedHandCard(card);
 
                 if (opponent.hand.length < 9) {
                     opponent.hand.push(resetCard);
@@ -2546,16 +2634,8 @@ function processSingleEffect(
 
                 // Add to opponent's hand if space
                 const opponent = newState.players[opponentId];
-                // CRITICAL FIX: Reset hasEvolved, evolvedImageUrl display, and restore base stats
-                const originalDef = getCardDefinition(card.id) || getCardDefinition(card.name);
-                const { currentHealth, maxHealth, canAttack, attacksMade, hasEvolved, baseAttack, baseHealth, turnPlayed, hasBarrier, attack, health, ...baseCard } = card;
-
-                // Reset to base state - remove evolution status and restore original stats
-                const resetCard = {
-                    ...baseCard,
-                    attack: originalDef?.attack ?? attack,
-                    health: originalDef?.health ?? health,
-                } as Card;
+                // 元の定義から組み直す（進化・強化・場で付いたタグや疾走は消える）
+                const resetCard = toReturnedHandCard(card);
 
                 if (opponent.hand.length < 9) {
                     opponent.hand.push(resetCard);
@@ -2564,6 +2644,25 @@ function processSingleEffect(
                     opponent.graveyard.push(resetCard);
                     newState.logs.push(`${card.name} は手札がいっぱいで消滅した（墓地へ）`);
                 }
+            }
+            break;
+        }
+        case 'GRANT_TAG': {
+            // 場の味方 1 体にタグを付ける（〈師範〉白ツバキ: ナックラーにする）。タグの配列は定義と共有している事があるので作り直す。
+            // 手札に戻ると元の定義から作り直すので、付いたタグは消える
+            const tag = effect.targetTag;
+            const p = newState.players[sourcePlayerId];
+            const c = targetId ? p.board.find(card => card?.instanceId === targetId) : undefined;
+            if (!tag || !c) break;
+            if (!c.tags?.includes(tag)) {
+                c.tags = [...(c.tags ?? []), tag];
+                newState.logs.push(`${c.name} は${tag === 'Knuckler' ? 'ナックラー' : tag}になった`);
+            }
+            // 元の盞華がいれば、ナックラーになった時点で疾走を得る（攻撃回数は戻さない）
+            if (tag === 'Knuckler' && hasSenkaAura(p) && !c.passiveAbilities?.includes('STORM')) {
+                c.passiveAbilities = [...(c.passiveAbilities ?? []), 'STORM'];
+                c.canAttack = hasAttacksLeft(c);
+                newState.logs.push(`${c.name} は 盞華 の効果で疾走を得た！`);
             }
             break;
         }
@@ -2618,16 +2717,8 @@ function processSingleEffect(
                 p.board.forEach(c => {
                     if (c) {
                         console.log(`[GRANT_PASSIVE] Checking: ${c.name}, tags=${c.tags}, passives=${c.passiveAbilities}`);
-                        // Check conditions (e.g. tag: 'Knuckler')
-                        if (effect.conditions?.tag && !c.tags?.includes(effect.conditions.tag)) {
-                            console.log(`[GRANT_PASSIVE] Skipped ${c.name}: no matching tag`);
-                            return;
-                        }
-                        // Check conditions (e.g. nameIn: ['つぶまる', 'ゆうなぎ', 'なゆた'])
-                        if (effect.conditions?.nameIn && !effect.conditions.nameIn.includes(c.name)) {
-                            console.log(`[GRANT_PASSIVE] Skipped ${c.name}: no matching nameIn`);
-                            return;
-                        }
+                        // Check conditions (tag・characterIn・passive)
+                        if (!matchesCardFilter(c, effect.conditions)) return;
 
                         if (passive === 'BARRIER') {
                             c.hasBarrier = true;
@@ -2657,8 +2748,7 @@ function processSingleEffect(
                 p.board.forEach(c => {
                     if (c && c.instanceId !== sourceCard.instanceId) {
                         // Check conditions
-                        if (effect.conditions?.tag && !c.tags?.includes(effect.conditions.tag)) return;
-                        if (effect.conditions?.nameIn && !effect.conditions.nameIn.includes(c.name)) return;
+                        if (!matchesCardFilter(c, effect.conditions)) return;
 
                         if (passive === 'BARRIER') {
                             c.hasBarrier = true;
@@ -2685,13 +2775,25 @@ function processSingleEffect(
             const attackBuff = effect.value || 0;
             const healthBuff = effect.value2 || 0;
 
-            if (effect.targetType === 'ALL_FOLLOWERS') {
+            if (effect.targetType === 'SELF') {
+                // このフォロワー自身（〈晩酌〉ウララ）
+                const c = newState.players[sourcePlayerId].board.find(card => card?.instanceId === sourceCard.instanceId);
+                if (c) {
+                    if (!c.baseAttack) c.baseAttack = c.attack || 0;
+                    if (!c.baseHealth) c.baseHealth = c.health || 0;
+                    c.attack = (c.attack || 0) + attackBuff;
+                    c.currentAttack = (c.currentAttack || 0) + attackBuff;
+                    c.health = (c.health || 0) + healthBuff;
+                    c.maxHealth = (c.maxHealth || 0) + healthBuff;
+                    c.currentHealth = (c.currentHealth || 0) + healthBuff;
+                    newState.logs.push(`${c.name} は +${attackBuff}/+${healthBuff} された`);
+                }
+            } else if (effect.targetType === 'ALL_FOLLOWERS') {
                 const p = newState.players[sourcePlayerId];
                 p.board.forEach(c => {
                     if (c) {
                         // Apply conditions if present
-                        if (effect.conditions?.tag && !c.tags?.includes(effect.conditions.tag)) return;
-                        if (effect.conditions?.nameIn && !effect.conditions.nameIn.includes(c.name)) return;
+                        if (!matchesCardFilter(c, effect.conditions)) return;
 
                         // Track original stats for display purposes
                         if (!c.baseAttack) c.baseAttack = c.attack || 0;
@@ -2712,8 +2814,7 @@ function processSingleEffect(
                 p.board.forEach(c => {
                     if (c && c.instanceId !== sourceCard.instanceId) {
                         // Apply conditions if present
-                        if (effect.conditions?.tag && !c.tags?.includes(effect.conditions.tag)) return;
-                        if (effect.conditions?.nameIn && !effect.conditions.nameIn.includes(c.name)) return;
+                        if (!matchesCardFilter(c, effect.conditions)) return;
 
                         // Track original stats for display purposes
                         if (!c.baseAttack) c.baseAttack = c.attack || 0;
@@ -2783,13 +2884,9 @@ function processSingleEffect(
                 const idx = player.board.findIndex(c => c?.instanceId === targetId);
                 if (idx !== -1 && player.board[idx]) {
                     const card = player.board[idx]!;
-                    // BoardCard → Card として手札に戻す（元のカード定義を使用）
-                    const originalDef = MOCK_CARDS.find(c => c.name === card.name);
-                    if (originalDef) {
-                        const returnedCard: Card = {
-                            ...originalDef,
-                            instanceId: card.instanceId
-                        };
+                    // BoardCard → Card として手札に戻す（元のカード定義を使用。付いたタグ・能力も元に戻る）
+                    {
+                        const returnedCard = toReturnedHandCard(card);
                         if (player.hand.length < 9) {
                             player.hand.push(returnedCard);
                             newState.logs.push(`${card.name} は手札に戻された`);
@@ -2816,7 +2913,11 @@ function processSingleEffect(
             const targetCount = effect.value || 9;
             const player = newState.players[sourcePlayerId];
             let drawn = 0;
-            while (player.hand.length < targetCount && player.deck.length > 0) {
+            while (player.hand.length < targetCount) {
+                if (player.deck.length === 0) {
+                    loseByDeckOut(newState, sourcePlayerId);
+                    break;
+                }
                 const c = player.deck.pop();
                 if (c) {
                     player.hand.push(c);
@@ -2905,7 +3006,7 @@ function processSingleEffect(
                     // hamuchan_storm: 場に既にいるハムチャンにも疾走を付与
                     if (effectId === 'hamuchan_storm') {
                         player.board.forEach(c => {
-                            if (c && c.name === 'ハムチャン' && !c.passiveAbilities?.includes('STORM')) {
+                            if (c && defIdOf(c) === 'TOKEN_HAMUCHAN' && !c.passiveAbilities?.includes('STORM')) {
                                 if (!c.passiveAbilities) c.passiveAbilities = [];
                                 c.passiveAbilities.push('STORM');
                                 newState.logs.push(`${c.name} は[疾走]を得た！`);
@@ -2975,7 +3076,8 @@ const recalculateCosts = (state: GameState): GameState => {
         // Condition: "Senka" on board. 
         // Note: Checking by ID string loosely to catch evolved versions if needed, but ID usually persists.
         // Or check name? Name persists.
-        const hasSenka = player.board.some(c => c && c.name.includes('盞華'));
+        // 元の盞華だけ（名前で見ると二つ名版の〈拳聖〉盞華・〈号令〉盞華でも軽減が出てしまう）
+        const hasSenka = hasSenkaAura(player);
 
         const newHand = player.hand.map(c => {
             const base = c.baseCost !== undefined ? c.baseCost : c.cost;
@@ -3029,10 +3131,12 @@ const applyHandEffects = (prevState: GameState, newState: GameState): GameState 
             if (!newAllyFollowerIds.has(id)) allyLeft++;
         });
 
-        // 手札で働く効果を適用
+        // 手札で働く効果を適用。出来事の直前から手札にいた個体だけ（自分が場から戻った・引いたばかりのカードは数えない）
         if (enemyDestroyed > 0 || allyLeft > 0) {
+            const prevHandIds = new Set(prevPlayer.hand.map(c => c.instanceId).filter(Boolean));
             newPlayer.hand.forEach((handCard: any) => {
                 if (!handCard.handEffect) return;
+                if (!handCard.instanceId || !prevHandIds.has(handCard.instanceId)) return;
                 const he = handCard.handEffect;
                 if (he.effect !== 'COST_REDUCTION') return;
 
@@ -3059,7 +3163,14 @@ const applyHandEffects = (prevState: GameState, newState: GameState): GameState 
 };
 
 // Wrapper for Reducer to apply constraints (costs)
+// 勝敗が決まった後は受けない操作（状態の写し・やり直しの準備は受ける）
+const ACTIONS_AFTER_GAME_OVER_REJECTED: ReadonlySet<GameAction['type']> = new Set(['PLAY_CARD', 'ATTACK', 'EVOLVE', 'RESOLVE_EFFECT', 'END_TURN', 'CONCEDE', 'TOGGLE_EXTRA_PP']);
+
 export const gameReducer = (state: GameState, action: GameAction & { isRemote?: boolean }): GameState => {
+    if (state.winnerId && ACTIONS_AFTER_GAME_OVER_REJECTED.has(action.type)) {
+        console.warn('[Engine] Ignoring action after the game ended', action.type);
+        return state;
+    }
     if (action.type === 'END_TURN' && action.playerId !== state.activePlayerId) {
         console.warn('[Engine] Ignoring END_TURN outside the active turn', {
             player: action.playerId, active: state.activePlayerId, turn: state.turnCount, remote: action.isRemote === true
@@ -3191,7 +3302,9 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
             nextPlayer.maxPp = Math.min(10, nextPlayer.maxPp + 1);
             nextPlayer.pp = nextPlayer.maxPp;
 
-            if (nextPlayer.deck.length > 0) {
+            if (nextPlayer.deck.length === 0) {
+                loseByDeckOut(newState, nextPlayerId);
+            } else {
                 const drawnCard = nextPlayer.deck.pop();
                 if (drawnCard) {
                     if (nextPlayer.hand.length < 9) {
@@ -3404,33 +3517,14 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     newFollower.canAttack = true;
                 }
 
-                // 盞華のオーラ効果: 場に盞華がいる場合、ナックラーに疾走を付与
-                // NOTE: passiveAbilitiesは上で必ず[]で初期化済み
-                if (newFollower.tags?.includes('Knuckler') && !newFollower.passiveAbilities!.includes('STORM')) {
-                    // NOTE: カードIDはデッキ構築時に上書きされるため、カード名で比較する
-                    const hasSenkaOnBoard = player.board.some(c => c?.name === '盞華');
-                    if (hasSenkaOnBoard) {
-                        newFollower.passiveAbilities!.push('STORM');
-                        newFollower.canAttack = true;
-                        newState.logs.push(`${newFollower.name} は 盞華 の効果で疾走を得た！`);
-                    }
-                }
-
-                // リーダー効果: ハムチャンが場に出た時、疾走を得る
-                if (newFollower.name === 'ハムチャン' && player.leaderEffects?.find(e => e.id === 'hamuchan_storm')) {
-                    if (!newFollower.passiveAbilities!.includes('STORM')) {
-                        newFollower.passiveAbilities!.push('STORM');
-                        newFollower.canAttack = true;
-                        newState.logs.push(`${newFollower.name} はリーダー効果で疾走を得た！`);
-                    }
-                }
+                // 場に出た時の共通の処理（盞華のナックラーに疾走・ハムチャンの疾走）
+                applyEnterBoardEffects(newState, player, newFollower);
 
                 player.board.push(newFollower);
                 sourceCard = newFollower;
 
-                // 盞華がプレイされた時、既存の味方ナックラーすべてに疾走を付与（常在効果）
-                // NOTE: カードIDはデッキ構築時に上書きされるため、カード名で比較する
-                if (newFollower.name === '盞華') {
+                // 元の盞華がプレイされた時、既存の味方ナックラーすべてに疾走を付与（常在効果。二つ名版には無い）
+                if (defIdOf(newFollower) === SENKA_AURA_ID) {
                     player.board.forEach(boardCard => {
                         if (boardCard && boardCard.tags?.includes('Knuckler') && boardCard.instanceId !== newFollower.instanceId) {
                             if (!boardCard.passiveAbilities?.includes('STORM')) {
@@ -3455,14 +3549,22 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 effectsToQueue.push(card.triggerAbilities.FANFARE);
             }
 
+            // 対象を選ぶ効果（1 体・複数）: 送られた対象（順番つき。旧 targetId は 1 要素）を出す前の場で確かめる。
+            // 正しくなければ出す操作ごと無かった事にする（ホストの検証。選べる相手がいなければ対象なしで出せる）
+            const chosen = chosenTargetIds(action.payload);
+            for (const e of effectsToQueue) {
+                if (!e.targetType || !SELECT_TARGET_TYPES.includes(e.targetType) || !queueConditionsMet(e, newState, player, sourceCard.instanceId)) continue;
+                if (!isValidSelection(state, action.playerId, e, chosen, card.instanceId)) {
+                    console.warn('[Engine] PLAY_CARD rejected: invalid targets', chosen);
+                    return state;
+                }
+            }
+            const chosenIds: string[] = Array.isArray(chosen) ? chosen : [];
+
             let newPendingEffects = [...(newState.pendingEffects || [])];
             effectsToQueue.forEach(e => {
-                // Check Conditions
-                if (e.conditions) {
-                    if (e.conditions.minTurn && newState.turnCount < e.conditions.minTurn) return;
-                    // コンボ条件: プレイ枚数がN以上でないとスキップ
-                    if (e.conditions.combo && player.comboCount < e.conditions.combo) return;
-                }
+                // Check Conditions（出した時に判定する条件: ターン・コンボ・連携。残夢は解決の直前に processSingleEffect で判定）
+                if (!queueConditionsMet(e, newState, player, sourceCard.instanceId)) return;
 
                 // Resolution of RANDOM targets for visualization
                 let resolvedTargetIds: string[] | undefined = undefined;
@@ -3535,8 +3637,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     sourceCard: sourceCard,
                     effect: e,
                     sourcePlayerId: action.playerId,
-                    targetId: requiresTargetSelection ? targetId : undefined,
-                    targetIds: resolvedTargetIds
+                    targetId: requiresTargetSelection && !e.select ? chosenIds[0] : undefined,
+                    targetIds: e.select ? [...chosenIds] : resolvedTargetIds
                 });
             });
 
@@ -3552,7 +3654,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
         }
 
         case 'EVOLVE': {
-            const { followerIndex, targetId, useSep } = action.payload;
+            const { followerIndex, useSep } = action.payload;
 
             // 1. Create Fully Independent Copies with DEEP copy of board cards
             const p1 = {
@@ -3688,13 +3790,22 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 follower.triggers?.filter((t: any) => t.trigger === 'SUPER_EVOLVE').forEach((t: any) => effectsToQueue.push(...t.effects));
             }
 
+            // 対象を選ぶ効果（1 体・複数）: 出す時と同じ検証。正しくなければ進化ごと無かった事にする（ホストの検証）
+            const chosen = chosenTargetIds(action.payload);
+            for (const e of effectsToQueue) {
+                if (!e.targetType || !SELECT_TARGET_TYPES.includes(e.targetType) || !queueConditionsMet(e, newState, player, follower.instanceId)) continue;
+                if (!isValidSelection(state, action.playerId, e, chosen, follower.instanceId)) {
+                    console.warn('[Engine] EVOLVE rejected: invalid targets', chosen);
+                    return state;
+                }
+            }
+            const chosenIds: string[] = Array.isArray(chosen) ? chosen : [];
+
             // Append to NEW array
             let newPendingEffects = [...(newState.pendingEffects || [])];
             effectsToQueue.forEach(e => {
-                // Check Conditions
-                if (e.conditions) {
-                    if (e.conditions.minTurn && newState.turnCount < e.conditions.minTurn) return;
-                }
+                // Check Conditions（出した時と同じ条件。残夢は解決の直前）
+                if (!queueConditionsMet(e, newState, player, follower.instanceId)) return;
                 // Resolution of targets for visualization (EVOLVE)
                 // CRITICAL: Pre-calculate targets at queue time for consistent effect application
                 let resolvedTargetIds: string[] | undefined = undefined;
@@ -3736,8 +3847,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     sourceCard: follower,
                     effect: e,
                     sourcePlayerId: action.playerId,
-                    targetId: targetId,
-                    targetIds: resolvedTargetIds
+                    targetId: e.select ? undefined : chosenIds[0],
+                    targetIds: e.select ? [...chosenIds] : resolvedTargetIds
                 });
             });
 
@@ -3772,7 +3883,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             // 1. Create Fully Independent Copies for this transaction with DEEP copy of board cards
             // This ensures potential mutations don't hit the old state and references are definitely new.
-            const p1 = {
+            let p1 = {
                 ...newState.players.p1,
                 board: newState.players.p1.board.map(c => c ? {
                     ...c,
@@ -3780,7 +3891,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 } : null), // Deep copy board cards with passiveAbilities
                 graveyard: [...newState.players.p1.graveyard]
             };
-            const p2 = {
+            let p2 = {
                 ...newState.players.p2,
                 board: newState.players.p2.board.map(c => c ? {
                     ...c,
@@ -3790,8 +3901,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
             };
 
             const isAttackerP1 = action.playerId === 'p1';
-            const attPlayer = isAttackerP1 ? p1 : p2;
-            const defPlayer = isAttackerP1 ? p2 : p1;
+            let attPlayer = isAttackerP1 ? p1 : p2;
+            let defPlayer = isAttackerP1 ? p2 : p1;
 
             // 2. Resolve Attacker（instanceId優先解決）
             // ボード圧縮（filter(Boolean)）によりインデックスがズレる可能性があるため、
@@ -3892,6 +4003,36 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
             attacker.attacksMade = (attacker.attacksMade || 0) + 1;
             if (hasAttacksLeft(attacker)) {
                 attacker.canAttack = true; // [ダブル]の 2 回目
+            }
+
+            // 攻撃時（ON_ATTACK）: 攻撃権を使った後・戦闘の前に、その場で解決する（設計書 6.0 M3）。
+            // 対象はランダムか「すべて」だけ（攻撃の途中で選ばせない）。解決の後、攻撃したフォロワーと攻撃の対象が
+            // まだ場にいるかを instanceId で確かめ直し、どちらかがいなければ戦闘は止める（リーダーにも流さない）
+            const onAttackEffects = (attacker.triggers ?? []).filter(t => t.trigger === 'ON_ATTACK').flatMap(t => t.effects);
+            if (onAttackEffects.length > 0) {
+                const attackerInstanceId = attacker.instanceId;
+                const targetInstanceId = targetIsLeader ? undefined : defPlayer.board[targetIndex]?.instanceId;
+                let attackState = { ...newState, players: { p1, p2 } } as GameState;
+                attackState.logs.push(`　${attacker.name} の攻撃時の効果！`);
+                for (const effect of onAttackEffects) {
+                    const source = attackState.players[action.playerId].board.find(c => c?.instanceId === attackerInstanceId);
+                    if (!source || attackState.winnerId) break;
+                    if (!queueConditionsMet(effect, attackState, attackState.players[action.playerId], attackerInstanceId)) continue;
+                    attackState = processSingleEffect(attackState, action.playerId, source, effect);
+                }
+                newState = attackState;
+                p1 = attackState.players.p1 as typeof p1;
+                p2 = attackState.players.p2 as typeof p2;
+                attPlayer = isAttackerP1 ? p1 : p2;
+                defPlayer = isAttackerP1 ? p2 : p1;
+                resolvedAttackerIndex = attPlayer.board.findIndex(c => c?.instanceId === attackerInstanceId);
+                const stillAttacker = resolvedAttackerIndex >= 0 ? attPlayer.board[resolvedAttackerIndex] : null;
+                if (!targetIsLeader) targetIndex = defPlayer.board.findIndex(c => c?.instanceId === targetInstanceId);
+                if (!stillAttacker || stillAttacker.currentHealth <= 0 || (!targetIsLeader && targetIndex < 0) || newState.winnerId) {
+                    newState.logs.push(`　攻撃の対象がいなくなったので、戦闘は起きなかった`);
+                    return { ...newState, players: { p1, p2 } };
+                }
+                attacker = stillAttacker;
             }
 
             const damage = attacker.currentAttack;

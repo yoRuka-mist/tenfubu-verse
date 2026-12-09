@@ -16,7 +16,7 @@ export type CardType = 'FOLLOWER' | 'SPELL';
 
 // Card Abilities
 export type PassiveAbility = 'WARD' | 'STORM' | 'RUSH' | 'BANE' | 'DOUBLE_ATTACK' | 'COST_REDUCTION' | 'STEALTH' | 'IMMUNE_TO_FOLLOWER_DAMAGE' | 'IMMUNE_TO_DAMAGE_MY_TURN' | 'BARRIER' | 'AURA' | 'LEADER_DAMAGE_CAP' | 'GUTS_MY_TURN'; // 守護, 疾走, 突進, 必殺, ダブル, 節約, 隠密, 交戦ダメ無効, 自ターン無敵, バリア, オーラ, リーダーダメージ上限, 根性(自ターン)
-export type TriggerType = 'FANFARE' | 'LAST_WORD' | 'EVOLVE' | 'SUPER_EVOLVE' | 'END_OF_TURN' | 'START_OF_TURN'; // ファンファーレ, ラストワード, 進化時, 超進化時, ターン終了時, ターン開始時
+export type TriggerType = 'FANFARE' | 'LAST_WORD' | 'EVOLVE' | 'SUPER_EVOLVE' | 'END_OF_TURN' | 'START_OF_TURN' | 'ON_ATTACK' | 'ON_LEADER_HEAL'; // ファンファーレ, ラストワード, 進化時, 超進化時, ターン終了時, ターン開始時, 攻撃時, 自分のリーダーが回復するたび
 
 export type EffectType =
     | 'DESTROY' | 'RANDOM_DESTROY' | 'DESTROY_SELF' | 'DESTROY_AND_STEAL' | 'DESTROY_AND_GENERATE'
@@ -29,7 +29,8 @@ export type EffectType =
     | 'SET_MAX_HP'
     | 'HEAL_LEADER' | 'HEAL_FOLLOWER' | 'BUFF_STATS' | 'GENERATE_CARD' | 'COST_REDUCTION' | 'CUSTOM' | 'RANDOM_SET_HP'
     | 'REDUCE_HAND_COST' | 'GRANT_LEADER_DAMAGE_SHIELD' | 'VISUAL_BUFF_ONLY'
-    | 'RETURN_TO_HAND_SELF' | 'PP_RESTORE' | 'DRAW_UNTIL' | 'REDUCE_ALL_HAND_COST' | 'TRANSFORM' | 'GRANT_LEADER_EFFECT' | 'COMBO_BUFF_SELF' | 'RANDOM_DAMAGE_BY_HAND'; // つぶまるデッキ用: バウンス(自), PP回復, N枚までドロー, 全手札コスト減, 変化, リーダー効果付与, コンボバフ, 手札枚数分ランダムダメージ
+    | 'RETURN_TO_HAND_SELF' | 'PP_RESTORE' | 'DRAW_UNTIL' | 'REDUCE_ALL_HAND_COST' | 'TRANSFORM' | 'GRANT_LEADER_EFFECT' | 'COMBO_BUFF_SELF' | 'RANDOM_DAMAGE_BY_HAND' // つぶまるデッキ用: バウンス(自), PP回復, N枚までドロー, 全手札コスト減, 変化, リーダー効果付与, コンボバフ, 手札枚数分ランダムダメージ
+    | 'GRANT_TAG'; // 場の味方にタグ（ナックラー等）を付ける
 
 export interface AbilityEffect {
     type: EffectType;
@@ -38,9 +39,18 @@ export interface AbilityEffect {
     targetType?: 'SELF' | 'OPPONENT' | 'ALL_FOLLOWERS' | 'ALL_OTHER_FOLLOWERS' | 'RANDOM_FOLLOWER' | 'RANDOM_ENEMY_FOLLOWER' | 'SELECT_FOLLOWER' | 'SELECT_ALLY_FOLLOWER' | 'SELECT_OTHER_ALLY_FOLLOWER'; // More specific usage
     targetPassive?: PassiveAbility; // For GRANT_PASSIVE
     targetCardId?: string; // For SUMMON
+    targetTag?: string; // For GRANT_TAG
+    // 条件。出した時（効果を並べる時）に判定: minTurn・combo・maxCombo・allyCount（このカード以外の自分のフォロワーの数）
+    // 解決の直前に判定: minGraveyard・maxGraveyard（自分の墓地の枚数。スペルは自身を除く）
+    // 対象の絞り込み: tag・characterIn（人物名）・passive（その能力を持つものだけ）。召喚: keepFreeSlots（場にこの数の空きを残す）
     conditions?: { [key: string]: any }; // Flexible conditions
     necromance?: number; // ネクロマンス: 墓地のカードを消費して発動（指定数以上必要）
     minCost?: number; // REDUCE_ALL_HAND_COST用: コスト減少の下限
+    // 対象を複数選ぶ（targetType の SELECT_* の中から、順番つきで min〜max 体）。選べる数が足りなければ min・max も選べる数まで下がる。
+    // 出す時の操作で instanceId の配列（targetIds）を送り、ホストが数・順番・選べる対象かを確かめる
+    select?: { min: number; max: number };
+    // 選んだ順番ごとの効果（1 体目に slots[0]、2 体目に slots[1]…）。無ければこの効果そのものを選んだ全員に
+    slots?: AbilityEffect[];
 }
 
 export interface TriggerDefinition {
@@ -48,8 +58,15 @@ export interface TriggerDefinition {
     effects: AbilityEffect[]; // Ordered list of effects
 }
 
+// 所属パック（BASE: 基本、X1: 拡張 1 弾『天下布舞 弐ノ舞 -ニュージェネシス-』）
+export type CardPack = 'BASE' | 'X1';
+
 export interface Card {
-    id: string;
+    id: string; // デッキに入れると p1_c0 のように上書きされる。カードの種類を見分ける時は defId
+    defId?: string; // 元のカード定義の ID（上書きしない）。特定のカード・能力の出どころの判定に使う
+    character?: string; // 人物名（二つ名版も元と同じ）。無ければ name。人物に効く効果の判定に使う
+    baseCardId?: string; // 二つ名版の元のカード（絵が無い時の代わりの絵）
+    pack?: CardPack;
     name: string;
     cost: number;
     baseCost?: number; // Original cost for recalculation
@@ -147,6 +164,7 @@ export interface GameState {
     activePlayerId: string;
     players: { [id: string]: Player };
     winnerId?: string;
+    winReason?: 'DECK_OUT'; // 決着の理由（リーダーの体力・降参・切断は無し）。山札切れだけ画面に出す
     logs: string[];
     rngSeed: number;
     firstPlayerId: string;
@@ -167,9 +185,9 @@ export interface GameState {
 
 export type GameAction =
     | { type: 'START_GAME' }
-    | { type: 'PLAY_CARD'; playerId: string; payload: { cardIndex: number; targetId?: string; instanceId?: string } }
+    | { type: 'PLAY_CARD'; playerId: string; payload: { cardIndex: number; targetId?: string; targetIds?: string[]; instanceId?: string } }
     | { type: 'ATTACK'; playerId: string; payload: { attackerIndex: number; targetIndex: number; targetIsLeader: boolean; attackerInstanceId?: string; targetInstanceId?: string } }
-    | { type: 'EVOLVE'; playerId: string; payload: { followerIndex: number; targetId?: string; useSep?: boolean } }
+    | { type: 'EVOLVE'; playerId: string; payload: { followerIndex: number; targetId?: string; targetIds?: string[]; useSep?: boolean } }
     | { type: 'RESOLVE_EFFECT'; playerId: string; payload: { targetId?: string } }
     | { type: 'END_TURN'; playerId: string }
     | { type: 'CONCEDE'; playerId: string }

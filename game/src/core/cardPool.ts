@@ -2,9 +2,8 @@ import type { ClassType } from './types';
 
 // ===== デッキに入れられるカードの所属表（Ver 2.0 デッキ構築） =====
 // ここに載っているカードだけがデッキに入れられる。載っていないカード（トークン・他のカードから生成されるだけのカード）は入れられない。
-// 所属: そのクラス専用 / NEUTRAL（どのクラスでも入れられる）。正式な分類が決まったら、この表を差し替える。
-// 仮の分類（2026-12-09）: 既定デッキで 1 クラスだけに入っているカード → そのクラス、2 クラス以上 → NEUTRAL、
-// どの既定デッキにも無く、他のカードから生成されることも無いカード → NEUTRAL。
+// 所属: そのクラス専用 / NEUTRAL（どのクラスでも入れられる）。分類は設計書 docs/v2/CARD_DESIGN_v2.md 1 章（12-09 決定）。
+// 拡張 1 弾（x1_*）は設計書 5.2 の所属。
 export type CardAffiliation = ClassType | 'NEUTRAL';
 
 export const CARD_POOL: Readonly<Record<string, CardAffiliation>> = {
@@ -46,6 +45,7 @@ export const CARD_POOL: Readonly<Record<string, CardAffiliation>> = {
     s_leaving_early: 'TSUBUMARU',   // 早退します
     s_hamuchan_gather: 'TSUBUMARU', // 集まれハムチャン
     c_tsubumaru_human: 'TSUBUMARU', // つぶまる（人の姿）
+    c_irakuma: 'TSUBUMARU',         // イラックマ（つぶまるクラスの動物・手札で働く仕組み）
     // --- NEUTRAL（既定デッキの 2 クラス以上に入っている） ---
     s_3cats: 'NEUTRAL',             // 茶トラ
     c_ruiyu: 'NEUTRAL',             // ルイ・ユー
@@ -56,21 +56,53 @@ export const CARD_POOL: Readonly<Record<string, CardAffiliation>> = {
     c_bucchi: 'NEUTRAL',            // ぶっちー
     c_valkyrie: 'NEUTRAL',          // ヴァルキリー
     c_mono: 'NEUTRAL',              // Mono
-    c_sara: 'NEUTRAL',              // sara
+    c_sara: 'NEUTRAL',              // sara（制限）
     c_blue_tsubaki: 'NEUTRAL',      // 青ツバキ
     c_alice: 'NEUTRAL',             // ありす
-    // --- NEUTRAL（どの既定デッキにも無く、生成もされない） ---
-    c_kyokune: 'NEUTRAL',           // 曲音
-    c_yamato: 'NEUTRAL',            // 大和
-    s_keishou: 'NEUTRAL',           // 継承される力
-    c_irakuma: 'NEUTRAL',           // イラックマ
-    // デッキに入れられない（表に載せない）: TOKEN_* 全部、c_yunagi_ward・c_nayuta_ward（生成専用）、
-    // c_manary（ぶっちーが出す）、c_cyoriena（ルイ・ユーが出す）、s_resignation_proxy（つぶまるが生成）、
-    // s_yucho_of_the_abyss・s_thats_mine（あじゃが生成）
+    s_keishou: 'NEUTRAL',           // 継承される力（どの既定デッキにも無い。制限にはしない）
+
+    // ===== 拡張 1 弾『天下布舞 弐ノ舞 -ニュージェネシス-』 =====
+    x1_yuki_momiji: 'SENKA',            // 〈紅葉拳〉ユキ
+    x1_shieko_kitsune: 'SENKA',         // 〈狐面〉しゑこ
+    x1_white_tsubaki_shihan: 'SENKA',   // 〈師範〉白ツバキ
+    x1_potechi_sogeki: 'SENKA',         // 〈狙撃手〉ぽてち
+    x1_senka_kensei: 'SENKA',           // 〈拳聖〉盞華
+    x1_senka_gourei: 'SENKA',           // 〈号令〉盞華
+    x1_urara_banshaku: 'AJA',           // 〈晩酌〉ウララ
+    x1_azya_mamore: 'AJA',              // お前たち、俺を守れ
+    x1_yunagi_hosaku: 'AJA',            // 〈豊作〉ゆうなぎ
+    x1_barura_chushin: 'AJA',           // 〈忠臣〉バルラ
+    x1_ruiyu_hanamizake: 'AJA',         // 〈花見酒〉ルイ・ユー
+    x1_azya_shikikan: 'AJA',            // 〈指揮官〉あじゃ
+    x1_setsuna_kagebashiri: 'YORUKA',   // 〈影走り〉刹那
+    x1_haruka_kagenui: 'YORUKA',        // 影縫い
+    x1_y_suminagashi: 'YORUKA',         // 〈墨流し〉Y
+    x1_yuka_gekka: 'YORUKA',            // 〈月下〉悠霞
+    x1_haruka_genei: 'YORUKA',          // 〈幻影〉遙
+    x1_yoruka_sumizome: 'YORUKA',       // 〈墨染〉yoRuka
+    x1_tsubumaru_osakini: 'TSUBUMARU',  // お先に失礼します
+    x1_tsubumaru_oyabun: 'TSUBUMARU',   // 〈親分〉つぶまる
+    x1_panda_okawari: 'TSUBUMARU',      // 〈おかわり〉パンダ
+    x1_ikirin_totsugeki: 'TSUBUMARU',   // 〈突撃隊長〉イキリン
+    x1_gorilla_drumming: 'TSUBUMARU',   // 〈ドラミング〉ゴリラ・ゴリラ・ゴリラ
+    x1_tsubumaru_hamuou: 'TSUBUMARU',   // 〈ハム王〉つぶまる（制限）
+    x1_manary_ashiyu: 'NEUTRAL',        // 〈足湯〉まなりー
+    x1_tsubumaru_yofukashi: 'NEUTRAL',  // 〈夜更かし〉つぶまる
+    x1_alice_renkin: 'NEUTRAL',         // 〈錬金術師〉ありす
+    x1_bucchi_bucchiin: 'NEUTRAL',      // 〈ぶっち院〉ぶっちー
+    x1_mono_jusou: 'NEUTRAL',           // 〈重装〉Mono
+    x1_kasuga_setchu: 'NEUTRAL',        // 〈雪中〉かすが
+
+    // デッキに入れられない（表に載せない）: TOKEN_* 全部、c_manary（ぶっちーが出す）、c_cyoriena（ルイ・ユーが出す）、
+    // s_resignation_proxy（つぶまるが生成）、s_yucho_of_the_abyss・s_thats_mine（あじゃが生成）、
+    // c_yamato（大和）・c_kyokune（曲音）は人物像と絵が決まるまで出さない（12-09 決定）
 };
 
 // 制限カード（デッキに 1 枚まで）。コスト 10 のカードは自動で制限カードになるので、ここにはそれ以外を足す。
-export const RESTRICTED_CARDS: readonly string[] = [];
+export const RESTRICTED_CARDS: readonly string[] = [
+    'c_sara',               // sara（7 コストでランダム 2 体破壊。11 ターン以降の「すみませんが、これで終わりです。」）
+    'x1_tsubumaru_hamuou',  // 〈ハム王〉つぶまる（ハムチャン 3 体。人の姿の超進化の疾走と重なる）
+];
 
 export const DECK_SIZE = 40;
 export const MAX_COPIES = 3;
