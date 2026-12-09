@@ -1389,6 +1389,7 @@ function loseByDeckOut(state: GameState, loserId: string): void {
     if (state.winnerId) return;
     state.winnerId = loserId === 'p1' ? 'p2' : 'p1';
     state.winReason = 'DECK_OUT';
+    state.phase = 'GAME_OVER';
     state.logs.push(`${state.players[loserId].name} は山札が無くてドローできなかった（山札切れ）`);
 }
 
@@ -1443,6 +1444,12 @@ export function isValidSelection(state: GameState, playerId: string, effect: Abi
     if (targetIds.length < min || targetIds.length > max) return false;
     if (new Set(targetIds).size !== targetIds.length) return false;
     return targetIds.every(id => candidates.includes(id));
+}
+
+/** 操作で選んだ対象（順番つき）。旧形式の targetId だけなら 1 要素の配列。形が正しいかは isValidSelection が見る */
+export function chosenTargetIds(payload: { targetId?: string; targetIds?: unknown }): unknown {
+    if (payload.targetIds !== undefined) return payload.targetIds;
+    return payload.targetId ? [payload.targetId] : [];
 }
 
 /** カードを出す・進化する時の、複数選ぶ効果（最初の 1 つ）。無ければ undefined */
@@ -3156,7 +3163,14 @@ const applyHandEffects = (prevState: GameState, newState: GameState): GameState 
 };
 
 // Wrapper for Reducer to apply constraints (costs)
+// 勝敗が決まった後は受けない操作（状態の写し・やり直しの準備は受ける）
+const ACTIONS_AFTER_GAME_OVER_REJECTED: ReadonlySet<GameAction['type']> = new Set(['PLAY_CARD', 'ATTACK', 'EVOLVE', 'RESOLVE_EFFECT', 'END_TURN', 'CONCEDE', 'TOGGLE_EXTRA_PP']);
+
 export const gameReducer = (state: GameState, action: GameAction & { isRemote?: boolean }): GameState => {
+    if (state.winnerId && ACTIONS_AFTER_GAME_OVER_REJECTED.has(action.type)) {
+        console.warn('[Engine] Ignoring action after the game ended', action.type);
+        return state;
+    }
     if (action.type === 'END_TURN' && action.playerId !== state.activePlayerId) {
         console.warn('[Engine] Ignoring END_TURN outside the active turn', {
             player: action.playerId, active: state.activePlayerId, turn: state.turnCount, remote: action.isRemote === true
@@ -3535,14 +3549,17 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 effectsToQueue.push(card.triggerAbilities.FANFARE);
             }
 
-            // 複数選ぶ効果: 送られた対象（順番つき）を出す前の場で確かめる。正しくなければ出す操作ごと無かった事にする（ホストの検証）
+            // 対象を選ぶ効果（1 体・複数）: 送られた対象（順番つき。旧 targetId は 1 要素）を出す前の場で確かめる。
+            // 正しくなければ出す操作ごと無かった事にする（ホストの検証。選べる相手がいなければ対象なしで出せる）
+            const chosen = chosenTargetIds(action.payload);
             for (const e of effectsToQueue) {
-                if (!e.select || !queueConditionsMet(e, newState, player, sourceCard.instanceId)) continue;
-                if (!isValidSelection(state, action.playerId, e, action.payload.targetIds ?? [], card.instanceId)) {
-                    console.warn('[Engine] PLAY_CARD rejected: invalid targetIds', action.payload.targetIds);
+                if (!e.targetType || !SELECT_TARGET_TYPES.includes(e.targetType) || !queueConditionsMet(e, newState, player, sourceCard.instanceId)) continue;
+                if (!isValidSelection(state, action.playerId, e, chosen, card.instanceId)) {
+                    console.warn('[Engine] PLAY_CARD rejected: invalid targets', chosen);
                     return state;
                 }
             }
+            const chosenIds: string[] = Array.isArray(chosen) ? chosen : [];
 
             let newPendingEffects = [...(newState.pendingEffects || [])];
             effectsToQueue.forEach(e => {
@@ -3620,8 +3637,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     sourceCard: sourceCard,
                     effect: e,
                     sourcePlayerId: action.playerId,
-                    targetId: requiresTargetSelection && !e.select ? targetId : undefined,
-                    targetIds: e.select ? [...(action.payload.targetIds ?? [])] : resolvedTargetIds
+                    targetId: requiresTargetSelection && !e.select ? chosenIds[0] : undefined,
+                    targetIds: e.select ? [...chosenIds] : resolvedTargetIds
                 });
             });
 
@@ -3637,7 +3654,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
         }
 
         case 'EVOLVE': {
-            const { followerIndex, targetId, useSep } = action.payload;
+            const { followerIndex, useSep } = action.payload;
 
             // 1. Create Fully Independent Copies with DEEP copy of board cards
             const p1 = {
@@ -3773,14 +3790,16 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 follower.triggers?.filter((t: any) => t.trigger === 'SUPER_EVOLVE').forEach((t: any) => effectsToQueue.push(...t.effects));
             }
 
-            // 複数選ぶ効果: 送られた対象（順番つき）を確かめる。正しくなければ進化ごと無かった事にする（ホストの検証）
+            // 対象を選ぶ効果（1 体・複数）: 出す時と同じ検証。正しくなければ進化ごと無かった事にする（ホストの検証）
+            const chosen = chosenTargetIds(action.payload);
             for (const e of effectsToQueue) {
-                if (!e.select || !queueConditionsMet(e, newState, player, follower.instanceId)) continue;
-                if (!isValidSelection(state, action.playerId, e, action.payload.targetIds ?? [], follower.instanceId)) {
-                    console.warn('[Engine] EVOLVE rejected: invalid targetIds', action.payload.targetIds);
+                if (!e.targetType || !SELECT_TARGET_TYPES.includes(e.targetType) || !queueConditionsMet(e, newState, player, follower.instanceId)) continue;
+                if (!isValidSelection(state, action.playerId, e, chosen, follower.instanceId)) {
+                    console.warn('[Engine] EVOLVE rejected: invalid targets', chosen);
                     return state;
                 }
             }
+            const chosenIds: string[] = Array.isArray(chosen) ? chosen : [];
 
             // Append to NEW array
             let newPendingEffects = [...(newState.pendingEffects || [])];
@@ -3828,8 +3847,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     sourceCard: follower,
                     effect: e,
                     sourcePlayerId: action.playerId,
-                    targetId: e.select ? undefined : targetId,
-                    targetIds: e.select ? [...(action.payload.targetIds ?? [])] : resolvedTargetIds
+                    targetId: e.select ? undefined : chosenIds[0],
+                    targetIds: e.select ? [...chosenIds] : resolvedTargetIds
                 });
             });
 

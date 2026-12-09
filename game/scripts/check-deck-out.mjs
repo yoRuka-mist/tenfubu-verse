@@ -72,6 +72,19 @@ try {
     s = resolveAll({ ...s, pendingEffects: [{ sourceCard: card('c_mono'), effect: { type: 'DRAW_UNTIL', value: 3 }, sourcePlayerId: 'p1' }] });
     assert.equal(s.winnerId, undefined);
 
+    // 山札切れで決着したら終了の状態。その後の降参・操作・効果の解決では勝者も理由も変わらない（状態の写しだけは受ける）
+    s = resolveAll(gameReducer(setup({ deck2: 0 }), { type: 'END_TURN', playerId: 'p1' }));
+    assert.equal(s.phase, 'GAME_OVER');
+    for (const action of [
+        { type: 'CONCEDE', playerId: 'p1' }, { type: 'CONCEDE', playerId: 'p2' }, { type: 'END_TURN', playerId: s.activePlayerId },
+        { type: 'PLAY_CARD', playerId: 'p2', payload: { cardIndex: 0 } }, { type: 'RESOLVE_EFFECT', playerId: 'p1', payload: {} },
+        { type: 'ATTACK', playerId: 'p2', payload: { attackerIndex: 0, targetIndex: -1, targetIsLeader: true } },
+    ]) {
+        const after = gameReducer(s, action);
+        assert.deepEqual([after.winnerId, after.winReason, after.phase], ['p1', 'DECK_OUT', 'GAME_OVER'], `勝敗確定後の ${action.type} は拒否`);
+    }
+    const synced = gameReducer(s, { type: 'SYNC_STATE', payload: { ...setup(), winnerId: undefined } });
+    assert.equal(synced.winnerId, undefined, 'SYNC_STATE は勝敗確定後も受ける');
     // 勝敗の理由は観戦の写しにも『山札切れ』で載る
     s = resolveAll(gameReducer(setup({ deck2: 0 }), { type: 'END_TURN', playerId: 'p1' }));
     const snap = sanitizeSpectatorSnapshot(JSON.parse(JSON.stringify(createSpectatorSnapshot(s, 1, 'deckout', true))));

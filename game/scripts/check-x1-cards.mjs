@@ -304,7 +304,8 @@ try {
     // 影縫い: 墓地 5 なら 3 点、6 なら 5 点（どちらか片方だけ）
     for (const [grave, damage] of [[5, 3], [6, 5]]) {
         h = handCard('x1_haruka_kagenui');
-        s = play(setup({ theirs: [boardCard('c_valkyrie', 'valk', { hasBarrier: false })], hand: [h], grave }), h.instanceId, 'valk');
+        // ヴァルキリーのオーラは外す（オーラは相手の効果で選べない）
+        s = play(setup({ theirs: [boardCard('c_valkyrie', 'valk', { hasBarrier: false, passiveAbilities: [] })], hand: [h], grave }), h.instanceId, 'valk');
         assert.equal(theirs(s, 'valk').currentHealth, 6 - damage, `影縫い: 墓地 ${grave} で ${damage} 点`);
     }
     // 〈墨流し〉Y: 墓地を 2 増やした後で判定（6 から出しても 8 になってドロー）。5 からなら 7 でドローしない
@@ -320,7 +321,7 @@ try {
     assert.equal(s.players.p1.graveyard.length, 7);
     // 〈墨染〉yoRuka: ファンファーレで破壊、ラストワードで墓地 +2、超進化は残夢 15 で相手全体 3
     h = handCard('x1_yoruka_sumizome');
-    s = play(setup({ theirs: [boardCard('c_valkyrie', 'valk')], hand: [h] }), h.instanceId, 'valk');
+    s = play(setup({ theirs: [boardCard('c_valkyrie', 'valk', { passiveAbilities: ['WARD', 'BARRIER'] })], hand: [h] }), h.instanceId, 'valk');
     assert.equal(theirs(s, 'valk'), undefined, '無条件で破壊');
     for (const [grave, hit] of [[14, false], [15, true]]) {
         s = setup({ mine: [boardCard('x1_yoruka_sumizome', 'sumi')], theirs: [boardCard('c_mono', 'm'), boardCard('c_ruiyu', 'r')], grave });
@@ -409,7 +410,7 @@ try {
     // 〈ドラミング〉ゴリラ: コンボ 3 以下は 3 ダメージ、コンボ 4 で破壊
     for (const [combo, destroyed] of [[2, false], [3, true]]) {
         h = handCard('x1_gorilla_drumming');
-        s = setup({ theirs: [boardCard('c_valkyrie', 'valk', { hasBarrier: false })], hand: [h] });
+        s = setup({ theirs: [boardCard('c_valkyrie', 'valk', { hasBarrier: false, passiveAbilities: [] })], hand: [h] });
         s.players.p1.comboCount = combo; // このカードで +1
         s = play(s, h.instanceId, 'valk');
         if (destroyed) assert.equal(theirs(s, 'valk'), undefined, 'コンボ 4: 破壊');

@@ -139,6 +139,43 @@ try {
     assert.equal(isValidSelection(setup(), 'p1', single, ['a']), true);
     assert.equal(isValidSelection(setup(), 'p1', single, ['a', 'b']), false);
 
+    // ===== 1 体を選ぶ既存の効果も同じ検証を通る（旧 targetId は 1 要素の配列として扱う） =====
+    const POTECHI = getCardDefinition('x1_potechi_sogeki');
+    const potechiCase = (payload, theirs = enemies()) => {
+        const c = hand(POTECHI);
+        const before = setup({ theirs, cards: [c] });
+        return resolveAll(gameReducer(before, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: c.instanceId, ...payload } }));
+    };
+    const hidden = () => [...enemies(2), unit('c_mono', 'st', { passiveAbilities: ['STEALTH'], currentHealth: 6 }), unit('c_mono', 'au', { passiveAbilities: ['AURA'], currentHealth: 6 })];
+    s = potechiCase({ targetIds: ['a'] });
+    assert.deepEqual([s.players.p1.hand.length, hp(s, 'a')], [0, 3], '新しい形（配列だけ）でも 1 体目に効く');
+    s = potechiCase({ targetId: 'b' });
+    assert.deepEqual([s.players.p1.hand.length, hp(s, 'b')], [0, 3], '旧 targetId も効く');
+    for (const [payload, why] of [
+        [{ targetId: 'st' }, '旧形式で隠密'], [{ targetId: 'au' }, '旧形式でオーラ'], [{ targetIds: ['st'] }, '配列で隠密'],
+        [{}, '選べる相手がいるのに対象なし'], [{ targetIds: ['a', 'a'] }, '重複'], [{ targetIds: ['a', 'b'] }, '1 体の効果に 2 体'],
+        [{ targetIds: 'a' }, '配列でない'], [{ targetId: 'zz' }, '場にいない'],
+    ]) {
+        s = potechiCase(payload, hidden());
+        assert.deepEqual([s.players.p1.hand.length, s.players.p1.pp], [1, 10], `拒否（カードも PP もそのまま）: ${why}`);
+        assert.deepEqual(['a', 'b', 'st', 'au'].map(id => hp(s, id)), [6, 6, 6, 6], `誰も傷つかない: ${why}`);
+    }
+    // 選べる相手がいない（隠密・オーラだけ・空）なら対象なしで出せる（空振り）
+    for (const theirs of [[], [unit('c_mono', 'st', { passiveAbilities: ['STEALTH'] })]]) {
+        s = potechiCase({}, theirs);
+        assert.equal(s.players.p1.hand.length, 0, '選べる相手がいなければ対象なしで出せる');
+    }
+    // 進化時の 1 体選択（ゆうなぎ: 相手 1 体に 1 ダメージ）も同じ
+    const evolveCase = (payload, theirs) => {
+        const before = setup({ mine: [unit('c_yunagi', 'yn')], theirs });
+        before.players.p1.sep = 2; before.players.p1.evolutionsUsed = 0; before.players.p1.canEvolveThisTurn = true;
+        return resolveAll(gameReducer(before, { type: 'EVOLVE', playerId: 'p1', payload: { followerIndex: 0, ...payload } }));
+    };
+    s = evolveCase({ targetId: 'st' }, hidden());
+    assert.equal(s.players.p1.board[0].hasEvolved, false, '進化: 隠密を選んだら進化ごと無かった事に');
+    s = evolveCase({ targetIds: ['a'] }, hidden());
+    assert.deepEqual([s.players.p1.board[0].hasEvolved, hp(s, 'a')], [true, 5], '進化: 配列の 1 体目に効く');
+
     // ===== 画面の操作: 番号・外すと詰まる・上限で発動・決定・選ばない =====
     let sel = startSelection(setup(), 'p1', BOLT.triggers[0].effects[0]);
     assert.deepEqual([sel.min, sel.max, sel.picked], [1, 3, []]);
