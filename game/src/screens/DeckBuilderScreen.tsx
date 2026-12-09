@@ -180,7 +180,8 @@ export const DeckBuilderScreen: React.FC<{
             state.timer = setTimeout(() => {
                 state.fired = true;
                 select(card.id);
-                setDetailOpen(true);
+                // 重ねる説明はスマホ横向きの配置だけ（広い画面は左の列に出ている）
+                if (isPhoneLayout()) setDetailOpen(true);
             }, LONG_PRESS_MS);
         },
         onPointerMove: (event: React.PointerEvent) => {

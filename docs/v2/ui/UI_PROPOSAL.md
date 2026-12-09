@@ -1,6 +1,6 @@
 # Ver 2.0 UI 改善案（選んでもらうための案）
 
-作成 2026-12-09 ／ 状態: 案の段階。本番のコード（`game/src`）は変えていない。
+作成 2026-12-09 ／ 状態: 12-09 に案が決まり、本番に実装した（ブランチ v2/ui）。決定と実装の場所は末尾の「7. 決定と実装」。
 
 - 見本（HTML/CSS の静的な絵。動く本番ではない）: `docs/v2/ui/mock/*.html`
 - 画像の置き場所: `D:/Dev/game/01_DigitalCardGame/tasks/review/v2/fable/`（以下 `fable/` と書く）
@@ -235,3 +235,25 @@ Codex の 3 案（`D:/Dev/game/01_DigitalCardGame/tasks/review/v2/deck_builder_l
 - 撮影は Playwright（PC 1600x900、スマホ 844x390 の 2 倍）。撮る時に「文字が自分の枠から横にはみ出していないか」「ボタン・板・カードが画面の外に出ていないか」を機械で調べ、はみ出しなし。拡大して目でも確かめた。
 - 直した崩れ: 「盞」の字が飾りの書体（Tamanegi）に無くクラス名が欠けた → クラス名は今のゲームと同じゴシックに。一覧が多い時にカードの段が重なった → 送りの枠と並べる枠を分けた。スマホで説明の板が画面からはみ出した → 画面基準の位置に。
 - 見本で確かめていない事: 実際の動き（出入り・飛ぶカード）、キーボード・コントローラー操作、検索の文字入力、トーナメントの各画面（今の形のまま使う想定）。
+
+---
+
+## 7. 決定と実装（2026-12-09）
+
+決定: ホーム＝案 A（CPU 戦は初回とデッキを変えた直後だけ確認）／デッキ選択＝案 A／デッキ構築＝3 列／画面の統合も同時（タブ 7→4）／スマホは横向きのまま／広告は入れず「応援する」ボタンだけ。
+
+| 画面 | ファイル（`game/src`） |
+|---|---|
+| ホーム・タブ・重ねる板（確認・部屋に入る・トーナメント） | `screens/HomeScreen.tsx`（タイトルは `TitleScreen.tsx` に残した） |
+| デッキ選択（ホームから重ねる／「デッキ・カード」のタブ） | `screens/DeckSelectPanel.tsx` |
+| デッキ構築（カードの説明・進化後の絵・関連カード・ホームに飾る） | `screens/DeckBuilderScreen.tsx` |
+| ランキング＋自分の戦績・表示名 | `screens/RankingPanel.tsx` |
+| 設定 | `screens/SettingsPanel.tsx` |
+| 待機の板（見た目） | `screens/WaitingBoard.tsx`（つなぐ処理は `LobbyScreen.tsx`・`MatchmakingScreen.tsx` のまま） |
+| 共通の見た目・部品 | `ui/v2.css`・`ui/Icon.tsx`・`ui/Curve.tsx`・`ui/classInfo.ts`・`ui/deckUtil.ts` |
+| 応援する | `ui/SupportButton.tsx`。行き先は `config/support.ts` の `SUPPORT_URL`（空の間・配信モードの間は出ない） |
+| 作りかけのデッキの保存・使うクラス | `core/deckStorage.ts`（`saveDeckDraft`・`listAllDecks`・`getActiveClass`） |
+
+- 大きさ: これらの画面の間だけ `html` に `v2-rem` が付き、1rem が画面に合わせて変わる（PC は 100×56.25rem、スマホ横向きは 84.4×39rem が必ず入る）。対戦の画面は今までどおり。
+- 拡張パック: カード定義に `pack` 欄があり `BASE` 以外のカードが一覧に 1 枚でもあれば、「基本｜拡張」の絞り込みと「拡張」の帯が自動で出る。
+- まだの事: 結果の画面（今の「クラス変更・再戦・ホームへ戻る」のまま）。
