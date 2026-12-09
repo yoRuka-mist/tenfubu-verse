@@ -1378,6 +1378,13 @@ export function getAllCardNames(): string[] {
     return MOCK_CARDS.map(c => c.name).sort((a, b) => b.length - a.length);
 }
 
+// このターンにまだ攻撃回数が残っているか（通常 1 回・[ダブル] 2 回）。
+// 突進/疾走の付与や進化は召喚酔いを解くだけで、使った攻撃回数（attacksMade）は戻さない。
+// canAttack を true にする時は必ずこれを通す（攻撃済みのフォロワーが同じターンにもう一度殴れないように）。
+export function hasAttacksLeft(card: BoardCard): boolean {
+    return (card.attacksMade || 0) < (card.passiveAbilities?.includes('DOUBLE_ATTACK') ? 2 : 1);
+}
+
 // パッシブ能力を日本語に変換
 function getPassiveJapaneseName(passive: string): string {
     const passiveNames: Record<string, string> = {
@@ -2501,7 +2508,7 @@ function processSingleEffect(
                                 newState.logs.push(`${boardCard.name} は ${getPassiveJapaneseName(passive)} を得た`);
                             }
                             if (passive === 'STORM' || passive === 'RUSH') {
-                                boardCard.canAttack = true;
+                                boardCard.canAttack = hasAttacksLeft(boardCard);
                             }
                         }
                     }
@@ -2521,7 +2528,7 @@ function processSingleEffect(
                             newState.logs.push(`${boardCard.name} は ${getPassiveJapaneseName(passive)} を得た`);
                         }
                         if (passive === 'STORM' || passive === 'RUSH') {
-                            boardCard.canAttack = true;
+                            boardCard.canAttack = hasAttacksLeft(boardCard);
                         }
                     }
                 }
@@ -2554,7 +2561,7 @@ function processSingleEffect(
                                 console.log(`[GRANT_PASSIVE] Granted ${passive} to ${c.name}`);
                                 // CRITICAL: Enable attack for STORM/RUSH
                                 if (passive === 'STORM' || passive === 'RUSH') {
-                                    c.canAttack = true;
+                                    c.canAttack = hasAttacksLeft(c);
                                 }
                             }
                         }
@@ -2583,7 +2590,7 @@ function processSingleEffect(
                                 c.passiveAbilities.push(passive);
                                 count++;
                                 if (passive === 'STORM' || passive === 'RUSH') {
-                                    c.canAttack = true;
+                                    c.canAttack = hasAttacksLeft(c);
                                 }
                             }
                         }
@@ -3352,7 +3359,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                                     boardCard.passiveAbilities = [];
                                 }
                                 boardCard.passiveAbilities.push('STORM');
-                                boardCard.canAttack = true;
+                                boardCard.canAttack = hasAttacksLeft(boardCard);
                                 newState.logs.push(`${boardCard.name} は 盞華 の効果で疾走を得た！`);
                             }
                         }
@@ -3532,7 +3539,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 follower.currentAttack += 3;
                 follower.currentHealth += 3;
                 follower.maxHealth += 3;
-                follower.canAttack = true; // Rush-like effect (can attack followers)
+                follower.canAttack = hasAttacksLeft(follower); // Rush-like effect (can attack followers)。攻撃済みなら戻さない
 
                 // Add Immunity and Rush (only if not already having STORM)
                 // Create a new array to avoid reference issues
@@ -3576,7 +3583,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 follower.currentAttack += 2;
                 follower.currentHealth += 2;
                 follower.maxHealth += 2;
-                follower.canAttack = true;
+                follower.canAttack = hasAttacksLeft(follower); // 突進と同じく召喚酔いを解く。攻撃済みなら戻さない
 
                 // Only add RUSH if the follower doesn't already have STORM or RUSH
                 // STORM is superior to RUSH, so we don't add RUSH if STORM exists
@@ -3725,7 +3732,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     attacker = attPlayer.board[resolvedAttackerIndex];
                 }
             }
-            if (!attacker || !attacker.canAttack) return newState;
+            if (!attacker || !attacker.canAttack || !hasAttacksLeft(attacker)) return newState;
 
             // 2b. Resolve Target Index（instanceId優先解決）
             // WARD/STEALTHチェックの前にターゲットを正しく解決する
@@ -3804,8 +3811,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             attacker.canAttack = false;
             attacker.attacksMade = (attacker.attacksMade || 0) + 1;
-            if (attacker.passiveAbilities?.includes('DOUBLE_ATTACK') && attacker.attacksMade < 2) {
-                attacker.canAttack = true;
+            if (hasAttacksLeft(attacker)) {
+                attacker.canAttack = true; // [ダブル]の 2 回目
             }
 
             const damage = attacker.currentAttack;
