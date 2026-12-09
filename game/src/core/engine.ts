@@ -1,4 +1,5 @@
 import type { GameState, Player, Card, ClassType, BoardCard, GameAction, AbilityEffect, StampDefinition, StampId } from './types';
+import { CARD_POOL, RESTRICTED_CARDS, DECK_SIZE, MAX_COPIES, MAX_RESTRICTED_COPIES, RESTRICTED_COST } from './cardPool.ts';
 // Unused imports from abilities removed to clear lints
 
 export const INITIAL_HP = 20;
@@ -268,7 +269,7 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_azya', name: 'あじゃ', cost: 8, type: 'FOLLOWER',
         attack: 4, health: 4,
-        description: '[オーラ]\nファンファーレ：相手のリーダーに3ダメージ。自分のリーダーを2回復する。相手フォロワーをランダムに1体破壊し、1体を手札に戻す。自分の手札の「つぶまる」「ゆうなぎ」「なゆた」のコストを-2する。\n超進化：「つぶまる」「ゆうなぎ」「なゆた」を1体ずつ出す。自分の他のフォロワーすべてを+1/+2し[守護]と[突進]を付与する。「悠長・オブ・ジ・アビス」「それ俺のやぞ！」を手札に加える。次に自分のリーダーがダメージを受けるとき、そのダメージは0になる。',
+        description: '[オーラ]\nファンファーレ：相手のリーダーに3ダメージ。自分のリーダーを2回復する。相手フォロワーをランダムに1体破壊し、1体を手札に戻す。自分の手札の「つぶまる」「ゆうなぎ」「なゆた」のコストを-2する。\n超進化時：「つぶまる」「ゆうなぎ」「なゆた」を1体ずつ出す。自分の他のフォロワーすべてを+1/+2し[守護]と[突進]を付与する。「悠長・オブ・ジ・アビス」「それ俺のやぞ！」を手札に加える。次に自分のリーダーがダメージを受けるとき、そのダメージは0になる。',
         flavorText: 'あじゃ「お前たち、俺を守れ」\nつぶまる&ゆうなぎ&なゆた「ｳｽ」',
         imageUrl: '/cards/azya.png',
         evolvedImageUrl: '/cards/azya_2.png',
@@ -1378,6 +1379,13 @@ export function getAllCardNames(): string[] {
     return MOCK_CARDS.map(c => c.name).sort((a, b) => b.length - a.length);
 }
 
+// このターンにまだ攻撃回数が残っているか（通常 1 回・[ダブル] 2 回）。
+// 突進/疾走の付与や進化は召喚酔いを解くだけで、使った攻撃回数（attacksMade）は戻さない。
+// canAttack を true にする時は必ずこれを通す（攻撃済みのフォロワーが同じターンにもう一度殴れないように）。
+export function hasAttacksLeft(card: BoardCard): boolean {
+    return (card.attacksMade || 0) < (card.passiveAbilities?.includes('DOUBLE_ATTACK') ? 2 : 1);
+}
+
 // パッシブ能力を日本語に変換
 function getPassiveJapaneseName(passive: string): string {
     const passiveNames: Record<string, string> = {
@@ -1393,6 +1401,86 @@ function getPassiveJapaneseName(passive: string): string {
         'GUTS_MY_TURN': '根性',
     };
     return passiveNames[passive] || passive;
+}
+
+// ===== デッキの決まり（Ver 2.0 デッキ構築） =====
+// ちょうど DECK_SIZE 枚、同じカードは MAX_COPIES 枚まで、制限カード（コスト 10 と RESTRICTED_CARDS）は 1 枚まで。
+// 入れられるのは cardPool.ts の表に載っている自クラス専用と NEUTRAL のカードだけ。
+export type DeckList = { cardId: string; count: number }[];
+
+const DECK_TEMPLATES: Record<ClassType, DeckList> = {
+    SENKA: SENKA_DECK_TEMPLATE,
+    AJA: AJA_DECK_TEMPLATE,
+    YORUKA: YORUKA_DECK_TEMPLATE,
+    TSUBUMARU: TSUBUMARU_DECK_TEMPLATE,
+};
+
+const CLASS_LABELS: Record<ClassType, string> = { SENKA: 'せんか', AJA: 'あじゃ', YORUKA: 'yoRuka', TSUBUMARU: 'つぶまる' };
+
+const isDeckClass = (cls: unknown): cls is ClassType =>
+    typeof cls === 'string' && Object.prototype.hasOwnProperty.call(DECK_TEMPLATES, cls);
+
+const findCardById = (cardId: string): Card | undefined => MOCK_CARDS.find(c => c.id === cardId);
+
+// 既定のデッキ（今の構築済みデッキ）の写し。知らないクラスは今まで通り yoRuka
+export function getDefaultDeck(cls: ClassType): DeckList {
+    return (isDeckClass(cls) ? DECK_TEMPLATES[cls] : YORUKA_DECK_TEMPLATE).map(entry => ({ ...entry }));
+}
+
+// デッキに入れられる枚数の上限（入れられないカードは 0）
+export function getDeckLimit(cardId: string): number {
+    if (typeof cardId !== 'string' || !Object.prototype.hasOwnProperty.call(CARD_POOL, cardId)) return 0;
+    const def = findCardById(cardId);
+    if (!def) return 0;
+    return def.cost >= RESTRICTED_COST || RESTRICTED_CARDS.includes(cardId) ? MAX_RESTRICTED_COPIES : MAX_COPIES;
+}
+
+// デッキリストの検証（保存・通信で受け取ったリストにも使うので、形が壊れていても投げない）
+export function validateDeck(cls: ClassType, list: unknown): { ok: boolean; errors: string[] } {
+    if (!isDeckClass(cls)) return { ok: false, errors: ['クラスが正しくありません。'] };
+    if (!Array.isArray(list) || list.length > 200) return { ok: false, errors: ['デッキの形が正しくありません。'] };
+    const counts = new Map<string, number>();
+    for (const entry of list) {
+        const cardId = (entry as { cardId?: unknown } | null)?.cardId;
+        const count = (entry as { count?: unknown } | null)?.count;
+        if (typeof cardId !== 'string' || typeof count !== 'number' || !Number.isInteger(count) || count < 1) {
+            return { ok: false, errors: ['デッキの形が正しくありません。'] };
+        }
+        counts.set(cardId, (counts.get(cardId) ?? 0) + count);
+    }
+    const errors: string[] = [];
+    let total = 0;
+    for (const [cardId, count] of counts) {
+        total += count;
+        const def = findCardById(cardId);
+        const label = `「${def?.name ?? cardId}」`;
+        const affiliation = Object.prototype.hasOwnProperty.call(CARD_POOL, cardId) ? CARD_POOL[cardId] : undefined;
+        if (!def) {
+            errors.push(`${label}は存在しないカードです。`);
+        } else if (!affiliation) {
+            errors.push(`${label}はデッキに入れられないカードです。`);
+        } else if (affiliation !== 'NEUTRAL' && affiliation !== cls) {
+            errors.push(`${label}は${CLASS_LABELS[affiliation]}専用のカードです。`);
+        } else {
+            const limit = getDeckLimit(cardId);
+            if (count > limit) {
+                errors.push(limit === MAX_RESTRICTED_COPIES
+                    ? `${label}は制限カードなので${limit}枚までです（今は${count}枚）。`
+                    : `${label}は${limit}枚までです（今は${count}枚）。`);
+            }
+        }
+    }
+    if (total !== DECK_SIZE) errors.push(`デッキは${DECK_SIZE}枚ちょうどにしてください（今は${total}枚）。`);
+    return { ok: errors.length === 0, errors };
+}
+
+// 渡されたリストが決まりを満たせばその写し、無い・満たさなければ既定のデッキ
+export function resolveDeckList(cls: ClassType, list?: unknown): DeckList {
+    if (list !== undefined && validateDeck(cls, list).ok) {
+        return (list as DeckList).map(({ cardId, count }) => ({ cardId, count }));
+    }
+    if (list !== undefined) console.warn(`[Engine] Invalid deck list for ${cls}, using the default deck`);
+    return getDefaultDeck(cls);
 }
 
 // Build deck from template
@@ -1419,12 +1507,9 @@ function buildDeckFromTemplate(template: { cardId: string, count: number }[], pl
     return deck;
 }
 
-export function createPlayer(id: string, name: string, cls: ClassType, rng: () => number): Player {
-    // Select deck template based on class
-    const template = cls === 'SENKA' ? SENKA_DECK_TEMPLATE :
-                     cls === 'AJA' ? AJA_DECK_TEMPLATE :
-                     cls === 'TSUBUMARU' ? TSUBUMARU_DECK_TEMPLATE : YORUKA_DECK_TEMPLATE;
-    const rawDeck = buildDeckFromTemplate(template, id);
+// deckList: 使うデッキ（任意）。無い・決まりを満たさない時はクラスの既定デッキ
+export function createPlayer(id: string, name: string, cls: ClassType, rng: () => number, deckList?: DeckList): Player {
+    const rawDeck = buildDeckFromTemplate(resolveDeckList(cls, deckList), id);
 
     return {
         id,
@@ -1449,12 +1534,13 @@ export function createPlayer(id: string, name: string, cls: ClassType, rng: () =
     };
 }
 
-export function initializeGame(p1Name: string, p1Class: ClassType, p2Name: string, p2Class: ClassType, seed?: number, p1GoingFirst: boolean = true): GameState {
+// decks: 各プレイヤーの使うデッキ（任意）。無い・決まりを満たさない時はクラスの既定デッキ
+export function initializeGame(p1Name: string, p1Class: ClassType, p2Name: string, p2Class: ClassType, seed?: number, p1GoingFirst: boolean = true, decks?: { p1?: DeckList; p2?: DeckList }): GameState {
     const rngSeed = seed || Math.floor(Math.random() * 1000000);
     const rng = createRNG(rngSeed);
 
-    const p1 = createPlayer('p1', p1Name, p1Class, rng);
-    const p2 = createPlayer('p2', p2Name, p2Class, rng);
+    const p1 = createPlayer('p1', p1Name, p1Class, rng, decks?.p1);
+    const p2 = createPlayer('p2', p2Name, p2Class, rng, decks?.p2);
 
     // Draw 4 cards
     p1.hand = p1.deck.splice(0, 4);
@@ -2501,7 +2587,7 @@ function processSingleEffect(
                                 newState.logs.push(`${boardCard.name} は ${getPassiveJapaneseName(passive)} を得た`);
                             }
                             if (passive === 'STORM' || passive === 'RUSH') {
-                                boardCard.canAttack = true;
+                                boardCard.canAttack = hasAttacksLeft(boardCard);
                             }
                         }
                     }
@@ -2521,7 +2607,7 @@ function processSingleEffect(
                             newState.logs.push(`${boardCard.name} は ${getPassiveJapaneseName(passive)} を得た`);
                         }
                         if (passive === 'STORM' || passive === 'RUSH') {
-                            boardCard.canAttack = true;
+                            boardCard.canAttack = hasAttacksLeft(boardCard);
                         }
                     }
                 }
@@ -2554,7 +2640,7 @@ function processSingleEffect(
                                 console.log(`[GRANT_PASSIVE] Granted ${passive} to ${c.name}`);
                                 // CRITICAL: Enable attack for STORM/RUSH
                                 if (passive === 'STORM' || passive === 'RUSH') {
-                                    c.canAttack = true;
+                                    c.canAttack = hasAttacksLeft(c);
                                 }
                             }
                         }
@@ -2583,7 +2669,7 @@ function processSingleEffect(
                                 c.passiveAbilities.push(passive);
                                 count++;
                                 if (passive === 'STORM' || passive === 'RUSH') {
-                                    c.canAttack = true;
+                                    c.canAttack = hasAttacksLeft(c);
                                 }
                             }
                         }
@@ -3352,7 +3438,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                                     boardCard.passiveAbilities = [];
                                 }
                                 boardCard.passiveAbilities.push('STORM');
-                                boardCard.canAttack = true;
+                                boardCard.canAttack = hasAttacksLeft(boardCard);
                                 newState.logs.push(`${boardCard.name} は 盞華 の効果で疾走を得た！`);
                             }
                         }
@@ -3532,7 +3618,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 follower.currentAttack += 3;
                 follower.currentHealth += 3;
                 follower.maxHealth += 3;
-                follower.canAttack = true; // Rush-like effect (can attack followers)
+                follower.canAttack = hasAttacksLeft(follower); // Rush-like effect (can attack followers)。攻撃済みなら戻さない
 
                 // Add Immunity and Rush (only if not already having STORM)
                 // Create a new array to avoid reference issues
@@ -3576,7 +3662,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 follower.currentAttack += 2;
                 follower.currentHealth += 2;
                 follower.maxHealth += 2;
-                follower.canAttack = true;
+                follower.canAttack = hasAttacksLeft(follower); // 突進と同じく召喚酔いを解く。攻撃済みなら戻さない
 
                 // Only add RUSH if the follower doesn't already have STORM or RUSH
                 // STORM is superior to RUSH, so we don't add RUSH if STORM exists
@@ -3725,7 +3811,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     attacker = attPlayer.board[resolvedAttackerIndex];
                 }
             }
-            if (!attacker || !attacker.canAttack) return newState;
+            if (!attacker || !attacker.canAttack || !hasAttacksLeft(attacker)) return newState;
 
             // 2b. Resolve Target Index（instanceId優先解決）
             // WARD/STEALTHチェックの前にターゲットを正しく解決する
@@ -3804,8 +3890,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             attacker.canAttack = false;
             attacker.attacksMade = (attacker.attacksMade || 0) + 1;
-            if (attacker.passiveAbilities?.includes('DOUBLE_ATTACK') && attacker.attacksMade < 2) {
-                attacker.canAttack = true;
+            if (hasAttacksLeft(attacker)) {
+                attacker.canAttack = true; // [ダブル]の 2 回目
             }
 
             const damage = attacker.currentAttack;
