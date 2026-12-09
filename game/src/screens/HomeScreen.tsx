@@ -166,7 +166,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     // 読み直すたびに、使えなくなった使うデッキを既定に戻し、あれば短く知らせる（activeDeckInfo より先に）
     const fallbacks = useMemo(() => takeInvalidActiveDecks(), [deckVersion]);
     useEffect(() => {
-        if (fallbacks.length) setDeckNotice({ text: `「${fallbacks[0].name}」は要修正のため既定デッキにしました`, key: Date.now() });
+        // 何クラス分でも 1 回の知らせにまとめる（1 つ目だけにすると、残りの切り替えは二度と知らせられない）
+        // 知らせは 1 行（nowrap）なので、2 つ以上は数だけにして画面からはみ出さないようにする
+        if (fallbacks.length === 1) setDeckNotice({ text: `「${fallbacks[0].name}」は要修正のため既定デッキにしました`, key: Date.now() });
+        else if (fallbacks.length > 1) setDeckNotice({ text: `${fallbacks.length} 個のデッキが要修正のため既定デッキにしました`, key: Date.now() });
     }, [fallbacks]);
     const activeClass = useMemo(() => getActiveClass(), [deckVersion]);
     const [browseClass, setBrowseClass] = useState<ClassType>(activeClass); // デッキを選ぶ板で開いているクラス
