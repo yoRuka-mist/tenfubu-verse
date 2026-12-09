@@ -1384,6 +1384,14 @@ export function hasAttacksLeft(card: BoardCard): boolean {
 // デッキのカードは id が p1_c0 のように上書きされるので、id や名前でカードの種類を見分けない。
 export const defIdOf = (card: Card | null | undefined): string | undefined => card ? (card.defId ?? card.id) : undefined;
 
+/** 山札が無くてドローできない: そのプレイヤーの負け（Shadowverse と同じ。ターン開始のドローも効果のドローも） */
+function loseByDeckOut(state: GameState, loserId: string): void {
+    if (state.winnerId) return;
+    state.winnerId = loserId === 'p1' ? 'p2' : 'p1';
+    state.winReason = 'DECK_OUT';
+    state.logs.push(`${state.players[loserId].name} は山札が無くてドローできなかった（山札切れ）`);
+}
+
 /**
  * 場のフォロワーを手札に戻す時のカードを作る。元の定義から組み直すので、進化・強化・場で付いたタグや能力（ナックラー化で得た疾走など）は全部消える。
  * id（デッキの p1_cN）と instanceId は引き継ぐ。定義が見つからない（生成専用等）時は場だけの状態を外して戻す。
@@ -1847,7 +1855,11 @@ function processSingleEffect(
             const count = effect.value || 1;
             const player = newState.players[sourcePlayerId];
             for (let i = 0; i < count; i++) {
-                if (player.deck.length > 0) {
+                if (player.deck.length === 0) {
+                    loseByDeckOut(newState, sourcePlayerId);
+                    break;
+                }
+                {
                     const c = player.deck.pop();
                     if (c) {
                         if (player.hand.length < 9) {
@@ -2845,7 +2857,11 @@ function processSingleEffect(
             const targetCount = effect.value || 9;
             const player = newState.players[sourcePlayerId];
             let drawn = 0;
-            while (player.hand.length < targetCount && player.deck.length > 0) {
+            while (player.hand.length < targetCount) {
+                if (player.deck.length === 0) {
+                    loseByDeckOut(newState, sourcePlayerId);
+                    break;
+                }
                 const c = player.deck.pop();
                 if (c) {
                     player.hand.push(c);
@@ -3223,7 +3239,9 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
             nextPlayer.maxPp = Math.min(10, nextPlayer.maxPp + 1);
             nextPlayer.pp = nextPlayer.maxPp;
 
-            if (nextPlayer.deck.length > 0) {
+            if (nextPlayer.deck.length === 0) {
+                loseByDeckOut(newState, nextPlayerId);
+            } else {
                 const drawnCard = nextPlayer.deck.pop();
                 if (drawnCard) {
                     if (nextPlayer.hand.length < 9) {

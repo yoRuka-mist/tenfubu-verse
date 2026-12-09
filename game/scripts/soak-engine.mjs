@@ -61,10 +61,18 @@ const stats = {
     maxCombo: 0, leaderEffects: 0,
     // 拡張: 新しい仕組みが動いた回数
     x1Games: 0, onAttack: 0, onLeaderHeal: 0, allyCountHit: 0,
-    // 両者の山札・手札・場が尽きて決着しない試合（山札切れの負けが無いルールのため）
-    emptyDraws: 0,
+    // 山札切れ（ドローできずに負け）で決着した試合
+    deckOuts: 0,
 };
 const x1Played = new Set();
+// 決着した試合を数える（山札切れは理由も確かめる: 負けた側は本当に山札が 0 枚）
+function finish(state) {
+    if (state.winReason === 'DECK_OUT') {
+        const loser = state.winnerId === 'p1' ? 'p2' : 'p1';
+        assert.equal(state.players[loser].deck.length, 0, 'deck-out loser still had cards');
+        stats.deckOuts++;
+    }
+}
 const classPairs = new Set();
 const failures = [];
 
@@ -204,16 +212,11 @@ function play(seed, p1Class, p2Class, p1First, mirrored, variant = 0) {
             state = apply(choices[Math.floor(random() * choices.length)]);
             stats.actions++;
         }
-        if (state.winnerId) return;
-        // 山札・手札・場が両方とも空: ルールに山札切れの負けが無いので決着しない（エンジンの止まりではない。別に数える）
-        if (['p1', 'p2'].every(pid => !state.players[pid].deck.length && !state.players[pid].hand.length && !state.players[pid].board.some(Boolean))) {
-            stats.emptyDraws++;
-            return;
-        }
+        if (state.winnerId) return finish(state);
         const previous = state;
         state = apply({ type: 'END_TURN', playerId: previous.activePlayerId });
         stats.turns++;
-        if (state.winnerId) return;
+        if (state.winnerId) return finish(state);
         assert.notEqual(state.activePlayerId, previous.activePlayerId, 'turn ' + previous.turnCount + ' did not advance');
         assert.equal(state.turnCount, previous.turnCount + Number(state.activePlayerId === state.firstPlayerId));
     }
@@ -339,9 +342,8 @@ try {
             const variant = Math.floor(i / classes.length ** 2) % 3;
             const mirrored = i < classes.length ** 2 * 3 + 2;
             classPairs.add(p1 + '-' + p2);
-            const emptyBefore = stats.emptyDraws;
             play(seed, p1, p2, i % 2 === 0, mirrored, variant);
-            if (stats.emptyDraws === emptyBefore) stats.wins++;
+            stats.wins++;
             if (variant > 0) stats.x1Games++;
             if (mirrored) stats.mirroredGames++;
         } catch (error) {

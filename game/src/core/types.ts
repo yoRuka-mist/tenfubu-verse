@@ -159,6 +159,7 @@ export interface GameState {
     activePlayerId: string;
     players: { [id: string]: Player };
     winnerId?: string;
+    winReason?: 'DECK_OUT'; // 決着の理由（リーダーの体力・降参・切断は無し）。山札切れだけ画面に出す
     logs: string[];
     rngSeed: number;
     firstPlayerId: string;

@@ -1660,7 +1660,7 @@ interface BattleStats {
 }
 
 // 勝利理由の型
-type VictoryReason = 'normal' | 'disconnect' | 'surrender';
+type VictoryReason = 'normal' | 'disconnect' | 'surrender' | 'deckout';
 
 // ランクカラー取得
 const getRankColor = (rank: RankType): string => {
@@ -1775,7 +1775,9 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
 
     // 勝利理由のメッセージを取得
     const getVictoryReasonMessage = () => {
-        if (isSpectator) return victoryReason === 'surrender' ? '降参で決着' : victoryReason === 'disconnect' ? '切断で決着' : null;
+        if (isSpectator) return victoryReason === 'surrender' ? '降参で決着' : victoryReason === 'disconnect' ? '切断で決着' : victoryReason === 'deckout' ? '山札切れで決着' : null;
+        // 山札切れは勝っても負けても出す
+        if (victoryReason === 'deckout') return isVictory ? '山札切れ: 対戦相手の山札が無くなりました。' : '山札切れ: 山札が無くなりました。';
         if (!isVictory) return null;
         switch (victoryReason) {
             case 'disconnect':
@@ -2992,7 +2994,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // Victory reason tracking (disconnect/surrender/normal)
     const [victoryReason, setVictoryReason] = React.useState<VictoryReason>(spectate?.feed.snapshot?.reason ?? 'normal');
     useEffect(() => {
-        const reason = hostSurrenderedRef.current && gameState.winnerId === 'p2' ? 'surrender' : victoryReason;
+        const reason = hostSurrenderedRef.current && gameState.winnerId === 'p2' ? 'surrender'
+            : gameState.winReason === 'DECK_OUT' && victoryReason === 'normal' ? 'deckout' : victoryReason;
         spectatorHub?.record(gameState, reason, coinTossPhase === 'DONE');
     }, [spectatorHub, gameState, victoryReason, coinTossPhase]);
 
@@ -12559,7 +12562,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             }}
                             selectedCardInfo={resultCardInfo}
                             onCardInfoClick={setResultCardInfo}
-                            victoryReason={victoryReason}
+                            victoryReason={gameState.winReason === 'DECK_OUT' && victoryReason === 'normal' ? 'deckout' : victoryReason}
                             isRankedMatch={gameMode === 'RANKED_MATCH'}
                             ratingResult={ratingResult}
                             onRematching={onRematching}

@@ -2,7 +2,7 @@
 import { getCardDefinition } from '../core/engine.ts';
 import type { BoardCard, Card, GameState, Player } from '../core/types';
 
-export type SpectatorResultReason = 'normal' | 'surrender' | 'disconnect';
+export type SpectatorResultReason = 'normal' | 'surrender' | 'disconnect' | 'deckout';
 
 // v2: 盤面の別名・攻撃/進化の状態・ログ末尾・（部屋の設定で）手札を足した写し
 export const SPECTATOR_SNAPSHOT_VERSION = 2;
@@ -143,7 +143,7 @@ const MAX_NUMBER = 9999;
 const MAX_TEXT = 40;
 export const SPECTATOR_CLASSES: readonly string[] = ['SENKA', 'YORUKA', 'AJA', 'TSUBUMARU'] satisfies Player['class'][];
 const MAX_LEADER_EFFECTS = 8;
-const REASONS = ['normal', 'surrender', 'disconnect'];
+const REASONS = ['normal', 'surrender', 'disconnect', 'deckout'];
 
 const isRecord = (value: unknown): value is Record<string, any> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const int = (value: unknown, max = MAX_NUMBER) => typeof value === 'number' && Number.isFinite(value)
