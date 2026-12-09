@@ -3333,14 +3333,15 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // Online modes: JOIN side sends READY_FOR_INTRO after receiving INIT_GAME
     useEffect(() => {
-        if (!isOnlineMode || !adapter || !gameSynced || introSyncSent) return;
+        // 相手の HANDSHAKE で版を確かめてから応える（古い版のホストは INIT_GAME を HANDSHAKE より先に送ることがある）
+        if (!isOnlineMode || !adapter || !gameSynced || introSyncSent || !handshakeReceived || opponentOutdated) return;
         if (isJoinSide) {
             console.log('[GameScreen] JOIN side: Sending READY_FOR_INTRO after game sync');
             adapter.send({ type: 'READY_FOR_INTRO' });
             introSyncSentRef.current = true;
             setIntroSyncSent(true);
         }
-    }, [isOnlineMode, adapter, gameSynced, isJoinSide, introSyncSent]);
+    }, [isOnlineMode, adapter, gameSynced, isJoinSide, introSyncSent, handshakeReceived, opponentOutdated]);
 
     // Online modes: HOST sends START_INTRO when both sides are ready
     useEffect(() => {
@@ -5336,6 +5337,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
         const handleMessage = (msg: any) => {
             console.log('[GameScreen] Received message:', msg.type, msg);
+            // 相手の版が古いと分かった後は、対戦のメッセージを一切受け付けない
+            if (opponentOutdatedRef.current) return;
 
             // HANDSHAKE: Receive opponent's name and update GameState
             if (msg.type === 'HANDSHAKE') {
