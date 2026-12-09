@@ -1,7 +1,7 @@
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { renderEffectText } from '../components/EffectText';
 import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, matchesCardFilter, defIdOf, multiSelectEffectOf, type DeckList } from '../core/engine';
-import { canConfirmSelection, canSkipSelection, isSelectionFull, pickMultiTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
+import { canConfirmSelection, canSkipSelection, isSelectionFull, pickCpuTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
 import { getActiveDeck } from '../core/deckStorage';
 import { PROTOCOL_VERSION } from '../network/types';
 import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState } from '../core/types';
@@ -7295,36 +7295,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                     const bestCard = playable[0];
 
-                    // Find best target for card effects
-                    let targetId = undefined;
-                    const enemyBoard = state.players[currentPlayerId].board;
-                    const targetableEnemies = enemyBoard.filter((c: any) =>
-                        c &&
-                        !c.passiveAbilities?.includes('STEALTH') &&
-                        !c.passiveAbilities?.includes('AURA')
-                    );
-
-                    if (targetableEnemies.length > 0) {
-                        // HARD: Choose best target based on card effect
-                        if (aiDifficulty === 'HARD') {
-                            // Prefer high-value targets for removal
-                            const sortedTargets = [...targetableEnemies].sort((a: any, b: any) => {
-                                let scoreA = (a.currentAttack || 0) + (a.currentHealth || 0);
-                                let scoreB = (b.currentAttack || 0) + (b.currentHealth || 0);
-                                if (a.passiveAbilities?.includes('BANE')) scoreA += 10;
-                                if (b.passiveAbilities?.includes('BANE')) scoreB += 10;
-                                return scoreB - scoreA;
-                            });
-                            targetId = sortedTargets[0]!.instanceId;
-                        } else {
-                            targetId = targetableEnemies[0]!.instanceId;
-                        }
-                    }
-
-                    // 味方を選ぶファンファーレは、相手ではなく自分のフォロワーを対象にする
-                    if (fanfareEffectsOf(bestCard).some(isAllySelect)) {
-                        targetId = pickAllyTarget(bestCard, state);
-                    }
+                    // 対象を選ぶ効果は、効果ごとの側（相手・味方・他の味方）の候補から選ぶ（エンジンの検証と同じ候補）。
+                    // 味方を選ぶ時は pickAllyTarget と同じ好み。複数選ぶ効果は良さそうな順。出す直前の場で選び直す
+                    const allyScoreFor = (card: any) => (c: any) => c.instanceId === pickAllyTarget(card, gameStateRef.current) ? 1 : 0;
+                    const chooseTargets = () => pickCpuTargets(gameStateRef.current, opponentPlayerId, bestCard, 'PLAY', { best: aiDifficulty === 'HARD' || fanfareEffectsOf(bestCard).some(isAllySelect), allyScore: allyScoreFor(bestCard) });
+                    let { targetId } = chooseTargets();
 
                     // Animation First
                     const startX = window.innerWidth - (20 * scale) - (80 * scale / 2);
@@ -7364,9 +7339,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 playSE('gan.mp3', 0.6); // Land sound for CPU card (Follower only)
                                 triggerShake();
                             }
-                            // 複数選ぶ効果は一番良さそうな物から順に（出す直前の場で選ぶ）
-                            const multiEffect = multiSelectEffectOf(bestCard, 'FANFARE');
-                            const targetIds = multiEffect ? pickMultiTargets(gameStateRef.current, opponentPlayerId, multiEffect) : undefined;
+                            const chosen = chooseTargets();
+                            targetId = chosen.targetId;
+                            const targetIds = chosen.targetIds;
                             dispatch({
                                 type: 'PLAY_CARD',
                                 playerId: opponentPlayerId,
@@ -7481,38 +7456,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                             // Only proceed with evolution if target was selected
                             if (target) {
-                                // Find best target for evolve effects
-                                let targetId = undefined;
-                                const enemyBoard = state.players[currentPlayerId].board;
-                                const validTargets = enemyBoard.filter((c: any) =>
-                                    c !== null &&
-                                    !c.passiveAbilities?.includes('STEALTH') &&
-                                    !c.passiveAbilities?.includes('AURA')
-                                );
-
-                                if (validTargets.length > 0) {
-                                    if (aiDifficulty === 'HARD') {
-                                        // Choose highest value target based on threat level
-                                        const sortedTargets = [...validTargets].sort((a: any, b: any) => {
-                                            let scoreA = (a.currentAttack || 0) * 2 + (a.currentHealth || 0);
-                                            let scoreB = (b.currentAttack || 0) * 2 + (b.currentHealth || 0);
-                                            // Bonus for dangerous abilities
-                                            if (a.passiveAbilities?.includes('BANE')) scoreA += 10;
-                                            if (b.passiveAbilities?.includes('BANE')) scoreB += 10;
-                                            if (a.passiveAbilities?.includes('DOUBLE_ATTACK')) scoreA += 5;
-                                            if (b.passiveAbilities?.includes('DOUBLE_ATTACK')) scoreB += 5;
-                                            return scoreB - scoreA;
-                                        });
-                                        targetId = sortedTargets[0]!.instanceId;
-                                    } else {
-                                        targetId = validTargets[0]!.instanceId;
-                                    }
-                                }
-
                                 const cardRect = opponentBoardRefs.current[target.i]?.getBoundingClientRect();
-                                // 複数選ぶ進化時の効果は一番良さそうな物から順に
-                                const multiEffect = multiSelectEffectOf(target.c!, 'EVOLVE') ?? (useSuper ? multiSelectEffectOf(target.c!, 'SUPER_EVOLVE') : undefined);
-                                const targetIds = multiEffect ? pickMultiTargets(gameStateRef.current, opponentPlayerId, multiEffect, target.c!.instanceId) : undefined;
+                                // 進化時の対象は、効果ごとの側（相手・味方・他の味方）の候補から選ぶ（エンジンの検証と同じ候補）。複数選ぶ効果は良さそうな順
+                                const { targetId, targetIds } = pickCpuTargets(gameStateRef.current, opponentPlayerId, target.c!, useSuper ? 'SUPER_EVOLVE' : 'EVOLVE', { best: aiDifficulty === 'HARD' });
 
                                 if (cardRect) {
                                     setEvolveAnimation({

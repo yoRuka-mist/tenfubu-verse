@@ -1,6 +1,6 @@
 // 対象を複数選ぶ操作の、画面と CPU で共有する計算（エンジンの検証は engine.ts の isValidSelection）
-import { selectCandidates, selectRange } from './engine';
-import type { AbilityEffect, BoardCard, GameState } from './types';
+import { SELECT_TARGET_TYPES, selectCandidates, selectRange } from './engine';
+import type { AbilityEffect, BoardCard, Card, GameState } from './types';
 
 export interface MultiSelection {
     min: number; // 選べる数で下げた後の最小
@@ -64,4 +64,45 @@ export function pickMultiTargets(state: GameState, playerId: string, effect: Abi
         picked.push(remaining.shift()!);
     }
     return picked;
+}
+
+// ===== CPU: カードを出す・進化する時の対象（1 体・複数とも）。エンジンと同じ候補から選ぶので検証を必ず通る =====
+export type TargetChoiceKind = 'PLAY' | 'EVOLVE' | 'SUPER_EVOLVE';
+
+/** その時に並ぶ、対象を選ぶ効果（出す: ファンファーレ。進化: 進化時。超進化: 進化時＋超進化時。古い書き方も含む） */
+export function selectEffectsOf(card: Card, kind: TargetChoiceKind): AbilityEffect[] {
+    const triggers = kind === 'PLAY' ? ['FANFARE'] : kind === 'EVOLVE' ? ['EVOLVE'] : ['EVOLVE', 'SUPER_EVOLVE'];
+    const effects = (card.triggers ?? []).filter(t => triggers.includes(t.trigger)).flatMap(t => t.effects);
+    const legacy = card.triggerAbilities?.[kind === 'PLAY' ? 'FANFARE' : 'EVOLVE'];
+    if (legacy) effects.push(legacy);
+    return effects.filter(e => e.targetType && SELECT_TARGET_TYPES.includes(e.targetType));
+}
+
+/**
+ * CPU の対象選び。複数選ぶ効果は pickMultiTargets、1 体の効果はその効果の側（相手・味方・他の味方）の候補から選ぶ。
+ * best: 良さそうな物（相手は攻撃力×2＋体力・必殺・2 回攻撃を重く、味方は allyScore か攻撃力＋体力）。false なら候補の先頭。
+ * 選べる候補が無ければ対象なし（空の配列）
+ */
+export function pickCpuTargets(
+    state: GameState, playerId: string, card: Card, kind: TargetChoiceKind,
+    { best = true, allyScore }: { best?: boolean; allyScore?: (card: BoardCard) => number } = {},
+): { targetId?: string; targetIds?: string[] } {
+    const effects = selectEffectsOf(card, kind);
+    if (!effects.length) return {};
+    const multi = effects.find(e => e.select);
+    if (multi) {
+        const ids = pickMultiTargets(state, playerId, multi, card.instanceId);
+        return { targetId: ids[0], targetIds: ids };
+    }
+    const effect = effects[0];
+    const candidates = selectCandidates(state, playerId, effect, card.instanceId);
+    if (!candidates.length) return { targetIds: [] };
+    const enemy = effect.targetType === 'SELECT_FOLLOWER';
+    const board = state.players[enemy ? (playerId === 'p1' ? 'p2' : 'p1') : playerId].board;
+    const cardOf = (id: string) => board.find(c => c?.instanceId === id) as BoardCard;
+    const score = (c: BoardCard) => enemy
+        ? (c.currentAttack || 0) * 2 + (c.currentHealth || 0) + (c.passiveAbilities?.includes('BANE') ? 10 : 0) + (c.passiveAbilities?.includes('DOUBLE_ATTACK') ? 5 : 0)
+        : allyScore ? allyScore(c) : (c.currentAttack || 0) + (c.currentHealth || 0);
+    const id = best ? [...candidates].sort((a, b) => score(cardOf(b)) - score(cardOf(a)))[0] : candidates[0];
+    return { targetId: id, targetIds: [id] };
 }
