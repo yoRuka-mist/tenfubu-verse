@@ -3,11 +3,14 @@ import { ClassType } from '../core/types';
 import { P2PAdapter } from '../network/P2PAdapter';
 import { NetworkAdapter } from '../network/types';
 import { PEER_TIMEOUT_MS } from '../network/peerConfig';
+import { WaitingBoard } from './WaitingBoard';
+import { Icon } from '../ui/Icon';
 
 interface LobbyScreenProps {
     gameMode: 'HOST' | 'JOIN';
     targetRoomId?: string;
     playerClass: ClassType;
+    playerName?: string;
     onGameStart: (adapter: NetworkAdapter, opponentClass?: ClassType) => void;
     onBack: () => void;
     /** トーナメントの試合: 手札の公開は主催の設定。部屋ができたら主催へ知らせる。戻るは棄権 */
@@ -28,6 +31,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     gameMode,
     targetRoomId,
     playerClass,
+    playerName,
     onGameStart,
     onBack,
     tournament
@@ -195,190 +199,49 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         onBack();
     };
 
+    const waitingForOpponent = gameMode === 'HOST' && !!myId && !connecting && !connected && !error;
+    const battleInvite = waitingForOpponent && !tournament ? adapterRef.current?.getBattleInvite(myId) ?? '' : '';
+    const title = error ? '接続できませんでした'
+        : tournament ? 'トーナメント ・ 対戦の準備中'
+        : gameMode === 'HOST' ? 'ルームマッチ ・ 部屋で待つ' : 'ルームマッチ ・ 部屋に入る';
+    const status = error ? error
+        : connected ? <>接続完了！ 対戦を始めます{(gameMode === 'HOST' ? showHands : handsShownToSpectators) && ' ・ 観戦者に手札を公開中'}</>
+        : connecting ? (gameMode === 'HOST' ? '部屋を作っています…' : '部屋に入っています…')
+        : '相手を待っています…';
+
     return (
-        <div className="screen lobby-screen" style={{
-            height: '100dvh',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
-            color: 'white',
-            gap: '2rem'
-        }}>
-            <h1 style={{
-                fontSize: '2.5rem',
-                marginBottom: '1rem',
-                textShadow: '0 0 10px #e94560',
-                fontFamily: 'Tamanegi, sans-serif',
-                letterSpacing: '2px'
-            }}>
-                {error ? '接続できませんでした' : tournament ? '対戦の準備中' : gameMode === 'HOST' ? '対戦相手を待っています' : '接続中...'}
-            </h1>
-
-            {/* Status Display */}
-            <div style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '1.5rem',
-                padding: '2rem',
-                background: 'rgba(0,0,0,0.3)',
-                borderRadius: '10px',
-                minWidth: '400px'
-            }}>
-                {/* Error State */}
+        <WaitingBoard
+            title={title}
+            tone={error ? 'err' : 'room'}
+            playerClass={playerClass}
+            playerName={playerName}
+            foe={{ state: connected ? 'ok' : error ? 'idle' : 'wait', label: connected ? '接続完了' : error ? '—' : 'さがし中' }}
+            roomRow={battleInvite ? <>
+                <div className="id">{battleInvite}</div>
+                <button type="button" className={`v-btn${copied === battleInvite ? ' lit' : ''}`} onClick={() => void handleCopy(battleInvite)}>
+                    <Icon name={copied === battleInvite ? 'check' : 'copy'} />{copied === battleInvite ? 'コピーしました' : '対戦用IDをコピー'}
+                </button>
+            </> : undefined}
+            status={status}
+            statusError={!!error}
+            options={battleInvite ? <>
+                <button type="button" className={`v-btn${copied === myId ? ' lit' : ''}`} onClick={() => void handleCopy(myId)}>
+                    <Icon name={copied === myId ? 'check' : 'eye'} />{copied === myId ? 'コピーしました' : '観戦用IDをコピー'}
+                </button>
+                <button type="button" className={`v-btn${showHands ? ' lit' : ''}`} aria-pressed={showHands} onClick={() => handleShowHandsChange(!showHands)}>
+                    <Icon name="eye" />観戦者に手札を{showHands ? '見せる' : '見せない'}
+                </button>
+            </> : undefined}
+            actions={<>
                 {error && (
-                    <div style={{ color: '#ff6b6b', fontSize: '1.2rem', textAlign: 'center', fontFamily: 'Tamanegi, sans-serif' }}>
-                        <p style={{ fontSize: '0.9rem', opacity: 0.7 }}>{error}</p>
-                        <button type="button" onClick={handleRetry} style={{
-                            fontSize: '1rem', padding: '0.8rem 2rem', marginTop: '0.5rem',
-                            background: 'transparent', border: '1px solid #e94560', color: '#fff',
-                            cursor: 'pointer', borderRadius: '4px', fontFamily: 'Tamanegi, sans-serif'
-                        }}>
-                            {gameMode === 'HOST' ? 'ルームを作り直す' : 'もう一度接続する'}
-                        </button>
-                    </div>
+                    <button type="button" className="v-btn retry lit" onClick={handleRetry}>
+                        {gameMode === 'HOST' ? '部屋を作り直す' : 'もう一度入る'}
+                    </button>
                 )}
-
-                {/* Connecting State */}
-                {connecting && !error && (
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
-                        <div className="loading-spinner" style={{
-                            width: '50px',
-                            height: '50px',
-                            border: '4px solid rgba(233, 69, 96, 0.3)',
-                            borderTop: '4px solid #e94560',
-                            borderRadius: '50%',
-                            animation: 'spin 1s linear infinite'
-                        }} />
-                        <p style={{ opacity: 0.8, fontFamily: 'Tamanegi, sans-serif' }}>
-                            {gameMode === 'HOST' ? 'ルームを作成中...' : 'ルームに接続中...'}
-                        </p>
-                    </div>
-                )}
-
-                {/* HOST: Waiting for opponent with Room ID */}
-                {gameMode === 'HOST' && myId && !connecting && !connected && !error && !tournament && (
-                    <>
-                        {[
-                            ['対戦用ID', adapterRef.current?.getBattleInvite(myId) ?? ''],
-                            ['観戦用ID', myId],
-                        ].map(([label, id]) => (
-                            <div key={label} style={{ display: 'grid', gap: '0.4rem', justifyItems: 'center' }}>
-                                <strong>{label}</strong>
-                                <code style={{ userSelect: 'text', overflowWrap: 'anywhere' }}>{id}</code>
-                                <button type="button" onClick={() => void handleCopy(id)}>
-                                    {copied === id ? 'コピーしました' : `${label}をコピー`}
-                                </button>
-                            </div>
-                        ))}
-
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontFamily: 'Tamanegi, sans-serif' }}>
-                            <input
-                                type="checkbox"
-                                checked={showHands}
-                                onChange={(e) => handleShowHandsChange(e.target.checked)}
-                            />
-                            観戦者に手札を見せる
-                        </label>
-
-                        <div style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.5rem',
-                            marginTop: '1rem',
-                            opacity: 0.7
-                        }}>
-                            <div className="loading-spinner" style={{
-                                width: '20px',
-                                height: '20px',
-                                border: '2px solid rgba(233, 69, 96, 0.3)',
-                                borderTop: '2px solid #e94560',
-                                borderRadius: '50%',
-                                animation: 'spin 1s linear infinite'
-                            }} />
-                            <span style={{ fontFamily: 'Tamanegi, sans-serif' }}>相手の接続を待っています...</span>
-                        </div>
-                    </>
-                )}
-
-
-                {/* トーナメント: ID は主催が相手に配る */}
-                {gameMode === 'HOST' && tournament && myId && !connecting && !connected && !error && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 0.8 }}>
-                        <div className="loading-spinner" style={{
-                            width: '20px', height: '20px', border: '2px solid rgba(233, 69, 96, 0.3)',
-                            borderTop: '2px solid #e94560', borderRadius: '50%', animation: 'spin 1s linear infinite'
-                        }} />
-                        <span style={{ fontFamily: 'Tamanegi, sans-serif' }}>相手の接続を待っています...</span>
-                    </div>
-                )}
-
-                {/* Connected State */}
-                {connected && (
-                    <div style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '1rem'
-                    }}>
-                        <p style={{ fontSize: '1.5rem', color: '#48bb78', fontFamily: 'Tamanegi, sans-serif' }}>✓ 接続完了！</p>
-                        <p style={{ fontFamily: 'Tamanegi, sans-serif' }}>ゲームを開始します...</p>
-                        {(gameMode === 'HOST' ? showHands : handsShownToSpectators) && (
-                            <p style={{ fontSize: '0.85rem', opacity: 0.7, fontFamily: 'Tamanegi, sans-serif' }}>観戦者に手札を公開中</p>
-                        )}
-                    </div>
-                )}
-
-                {/* Player Class Info */}
-                <div style={{
-                    marginTop: '1rem',
-                    padding: '0.5rem 1rem',
-                    background: 'rgba(255,255,255,0.1)',
-                    borderRadius: '4px',
-                    fontSize: '0.9rem',
-                    opacity: 0.7,
-                    fontFamily: 'Tamanegi, sans-serif'
-                }}>
-                    クラス: {playerClass === 'SENKA' ? 'せんか' : playerClass === 'AJA' ? 'あじゃ' : playerClass === 'TSUBUMARU' ? 'つぶまる' : 'yoRuka'}
-                </div>
-            </div>
-
-            {/* Back Button */}
-            <button
-                onClick={handleBack}
-                style={{
-                    fontSize: '1rem',
-                    padding: '0.8rem 2rem',
-                    background: 'transparent',
-                    border: '1px solid #888',
-                    color: '#888',
-                    cursor: 'pointer',
-                    transition: 'all 0.3s',
-                    borderRadius: '4px',
-                    marginTop: '1rem',
-                    fontFamily: 'Tamanegi, sans-serif'
-                }}
-                onMouseOver={(e) => {
-                    e.currentTarget.style.color = '#fff';
-                    e.currentTarget.style.borderColor = '#fff';
-                }}
-                onMouseOut={(e) => {
-                    e.currentTarget.style.color = '#888';
-                    e.currentTarget.style.borderColor = '#888';
-                }}
-            >
-                {tournament ? '棄権する' : '← タイトルに戻る'}
-            </button>
-
-            {/* CSS for spinner animation */}
-            <style>{`
-                @keyframes spin {
-                    0% { transform: rotate(0deg); }
-                    100% { transform: rotate(360deg); }
-                }
-            `}</style>
-        </div>
+                <button type="button" className="v-btn" onClick={handleBack}>
+                    {tournament ? '棄権する' : error ? 'もどる' : gameMode === 'HOST' ? '部屋を閉じる' : 'やめる'}
+                </button>
+            </>}
+        />
     );
 };

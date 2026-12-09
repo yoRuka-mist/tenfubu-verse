@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>デッキ構築（Ver 2.0 の見本）</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+/* デッキ構築（推奨案）: PC は 左=選んだカードの説明 / 中=カードの一覧 / 右=デッキ。
+   スマホ（横向き）は 一覧＋デッキ の 2 列にして、説明は長押しで重ねて出す。
+   ?c=クラス &n=枚数(38|40) &sel=カードID &detail=1（スマホで説明を開いた状態） */
+.top { position: absolute; left: 0; right: 0; top: 0; height: 4.4rem; display: flex; align-items: center; gap: 1rem; padding: 0 1rem; z-index: 4;
+    background: linear-gradient(180deg, #1c1522, #0c0a11); box-shadow: 0 .3rem 1rem rgba(0,0,0,.6); }
+.top::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: .14rem; background: linear-gradient(90deg, #5b3f18, #d9b25a 12%, #fff1c2 50%, #d9b25a 88%, #5b3f18); }
+.top .btn { height: 2.9rem; padding: 0 1.1rem; font-size: 1rem; }
+.top .back { --c: #888; } .top .save { --c: #e8a93a; min-width: 8rem; } .top .more { --c: #888; width: 2.9rem; padding: 0; }
+.dname { display: flex; align-items: center; gap: .7rem; padding: .3rem 1rem .3rem .35rem; border-radius: 2rem; background: rgba(0,0,0,.5); border: 1px solid rgba(232,200,119,.45); min-width: 0; }
+.dname .em { width: 2.6rem; height: 2.6rem; border-radius: 50%; border: .12rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); background-size: 250%; background-position: 50% 14%; flex: none; }
+.dname .cl { font-size: .72rem; color: color-mix(in srgb, var(--cc) 55%, #fff); line-height: 1.1; }
+.dname .nm { font-size: 1.3rem; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 16rem; }
+.dname svg { width: 1.1rem; height: 1.1rem; color: var(--gold); }
+.count { margin-left: auto; display: flex; align-items: center; gap: .9rem; }
+.count .num { font-size: 2.3rem; line-height: 1; color: #ff8b95; text-shadow: 0 0 .7rem rgba(255,90,110,.5); } .count .num small { font-size: 1.1rem; color: var(--dim); }
+.count .rest { font-size: .85rem; color: #ff8b95; padding: .15rem .6rem; border-radius: 1rem; border: 1px solid #ff8b95; }
+.count .ticks { display: grid; grid-template-columns: repeat(20, .42rem); gap: .12rem; }
+.count .ticks i { height: .55rem; border-radius: .08rem; background: #2a2431; } .count .ticks i.f { background: linear-gradient(180deg, #ffe9a8, #c8933a); box-shadow: 0 0 .25rem rgba(255,214,120,.6); }
+.count.full .num { color: #ffe9a8; text-shadow: 0 0 .9rem rgba(255,214,120,.8); }
+.count.full .rest { color: #8df0a8; border-color: #8df0a8; }
+
+.main { position: absolute; left: 1rem; right: 1rem; top: 5.3rem; bottom: 1rem; display: grid; grid-template-columns: 21rem 1fr 20.5rem; gap: 1rem; }
+.main > section { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+
+/* 左: 説明 */
+.detail { padding: .9rem; gap: .6rem; }
+.detail .art { position: relative; aspect-ratio: 1 / .92; border-radius: .6rem; overflow: hidden; border: .125rem solid color-mix(in srgb, var(--cc) 55%, #fff1c2); flex: none; }
+.detail .art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+.detail .art .cost { position: absolute; left: .4rem; top: .4rem; width: 2.8rem; height: 2.8rem; font-size: 1.7rem; }
+.detail .art .stat { position: absolute; bottom: .4rem; width: 2.5rem; height: 2.5rem; font-size: 1.5rem; } .detail .art .atk { left: .4rem; } .detail .art .hp { right: .4rem; }
+.detail .evo { position: absolute; right: .4rem; top: .4rem; display: flex; border-radius: 1rem; overflow: hidden; border: 1px solid var(--gold); font-size: .72rem; }
+.detail .evo span { padding: .2rem .6rem; background: rgba(0,0,0,.7); } .detail .evo span.on { background: #c8933a; color: #1a1206; }
+.detail h2 { margin: 0; font-size: 1.5rem; font-weight: 400; line-height: 1.2; }
+.tags { display: flex; gap: .4rem; flex-wrap: wrap; }
+.tag { font-size: .74rem; padding: .12rem .6rem; border-radius: 1rem; background: rgba(0,0,0,.5); border: 1px solid rgba(232,200,119,.45); color: #e9dfc8; display: flex; align-items: center; gap: .25rem; }
+.tag.cls { border-color: color-mix(in srgb, var(--cc) 70%, #fff); color: color-mix(in srgb, var(--cc) 45%, #fff); }
+.tag.lim { border-color: #ff8b95; color: #ffb3ba; } .tag svg { width: .85rem; height: .85rem; }
+.fx { flex: 1; min-height: 0; overflow: auto; font-size: .92rem; line-height: 1.55; font-weight: 500; white-space: pre-wrap; padding: .6rem .7rem; border-radius: .5rem; background: rgba(0,0,0,.42); border: 1px solid rgba(255,255,255,.08);
+    line-break: strict; word-break: normal; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: #c8933a transparent; }
+.fx .ev { color: var(--evolve); } .fx .sv { color: var(--super); } .fx .kw { color: #ffd98a; font-weight: 700; }
+.qty { display: grid; grid-template-columns: 3.4rem 1fr 3.4rem; gap: .6rem; align-items: center; flex: none; }
+.qty .btn { height: 3.1rem; } .qty .btn svg { width: 1.5rem; height: 1.5rem; } .qty .mi { --c: #8a8f9a; } .qty .pl { --c: #e8a93a; }
+.pips { display: flex; justify-content: center; align-items: center; gap: .45rem; }
+.pips i { width: 1.5rem; height: 2rem; border-radius: .22rem; border: .1rem solid rgba(232,200,119,.5); background: rgba(0,0,0,.5); }
+.pips i.f { background: linear-gradient(160deg, #ffe9a8, #c8933a); box-shadow: 0 0 .5rem rgba(255,214,120,.7); border-color: #fff1c2; }
+.pips i.x { border-style: dashed; opacity: .35; }
+
+/* 中: 一覧 */
+.pool { padding: .8rem .9rem; gap: .7rem; }
+.filters { display: flex; align-items: center; gap: .8rem; flex: none; }
+.costs { display: flex; gap: .28rem; }
+.costs b { width: 2rem; height: 2rem; display: grid; place-items: center; border-radius: 50%; font-size: .95rem; border: .1rem solid rgba(232,200,119,.5); background: radial-gradient(circle at 35% 28%, #3a3342, #15111c); color: #cfc8ba; cursor: pointer; transition: all .2s var(--ease); }
+.costs b.on { background: radial-gradient(circle at 35% 28%, #b8f5c4, #2fa75a 45%, #0d5a2c); color: #fff; border-color: #e8f8c8; box-shadow: 0 0 .6rem rgba(90,230,140,.6); transform: translateY(-.1rem); }
+.seg { display: flex; border-radius: .55rem; overflow: hidden; border: .1rem solid rgba(232,200,119,.5); flex: none; }
+.seg span { display: flex; align-items: center; gap: .3rem; padding: 0 .7rem; height: 2rem; font-size: .82rem; background: #17131d; color: #b9b2a5; white-space: nowrap; }
+.seg span + span { border-left: 1px solid rgba(232,200,119,.3); } .seg span.on { background: linear-gradient(180deg, #6b5327, #3d2f15); color: #fff1c2; }
+.seg svg { width: 1.15rem; height: 1.15rem; } .seg.type em { display: none; }
+.find { margin-left: auto; width: 2.3rem; height: 2.3rem; border-radius: 50%; display: grid; place-items: center; border: .1rem solid rgba(232,200,119,.5); background: #17131d; color: var(--gold); flex: none; }
+.find svg { width: 1.15rem; height: 1.15rem; }
+.grid { flex: 1; min-height: 0; overflow: auto; padding: .3rem .5rem .6rem .2rem; scrollbar-width: thin; scrollbar-color: #c8933a transparent; }
+.gridin { display: grid; grid-template-columns: repeat(7, 1fr); gap: .7rem .65rem; }
+.funnel { display: none; }
+.card.sel { transform: translateY(-.3rem) scale(1.04); box-shadow: 0 0 0 .14rem #fff1c2, 0 0 1.3rem rgba(255,214,120,.85); z-index: 2; }
+.card.max img { filter: brightness(.6) saturate(.75); }
+.card .have { position: absolute; right: .2rem; top: .2rem; display: flex; gap: .12rem; padding: .16rem .2rem; border-radius: .25rem; background: rgba(0,0,0,.7); }
+.card .have i { width: .42rem; height: .62rem; border-radius: .08rem; background: #3a3440; } .card .have i.f { background: linear-gradient(160deg, #ffe9a8, #c8933a); box-shadow: 0 0 .25rem rgba(255,214,120,.8); }
+.card .lk { position: absolute; right: .2rem; top: 1.25rem; width: 1.2rem; height: 1.2rem; display: grid; place-items: center; border-radius: 50%; background: #7a1424; border: 1px solid #ffb3ba; color: #fff; }
+.card .lk svg { width: .7rem; height: .7rem; }
+.card .ex { position: absolute; left: 0; top: 2.1rem; font-size: .6rem; padding: .05rem .4rem .05rem .25rem; background: linear-gradient(90deg, #5b2fa8, #2a1458); border: 1px solid #b794f4; border-left: 0; border-radius: 0 .6rem .6rem 0; color: #e9dcff; }
+.card .mx { position: absolute; left: 50%; top: 42%; translate: -50% -50%; font-size: 1.1rem; color: #ffe9a8; text-shadow: 0 0 .6rem #000, 0 1px 2px #000; white-space: nowrap; }
+
+/* 右: デッキ */
+.deck { padding: .8rem .7rem .7rem; gap: .5rem; }
+.deck .curve { display: flex; align-items: flex-end; gap: .2rem; height: 5.4rem; padding: 0 .2rem; flex: none; }
+.curve i { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; padding-bottom: 1.05rem; }
+.curve b { width: 100%; min-height: 1px; border-radius: .15rem .15rem 0 0; background: linear-gradient(180deg, #ffe9a8, #c8933a); box-shadow: 0 0 .3rem rgba(255,214,120,.45); order: 2; }
+.curve u { font-size: .68rem; text-decoration: none; color: #ffe9a8; order: 1; line-height: 1.2; }
+.curve s { position: absolute; bottom: 0; font-size: .66rem; text-decoration: none; color: var(--dim); }
+.split { display: flex; gap: .5rem; font-size: .78rem; color: #cfc8ba; flex: none; }
+.split span { flex: 1; display: flex; align-items: center; justify-content: center; gap: .3rem; padding: .18rem 0; border-radius: .4rem; background: rgba(0,0,0,.4); }
+.split svg { width: .95rem; height: .95rem; color: var(--gold); } .split b { color: #fff; font-size: .95rem; }
+.list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: .2rem; padding-right: .25rem; scrollbar-width: thin; scrollbar-color: #c8933a transparent; }
+.rw { position: relative; display: flex; align-items: center; gap: .45rem; height: 1.78rem; flex: none; border-radius: .9rem .35rem .35rem .9rem; overflow: hidden; background: #15111c; border: 1px solid rgba(232,200,119,.28); }
+.rw .th { position: absolute; right: 2rem; top: 0; bottom: 0; width: 46%; background-size: cover; background-position: 50% 24%; mask-image: linear-gradient(90deg, transparent, #000 60%); opacity: .85; }
+.rw .cost { width: 1.6rem; height: 1.6rem; font-size: .92rem; margin-left: .05rem; }
+.rw .nm { position: relative; flex: 1; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 .3rem #000, 0 1px 2px #000; }
+.rw .n { position: relative; width: 2rem; height: 100%; display: grid; place-items: center; font-size: .95rem; background: rgba(0,0,0,.72); color: #ffe9a8; border-left: 1px solid rgba(232,200,119,.35); flex: none; }
+.rw.sel { border-color: #fff1c2; box-shadow: 0 0 .6rem rgba(255,214,120,.7); }
+.rw .lk { position: relative; width: .95rem; height: .95rem; color: #ffb3ba; flex: none; }
+
+/* スマホ: 説明の重ね */
+.veil { display: none; }
+.hint { display: none; }
+@media (max-height: 500px) {
+    .top { height: 4.6rem; gap: .7rem; padding: 0 .8rem; } .top .btn { height: 3.5rem; font-size: 1.25rem; padding: 0 1rem; } .top .more { width: 3.5rem; } .top .save { min-width: 8rem; }
+    .dname .em { width: 3rem; height: 3rem; } .dname .cl { font-size: .95rem; } .dname .nm { font-size: 1.45rem; max-width: 15rem; } .dname svg { width: 1.4rem; height: 1.4rem; }
+    .count { gap: .7rem; } .count .num { font-size: 2.5rem; } .count .num small { font-size: 1.3rem; } .count .rest { font-size: 1.1rem; }
+    .count .ticks { grid-template-columns: repeat(20, .36rem); gap: .1rem; } .count .ticks i { height: .5rem; }
+    .main { left: .7rem; right: .7rem; top: 5.2rem; bottom: .6rem; grid-template-columns: 1fr 22rem; gap: .7rem; }
+    .main > .detail { display: none; }
+    .pool { padding: .55rem .6rem; gap: .5rem; }
+    .filters { gap: .6rem; } .costs { gap: .22rem; } .costs b { width: 3rem; height: 3rem; font-size: 1.25rem; }
+    .seg.type span { padding: 0 .8rem; height: 3rem; } .seg.type span em { display: none; } .seg svg { width: 1.5rem; height: 1.5rem; }
+    .seg.own, .seg.pack { display: none; }
+    .find { width: 3rem; height: 3rem; } .find svg { width: 1.5rem; height: 1.5rem; }
+    .gridin { gap: .55rem .5rem; }
+    .funnel { display: grid; margin-left: auto; } .funnel + .find { margin-left: 0; }
+    .card .have i { width: .5rem; height: .75rem; } .card .lk { top: 1.5rem; width: 1.5rem; height: 1.5rem; } .card .lk svg { width: .9rem; height: .9rem; }
+    .card .ex { font-size: .85rem; top: 2.4rem; } .card .mx { font-size: 1.3rem; }
+    .deck { padding: .5rem .5rem; gap: .35rem; }
+    .deck .curve { height: 4.3rem; gap: .16rem; } .curve u { font-size: .9rem; } .curve s { font-size: .85rem; } .curve i { padding-bottom: 1.2rem; }
+    .split { display: none; }
+    .rw { height: 2.55rem; } .rw .cost { width: 2.2rem; height: 2.2rem; font-size: 1.25rem; } .rw .nm { font-size: 1.15rem; } .rw .n { width: 2.7rem; font-size: 1.3rem; } .rw .th { right: 2.7rem; }
+    .rw .lk { width: 1.3rem; height: 1.3rem; }
+    .hint { display: flex; position: absolute; left: 50%; bottom: .9rem; translate: -50% 0; z-index: 3; gap: 1.2rem; font-size: 1rem; padding: .3rem 1rem; border-radius: 1rem; background: rgba(0,0,0,.75); border: 1px solid rgba(232,200,119,.4); color: #d8d0c0; }
+    body.open .veil { display: block; position: absolute; inset: 0; background: rgba(5,4,9,.78); backdrop-filter: blur(3px); z-index: 8; }
+    body.open .main > .detail { display: grid; position: fixed; z-index: 9; left: 50%; top: 50%; translate: -50% -50%; width: 70rem; height: 35rem; padding: .9rem;
+        grid-template-columns: 21rem 1fr; grid-template-rows: auto auto 1fr auto; gap: .5rem 1rem; }
+    body.open .detail .art { grid-row: 1 / 4; aspect-ratio: auto; height: 100%; } body.open .detail .qty { grid-column: 1 / -1; grid-template-columns: 9rem 5rem 1fr 5rem; }
+    .detail h2 { font-size: 1.9rem; } .tag { font-size: 1.05rem; } .tag svg { width: 1.2rem; height: 1.2rem; } .fx { font-size: 1.3rem; line-height: 1.5; }
+    .detail .evo { font-size: 1.05rem; } .qty .btn { height: 4.6rem; font-size: 1.3rem; } .qty .cl { --c: #888; }
+    .pips i { width: 2rem; height: 2.7rem; }
+    .detail .art .cost { width: 3.4rem; height: 3.4rem; font-size: 2rem; } .detail .art .stat { width: 3rem; height: 3rem; font-size: 1.8rem; }
+}
+.qty .cl { display: none; }
+@media (max-height: 500px) { .qty .cl { display: flex; } }
+</style>
+</head>
+<body>
+<div class="stage">
+    <div class="bg plain"></div>
+    <div id="app"></div>
+</div>
+<script src="common.js"></script>
+<script src="cards.js"></script>
+<script>
+const cls = q.get('c') || 'SENKA', target = +(q.get('n') || 38), C = CLASSES[cls];
+if (q.get('detail') === '1') document.body.classList.add('open');
+document.documentElement.style.setProperty('--cc', C.color);
+// 仮の決まり: 制限カード（1 枚まで）と、拡張パックの二つ名カード
+const LIMITED = new Set(['c_senka_knuckler', 'c_azya', 'c_yoRuka', 'c_kasuga', 's_final_cannon']);
+const own = CARDS.filter(c => c.owners.length === 1 && c.owners[0] === cls).map(c => ({ ...c, group: 'cls' }));
+const common = CARDS.filter(c => c.owners.length >= 2).map(c => ({ ...c, group: 'common' }));
+const expansion = [...own, ...common].filter(c => c.type === 'FOLLOWER' && !/Mono|sara|tsubumaru_truth|tsubumaru_human/.test(c.img)).slice(0, 14).map((c, i) => ({ ...c, id: c.id + '_x', name: '二つ名・' + c.name, cost: Math.min(10, c.cost + (i % 2)), atk: c.atk + 1, img: c.img.replace(/\.png$/, '_2.png'), ex: true }));
+const pool = [...own, ...common, ...expansion].sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name, 'ja'));
+const maxOf = c => LIMITED.has(c.id) ? 1 : 3;
+// デッキ: 初期デッキを土台に、制限を 1 枚にして、足りない分を一覧から足す
+const deck = new Map();
+for (const t of DECK_TEMPLATES[cls]) { const c = pool.find(p => p.id === t.cardId); if (c) deck.set(c.id, Math.min(t.count, maxOf(c))); }
+let total = () => [...deck.values()].reduce((a, b) => a + b, 0);
+const fill = pool.filter(c => !deck.has(c.id));
+for (let i = 0; total() < target && i < fill.length * 3; i++) { const c = fill[i % fill.length]; const n = deck.get(c.id) || 0; if (n < Math.min(2, maxOf(c)) + (i >= fill.length ? 1 : 0) && n < maxOf(c)) deck.set(c.id, n + 1); }
+while (total() > target) { const k = [...deck.keys()].reverse().find(k => deck.get(k) > 1) || [...deck.keys()].pop(); deck.get(k) > 1 ? deck.set(k, deck.get(k) - 1) : deck.delete(k); }
+const n = total(), sel = pool.find(c => c.id === q.get('sel')) || pool.find(c => c.id === (cls === 'SENKA' ? 'c_white_tsubaki' : 'c_azya')) || pool[0];
+const curve = Array(11).fill(0); let fol = 0, sp = 0;
+for (const [id, k] of deck) { const c = pool.find(p => p.id === id); curve[Math.min(10, c.cost)] += k; c.type === 'FOLLOWER' ? fol += k : sp += k; }
+const img = c => ASSET + c.img;
+const fx = d => d.split('\n').map(l => { const h = l.trimStart(); const k = h.startsWith('超進化') ? 'sv' : h.startsWith('進化時') ? 'ev' : ''; const body = l.replace(/\[([^\]]+)\]/g, '<span class="kw">$1</span>'); return k ? `<span class="${k}">${body}</span>` : body; }).join('\n');
+const pips = (c, big) => { const m = maxOf(c), h = deck.get(c.id) || 0; return [0, 1, 2].map(i => `<i class="${i < h ? 'f' : ''} ${i >= m ? 'x' : ''}"></i>`).filter((_, i) => big || i < m).join(''); };
+const cardHtml = c => { const h = deck.get(c.id) || 0, full = h >= maxOf(c) || n >= 40; return `<div class="card ${c.id === sel.id ? 'sel' : ''} ${h >= maxOf(c) ? 'max' : ''}" style="--c:${c.group === 'cls' ? C.color : '#b9b2a5'}">
+    <img src="${img(c)}" loading="eager"><div class="cost">${c.cost}</div>${c.ex ? '<div class="ex">拡張</div>' : ''}
+    <div class="have">${pips(c)}</div>${LIMITED.has(c.id) ? `<div class="lk">${ic('lock')}</div>` : ''}
+    ${c.type === 'FOLLOWER' ? `<div class="stat atk">${c.atk}</div><div class="stat hp">${c.hp}</div>` : '<div class="spell">スペル</div>'}
+    <div class="nm">${c.name}</div></div>`; };
+const rows = [...deck].map(([id, k]) => [pool.find(p => p.id === id), k]).sort((a, b) => a[0].cost - b[0].cost || a[0].name.localeCompare(b[0].name, 'ja'));
+const h = deck.get(sel.id) || 0;
+document.getElementById('app').innerHTML = `
+<header class="top">
+    <button class="btn back">${ic('back')}もどる</button>
+    <div class="dname"><div class="em" style="background-image:url(${C.leader})"></div><div style="min-width:0"><div class="cl">${C.name}</div><div class="nm t">${cls === 'SENKA' ? 'ナックラー速攻' : 'はじめてのデッキ'}</div></div>${ic('edit')}</div>
+    <div class="count ${n === 40 ? 'full' : ''}">
+        <div class="ticks">${Array.from({ length: 40 }, (_, i) => `<i class="${i < n ? 'f' : ''}"></i>`).join('')}</div>
+        <div class="num t">${n}<small>/40</small></div><div class="rest">${n === 40 ? '完成' : 'あと ' + (40 - n) + ' 枚'}</div>
+    </div>
+    <button class="btn save ${n === 40 ? 'lit sheen' : ''}">${ic('save')}保存</button>
+    <button class="btn more">${ic('menu')}</button>
+</header>
+<div class="main">
+    <section class="detail panel">
+        <div class="art"><img src="${img(sel)}"><div class="cost">${sel.cost}</div><div class="evo"><span class="on">通常</span><span>進化後</span></div>
+            ${sel.type === 'FOLLOWER' ? `<div class="stat atk">${sel.atk}</div><div class="stat hp">${sel.hp}</div>` : ''}</div>
+        <h2 class="t">${sel.name}</h2>
+        <div class="tags"><span class="tag ${sel.group === 'cls' ? 'cls' : ''}">${sel.group === 'cls' ? C.name : '共通'}</span><span class="tag">${ic(sel.type === 'FOLLOWER' ? 'follower' : 'spell')}${sel.type === 'FOLLOWER' ? 'フォロワー' : 'スペル'}</span>${LIMITED.has(sel.id) ? `<span class="tag lim">${ic('lock')}制限 1 枚</span>` : ''}${sel.ex ? '<span class="tag">拡張</span>' : ''}</div>
+        <div class="fx">${fx(sel.desc)}</div>
+        <div class="qty"><button class="btn cl">とじる</button><button class="btn mi">${ic('minus')}</button><div class="pips">${pips(sel, true)}</div><button class="btn pl ${h >= maxOf(sel) || n >= 40 ? 'off' : 'lit'}">${ic('plus')}</button></div>
+    </section>
+    <section class="pool panel">
+        <div class="filters">
+            <div class="costs">${Array.from({ length: 11 }, (_, i) => `<b class="${i === 99 ? 'on' : ''}">${i === 10 ? '10+' : i}</b>`).join('')}</div>
+            <div class="seg type"><span class="on">${ic('follower')}<em>フォロワー</em></span><span class="on">${ic('spell')}<em>スペル</em></span></div>
+            <div class="seg own"><span class="on">${C.name}</span><span class="on">共通</span></div>
+            <div class="seg pack"><span class="on">基本</span><span class="on">拡張</span></div>
+            <div class="find funnel">${ic('filter')}</div><div class="find">${ic('search')}</div>
+        </div>
+        <div class="grid" data-scroll><div class="gridin">${pool.map(cardHtml).join('')}</div></div>
+    </section>
+    <section class="deck panel">
+        ${curveHtml(curve)}
+        <div class="split"><span>${ic('follower')}<b>${fol}</b></span><span>${ic('spell')}<b>${sp}</b></span><span>種類 <b>${rows.length}</b></span></div>
+        <div class="list" data-scroll>${rows.map(([c, k]) => `<div class="rw ${c.id === sel.id ? 'sel' : ''}"><div class="th" style="background-image:url(${img(c)})"></div><div class="cost">${c.cost}</div><div class="nm">${c.name}</div>${LIMITED.has(c.id) ? ic('lock', 'lk') : ''}<div class="n t">×${k}</div></div>`).join('')}</div>
+    </section>
+</div>
+<div class="veil"></div>
+
+`;
+window.__info = { n, kinds: rows.length, pool: pool.length };
+</script>
+</body>
+</html>

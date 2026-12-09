@@ -1,0 +1,459 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { AIDifficulty, AudioSettings, ClassType } from '../core/types';
+import { MOCK_CARDS } from '../core/engine';
+import { DECK_SIZE } from '../core/cardPool';
+import { getActiveClass } from '../core/deckStorage';
+import { getAllClassRatings } from '../firebase/playerData';
+import { getRankFromRating, RANK_DISPLAY_NAMES, type ClassRating } from '../firebase/rating';
+import { parseBattleInvite } from '../network/peerConfig';
+import { parseTournamentId, type TournamentSize } from '../network/tournament';
+import type { TournamentRequest } from '../App';
+import { CLASS_INFO, CLASS_ORDER, TITLE_BG, assetUrl, useV2Rem } from '../ui/classInfo';
+import { activeDeckInfo, cardById, cardImage, deckSignature, summarize } from '../ui/deckUtil';
+import { Curve } from '../ui/Curve';
+import { Icon, type IconName } from '../ui/Icon';
+import { SupportButton } from '../ui/SupportButton';
+import { DeckSelectPanel, type BuilderTarget } from './DeckSelectPanel';
+import { DeckBuilderScreen } from './DeckBuilderScreen';
+import { RankingPanel } from './RankingPanel';
+import { SettingsPanel } from './SettingsPanel';
+import '../ui/v2.css';
+
+type Tab = 'home' | 'deck' | 'ranking' | 'settings';
+type StartMode = 'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH' | 'RANDOM_MATCH';
+type OpponentPick = ClassType | 'RANDOM';
+type Overlay =
+    | { kind: 'deck'; backTo?: AIDifficulty } // backTo: CPU 戦の確認から開いた時は、選んだ後に確認へ戻る
+    | { kind: 'cpu'; difficulty: AIDifficulty }
+    | { kind: 'opponent' }
+    | { kind: 'join' }
+    | { kind: 'tournament' };
+
+const TABS: { id: Tab; icon: IconName; label: string; color: string }[] = [
+    { id: 'home', icon: 'home', label: 'ホーム', color: '#f5a623' },
+    { id: 'deck', icon: 'deck', label: 'デッキ・カード', color: '#e0669a' },
+    { id: 'ranking', icon: 'crown', label: 'ランキング', color: '#9a6cf0' },
+    { id: 'settings', icon: 'gear', label: '設定', color: '#9aa0aa' },
+];
+const DIFFICULTIES: { id: AIDifficulty; label: string; color: string }[] = [
+    { id: 'EASY', label: 'かんたん', color: '#3fb56e' },
+    { id: 'NORMAL', label: 'ふつう', color: '#3d8fd6' },
+    { id: 'HARD', label: 'オニ', color: '#d2374d' },
+];
+
+// CPU 戦の相手クラス（覚えておく）と、確認を済ませたデッキ（初回とデッキを変えた直後だけ確認を出す）
+const CPU_OPPONENT_KEY = 'tenfubu.cpuOpponent.v1';
+const CPU_CONFIRMED_KEY = 'tenfubu.cpuConfirmedDeck.v1';
+const SHOW_HANDS_KEY = 'spectatorShowHands';
+const readStored = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
+const writeStored = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* 覚えられなくても遊べる */ } };
+
+/** ホームに飾ったカード: ゆっくり回り、つかんで回せる（裏は進化後の絵） */
+const HomeCard: React.FC<{ cardId: string }> = ({ cardId }) => {
+    const card = cardById(cardId);
+    const spinRef = useRef<HTMLDivElement>(null);
+    const state = useRef({ angle: 25, velocity: 0, dragging: false, lastX: 0, lastT: 0, idleSince: 0 });
+    const [dragging, setDragging] = useState(false);
+
+    useEffect(() => {
+        let frame = 0;
+        let previous = performance.now();
+        const tick = (now: number) => {
+            const s = state.current;
+            const dt = Math.min(50, now - previous);
+            previous = now;
+            if (!s.dragging) {
+                if (Math.abs(s.velocity) > 0.005) {
+                    s.angle += s.velocity * dt;
+                    s.velocity *= Math.pow(0.95, dt / 16.7);
+                    s.idleSince = now;
+                } else if (now - s.idleSince > 2000) {
+                    s.angle += 0.012 * dt; // つかんでいない時はゆっくり回る
+                }
+            }
+            if (spinRef.current) spinRef.current.style.transform = `rotateY(${s.angle}deg)`;
+            frame = requestAnimationFrame(tick);
+        };
+        frame = requestAnimationFrame(tick);
+        return () => cancelAnimationFrame(frame);
+    }, []);
+
+    if (!card) return null;
+    const front = assetUrl(cardImage(card));
+    const back = card.type === 'FOLLOWER' && card.evolvedImageUrl ? assetUrl(card.evolvedImageUrl) : front;
+    return (
+        <div className="v-homecard v-rise" style={{ animationDelay: '.03s' }}>
+            <div ref={spinRef} className={`spin${dragging ? ' drag' : ''}`}
+                onPointerDown={event => {
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    Object.assign(state.current, { dragging: true, velocity: 0, lastX: event.clientX, lastT: performance.now() });
+                    setDragging(true);
+                }}
+                onPointerMove={event => {
+                    const s = state.current;
+                    if (!s.dragging) return;
+                    const now = performance.now();
+                    const dx = event.clientX - s.lastX;
+                    s.angle += dx * 0.5;
+                    if (now > s.lastT) s.velocity = dx * 0.5 / (now - s.lastT);
+                    s.lastX = event.clientX; s.lastT = now;
+                }}
+                onPointerUp={() => { Object.assign(state.current, { dragging: false, idleSince: performance.now() }); setDragging(false); }}
+                onPointerCancel={() => { Object.assign(state.current, { dragging: false, idleSince: performance.now() }); setDragging(false); }}>
+                <div className="side" style={{ backgroundImage: `url(${front})` }} />
+                <div className="side back" style={{ backgroundImage: `url(${back})` }} />
+            </div>
+        </div>
+    );
+};
+
+export interface HomeScreenProps {
+    version: string;
+    onStartConfig: (mode: StartMode, roomId?: string, classType?: ClassType, aiDifficulty?: AIDifficulty, opponentClass?: ClassType) => void;
+    onSpectate: (roomId: string) => void;
+    onTournament?: (request: TournamentRequest) => void;
+    audioSettings: AudioSettings;
+    onAudioSettingsChange: (settings: Partial<AudioSettings>) => void;
+    playerId?: string | null;
+    onSetHomeCard?: (cardId: string) => void;
+    homeCardId?: string | null;
+    isAnonymous?: boolean;
+    userId?: string | null;
+    currentPlayerName?: string;
+    onPlayerNameUpdate?: (newName: string) => void;
+    onNavigateToRegister?: () => void;
+    onNavigateToLogin?: () => void;
+    onLogout?: () => void;
+    /** ターンのタイマー（CPU 戦・ルームマッチ。ランダムマッチは常にあり） */
+    timerEnabled?: boolean;
+    onTimerEnabledChange?: (enabled: boolean) => void;
+}
+
+/**
+ * ホーム（Ver 2.0）: 左下に「使うデッキ」、右に遊び方 3 つ。押すとすぐ対戦へ進む。
+ * 下のタブは ホーム／デッキ・カード／ランキング／設定 の 4 つ。
+ */
+export const HomeScreen: React.FC<HomeScreenProps> = ({
+    version, onStartConfig, onSpectate, onTournament, audioSettings, onAudioSettingsChange, playerId,
+    onSetHomeCard, homeCardId = null, isAnonymous = true, userId = null, currentPlayerName = '',
+    onPlayerNameUpdate, onNavigateToRegister, onNavigateToLogin, onLogout, timerEnabled = true, onTimerEnabledChange,
+}) => {
+    useV2Rem();
+    const [tab, setTab] = useState<Tab>('home');
+    const [overlay, setOverlay] = useState<Overlay | null>(null);
+    const [leaving, setLeaving] = useState(false);
+    const [builder, setBuilder] = useState<BuilderTarget | null>(null);
+    const [deckVersion, setDeckVersion] = useState(0); // 保存・使うデッキが変わるたびに増やして読み直す
+    const [swapKey, setSwapKey] = useState(0);
+    const [classRatings, setClassRatings] = useState<Partial<Record<ClassType, ClassRating>>>({});
+    const [cpuOpponent, setCpuOpponent] = useState<OpponentPick>(() => {
+        const saved = readStored(CPU_OPPONENT_KEY);
+        return CLASS_ORDER.includes(saved as ClassType) ? saved as ClassType : 'RANDOM';
+    });
+    const [joinId, setJoinId] = useState('');
+    const [joinNotice, setJoinNotice] = useState('');
+    const [tournamentSize, setTournamentSize] = useState<TournamentSize>(4);
+    const [tournamentShowHands, setTournamentShowHands] = useState(() => readStored(SHOW_HANDS_KEY) !== '0');
+    const [tournamentId, setTournamentId] = useState('');
+    const [tournamentNotice, setTournamentNotice] = useState('');
+    const [randomCardId] = useState(() => MOCK_CARDS[Math.floor(Math.random() * MOCK_CARDS.length)].id);
+    const leaveTimer = useRef<ReturnType<typeof setTimeout>>();
+
+    const activeClass = useMemo(() => getActiveClass(), [deckVersion]);
+    const [browseClass, setBrowseClass] = useState<ClassType>(activeClass); // デッキを選ぶ板で開いているクラス
+    const deck = useMemo(() => activeDeckInfo(activeClass), [activeClass, deckVersion]);
+    const deckSummary = useMemo(() => summarize(deck.cards), [deck]);
+    // 確認済みの印: クラス＋デッキ＋中身。同じデッキを上書き保存して中身が変わった時も、もう一度確認を出す
+    const deckKey = `${activeClass}:${deck.id ?? 'default'}:${deckSignature(deck.cards)}`;
+    const classInfo = CLASS_INFO[activeClass];
+    const rating = classRatings[activeClass]?.rating ?? 0;
+    const rankName = RANK_DISPLAY_NAMES[getRankFromRating(rating)];
+    const playerLabel = currentPlayerName || 'ゲスト';
+
+    useEffect(() => {
+        if (!playerId) return;
+        let alive = true;
+        getAllClassRatings(playerId)
+            .then(ratings => { if (alive) setClassRatings(ratings); })
+            .catch(error => console.error('Failed to fetch class ratings:', error));
+        return () => { alive = false; };
+    }, [playerId]);
+    useEffect(() => () => clearTimeout(leaveTimer.current), []);
+
+    // 重ねた板は、少し薄れてから消す
+    const closeOverlay = useCallback((then?: () => void) => {
+        clearTimeout(leaveTimer.current);
+        setLeaving(true);
+        leaveTimer.current = setTimeout(() => {
+            setLeaving(false);
+            setOverlay(null);
+            then?.();
+        }, 180);
+    }, []);
+    const openOverlay = (next: Overlay) => {
+        clearTimeout(leaveTimer.current);
+        setLeaving(false);
+        setOverlay(next);
+    };
+    const out = leaving ? ' v-leave' : '';
+
+    const startCpu = (difficulty: AIDifficulty) => {
+        writeStored(CPU_CONFIRMED_KEY, deckKey);
+        const opponent = cpuOpponent === 'RANDOM' ? CLASS_ORDER[Math.floor(Math.random() * CLASS_ORDER.length)] : cpuOpponent;
+        onStartConfig('CPU', undefined, activeClass, difficulty, opponent);
+    };
+    // CPU 戦は押すとすぐ始まる。初回と、デッキを変えた直後だけ確認を出す
+    const pressCpu = (difficulty: AIDifficulty) => {
+        if (readStored(CPU_CONFIRMED_KEY) === deckKey) startCpu(difficulty);
+        else openOverlay({ kind: 'cpu', difficulty });
+    };
+    const pickOpponent = (pick: OpponentPick) => {
+        setCpuOpponent(pick);
+        writeStored(CPU_OPPONENT_KEY, pick);
+    };
+    const opponentLabel = cpuOpponent === 'RANDOM' ? 'ランダム' : CLASS_INFO[cpuOpponent].name;
+
+    const join = () => {
+        const id = joinId.trim();
+        const tournamentTarget = parseTournamentId(id);
+        if (tournamentTarget?.kind === 'entry') return onTournament?.({ kind: 'join', id, playerClass: activeClass });
+        if (!parseBattleInvite(id)) return setJoinNotice('観戦用 ID は「観戦する」で入れます');
+        onStartConfig('JOIN', id, activeClass);
+    };
+    const spectate = () => {
+        const id = joinId.trim();
+        const tournamentTarget = parseTournamentId(id);
+        if (parseBattleInvite(id) || tournamentTarget?.kind === 'entry') return setJoinNotice('対戦用 ID は「入る」で入れます');
+        if (tournamentTarget?.kind === 'watch') return onTournament?.({ kind: 'watch', id });
+        onSpectate(id);
+    };
+    const tournamentJoin = (kind: 'entry' | 'watch') => {
+        const id = tournamentId.trim();
+        const target = parseTournamentId(id);
+        if (target?.kind !== kind) {
+            return setTournamentNotice(!target ? '大会の ID を入れてください' : kind === 'entry' ? '観戦用 ID は「観戦」で入れます' : '参加用 ID は「参加」で入れます');
+        }
+        onTournament?.(kind === 'entry' ? { kind: 'join', id, playerClass: activeClass } : { kind: 'watch', id });
+    };
+
+    const deckPicked = () => {
+        setDeckVersion(value => value + 1);
+        setSwapKey(value => value + 1);
+        if (overlay?.kind === 'deck') {
+            const backTo = overlay.backTo;
+            closeOverlay(backTo ? () => setOverlay({ kind: 'cpu', difficulty: backTo }) : undefined);
+        }
+    };
+
+    if (builder) {
+        return (
+            <DeckBuilderScreen target={builder} homeCardId={homeCardId} onSetHomeCard={onSetHomeCard}
+                onClose={changed => {
+                    setBuilder(null);
+                    if (changed) setDeckVersion(value => value + 1);
+                }} />
+        );
+    }
+
+    const oppPicker = (
+        <div className="v-oppick">
+            <button type="button" className={`t${cpuOpponent === 'RANDOM' ? ' on' : ''}`} style={{ '--cc': '#c8933a' } as React.CSSProperties}
+                aria-label="ランダム" aria-pressed={cpuOpponent === 'RANDOM'} onClick={() => pickOpponent('RANDOM')}>？</button>
+            {CLASS_ORDER.map(cls => (
+                <button type="button" key={cls} className={cpuOpponent === cls ? 'on' : ''} style={{ '--cc': CLASS_INFO[cls].color } as React.CSSProperties}
+                    aria-label={CLASS_INFO[cls].name} aria-pressed={cpuOpponent === cls} onClick={() => pickOpponent(cls)}>
+                    <div className="pic" style={{ backgroundImage: `url(${CLASS_INFO[cls].leader})` }} />
+                </button>
+            ))}
+        </div>
+    );
+
+    return (
+        <div className="v2" style={{ '--cc': classInfo.color } as React.CSSProperties}>
+            <div className={`v-bg ${tab === 'home' ? 'soft' : 'dim'}`} style={{ backgroundImage: `url(${TITLE_BG})` }} />
+
+            <div className="v-tabbody v-fade" key={tab}>
+                {tab === 'home' && <>
+                    <button type="button" className="v-who v-panel v-rise" aria-label="ランキングと戦績を見る" onClick={() => setTab('ranking')}>
+                        <div className="face" style={{ backgroundImage: `url(${classInfo.leader})` }} />
+                        <div><div className="nm">{playerLabel}</div><div className="rk">{rankName} <b>{rating}</b></div></div>
+                    </button>
+                    <div className="v-topright"><SupportButton streamingMode={audioSettings.streamingMode} /></div>
+
+                    <HomeCard key={homeCardId || randomCardId} cardId={homeCardId || randomCardId} />
+
+                    <section className={`v-deckplate v-panel gem v-rise${swapKey ? ' swap' : ''}`} style={{ animationDelay: '.05s' }}>
+                        <div className="cap t">使うデッキ</div>
+                        <div className="leader" key={`l${swapKey}`} style={{ backgroundImage: `url(${classInfo.leader})` }} />
+                        <div className="info" key={`i${swapKey}`}>
+                            <div className="cls"><i />{classInfo.name}</div>
+                            <div className="dn t">{deck.name}</div>
+                            <div className="row"><div className="cnt t">{deckSummary.count}<small>/{DECK_SIZE}</small></div><Curve curve={deckSummary.curve} /></div>
+                        </div>
+                        <button type="button" className="v-btn v-sheen" onClick={() => { setBrowseClass(activeClass); openOverlay({ kind: 'deck' }); }}><Icon name="swap" />デッキを変える</button>
+                    </section>
+
+                    <section className="v-modes">
+                        <div className="v-mode v-panel v-rise" style={{ '--c': '#e0445c', animationDelay: '.08s' } as React.CSSProperties}>
+                            <h2 className="t">
+                                <span className="orb"><Icon name="solo" /></span>ひとりで遊ぶ
+                                <button type="button" className="opt" onClick={() => openOverlay({ kind: 'opponent' })}>相手 <b>{opponentLabel}</b> ▾</button>
+                            </h2>
+                            <div className="chips">
+                                {DIFFICULTIES.map(({ id, label, color }) => (
+                                    <button type="button" key={id} className="v-btn vivid" style={{ '--c': color } as React.CSSProperties} onClick={() => pressCpu(id)}><span>{label}</span></button>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="v-mode v-panel v-rise" style={{ '--c': '#35c27a', animationDelay: '.13s' } as React.CSSProperties}>
+                            <h2 className="t"><span className="orb"><Icon name="random" /></span>ランダムマッチ</h2>
+                            <div className="chips">
+                                <button type="button" className="v-btn vivid" style={{ '--c': '#35c27a' } as React.CSSProperties} onClick={() => onStartConfig('CASUAL_MATCH', undefined, activeClass)}><span>カジュアル</span></button>
+                                {isAnonymous ? (
+                                    <button type="button" className="v-btn vivid off" style={{ '--c': '#e8a93a' } as React.CSSProperties} onClick={() => setTab('settings')}>
+                                        <Icon name="lock" /><span>ランク</span><small>要アカウント登録</small>
+                                    </button>
+                                ) : (
+                                    <button type="button" className="v-btn vivid" style={{ '--c': '#e8a93a' } as React.CSSProperties} onClick={() => onStartConfig('RANKED_MATCH', undefined, activeClass)}>
+                                        <span>ランク</span><small>{rankName} {rating}</small>
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                        <div className="v-mode v-panel v-rise" style={{ '--c': '#4f8fe8', animationDelay: '.18s' } as React.CSSProperties}>
+                            <h2 className="t"><span className="orb"><Icon name="room" /></span>ルームマッチ</h2>
+                            <div className="chips">
+                                <button type="button" className="v-btn vivid" style={{ '--c': '#4f8fe8' } as React.CSSProperties} onClick={() => onStartConfig('HOST', undefined, activeClass)}><Icon name="plus" /><span>部屋を作る</span></button>
+                                <button type="button" className="v-btn vivid" style={{ '--c': '#9a5fe0' } as React.CSSProperties} onClick={() => { setJoinNotice(''); openOverlay({ kind: 'join' }); }}><Icon name="door" /><span>部屋に入る</span></button>
+                                <button type="button" className="v-btn vivid" style={{ '--c': '#e8a93a' } as React.CSSProperties} onClick={() => { setTournamentNotice(''); openOverlay({ kind: 'tournament' }); }}><Icon name="cup" /><span>トーナメント</span></button>
+                            </div>
+                        </div>
+                    </section>
+                    <div className="v-ver">{version}</div>
+                </>}
+
+                {tab === 'deck' && (
+                    <DeckSelectPanel mode="tab" activeClass={activeClass} cls={browseClass} onClassChange={setBrowseClass} version={deckVersion} onPicked={deckPicked} onEdit={setBuilder} />
+                )}
+                {tab === 'ranking' && (
+                    <RankingPanel playerId={playerId} playerName={currentPlayerName} activeClass={activeClass} classRatings={classRatings} onPlayerNameUpdate={onPlayerNameUpdate} />
+                )}
+                {tab === 'settings' && (
+                    <SettingsPanel audioSettings={audioSettings} onAudioSettingsChange={onAudioSettingsChange} isAnonymous={isAnonymous} userId={userId}
+                        onNavigateToRegister={onNavigateToRegister} onNavigateToLogin={onNavigateToLogin} onLogout={onLogout}
+                        timerEnabled={timerEnabled} onTimerEnabledChange={onTimerEnabledChange} />
+                )}
+            </div>
+
+            <nav className="v-menubar">
+                {TABS.map(item => (
+                    <button type="button" key={item.id} className={`v-btn${tab === item.id ? ' lit' : ''}`} style={{ '--c': item.color } as React.CSSProperties}
+                        aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)}>
+                        <Icon name={item.icon} /><span>{item.label}</span>
+                    </button>
+                ))}
+            </nav>
+
+            {overlay && <div className={`v-veil v-fade${out}`} onClick={() => closeOverlay()} />}
+
+            {overlay?.kind === 'deck' && (
+                <div className={out} style={{ position: 'absolute', inset: 0, zIndex: 9, pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'auto' }} onClick={() => closeOverlay()} />
+                    <div style={{ pointerEvents: 'auto' }}>
+                        <DeckSelectPanel mode="overlay" activeClass={activeClass} cls={browseClass} onClassChange={setBrowseClass} version={deckVersion} onPicked={deckPicked} onEdit={setBuilder}
+                            onClose={() => { const backTo = overlay.backTo; closeOverlay(backTo ? () => setOverlay({ kind: 'cpu', difficulty: backTo }) : undefined); }} />
+                    </div>
+                </div>
+            )}
+
+            {overlay?.kind === 'cpu' && (
+                <section className={`v-pop v-confirm v-panel gem v-rise${out}`}>
+                    <h3 className="t">ひとりで遊ぶ ・ {DIFFICULTIES.find(d => d.id === overlay.difficulty)?.label}</h3>
+                    <div className="vsrow">
+                        <div className="v-side">
+                            <div className="pic" style={{ backgroundImage: `url(${classInfo.leader})` }} />
+                            <div className="txt">
+                                <div className="l1 t">{deck.name}</div><div className="l2">{classInfo.name}</div>
+                                <button type="button" className="v-btn" onClick={() => { setBrowseClass(activeClass); setOverlay({ kind: 'deck', backTo: overlay.difficulty }); }}><Icon name="swap" />変える</button>
+                            </div>
+                        </div>
+                        <div className="v-vs t">VS</div>
+                        <div className="v-side">
+                            {cpuOpponent === 'RANDOM'
+                                ? <div className="pic q t">？</div>
+                                : <div className="pic" style={{ backgroundImage: `url(${CLASS_INFO[cpuOpponent].leader})` }} />}
+                            <div className="txt"><div className="l1 t">{opponentLabel}</div><div className="l2">CPU</div></div>
+                        </div>
+                    </div>
+                    {oppPicker}
+                    <div className="go">
+                        <button type="button" className="v-btn gray" onClick={() => closeOverlay()}>もどる</button>
+                        <button type="button" className="v-btn lit v-sheen t" onClick={() => startCpu(overlay.difficulty)}>対戦開始</button>
+                    </div>
+                </section>
+            )}
+
+            {overlay?.kind === 'opponent' && (
+                <section className={`v-pop v-panel gem v-rise${out}`}>
+                    <h3 className="t">CPU の相手 ・ {opponentLabel}</h3>
+                    {oppPicker}
+                    <div className="go"><button type="button" className="v-btn lit" style={{ minWidth: '12rem' }} onClick={() => closeOverlay()}>決定</button></div>
+                </section>
+            )}
+
+            {overlay?.kind === 'join' && (
+                <section className={`v-pop v-join v-panel gem v-rise${out}`}>
+                    <h3 className="t">部屋に入る</h3>
+                    <input type="text" className="v-input" autoFocus placeholder="ID を貼り付け" value={joinId}
+                        onChange={event => { setJoinId(event.target.value); setJoinNotice(''); }}
+                        onKeyDown={event => { if (event.key === 'Enter' && joinId.trim()) join(); }} />
+                    <p className="v-note" role="status">{joinNotice}</p>
+                    <div className="go" style={{ marginTop: '.4rem' }}>
+                        <button type="button" className="v-btn gray" onClick={() => closeOverlay()}>もどる</button>
+                        <button type="button" className="v-btn" style={{ '--c': '#9a5fe0' } as React.CSSProperties} disabled={!joinId.trim()} onClick={spectate}><Icon name="eye" />観戦する</button>
+                        <button type="button" className="v-btn lit" style={{ minWidth: '10rem' }} disabled={!joinId.trim()} onClick={join}><Icon name="door" />入る</button>
+                    </div>
+                </section>
+            )}
+
+            {overlay?.kind === 'tournament' && (
+                <section className={`v-pop v-tourney v-panel gem v-rise${out}`} data-tournament-panel>
+                    <h3 className="t" style={{ color: '#ffd98a' }}>トーナメント</h3>
+                    <div className="cols">
+                        <div className="col">
+                            <h4 className="t">大会を開く</h4>
+                            <div className="v-rowbtns" role="group" aria-label="人数">
+                                {([4, 8] as const).map(size => (
+                                    <button type="button" key={size} aria-pressed={tournamentSize === size} className={`v-btn${tournamentSize === size ? ' lit' : ''}`}
+                                        style={{ '--c': '#d9a03a' } as React.CSSProperties} onClick={() => setTournamentSize(size)}>{size}人</button>
+                                ))}
+                            </div>
+                            <button type="button" className={`v-btn v-toggle${tournamentShowHands ? ' lit' : ''}`} aria-pressed={tournamentShowHands}
+                                onClick={() => { const next = !tournamentShowHands; setTournamentShowHands(next); writeStored(SHOW_HANDS_KEY, next ? '1' : '0'); }}>
+                                <Icon name="eye" />観戦者に手札を{tournamentShowHands ? '見せる' : '見せない'}
+                            </button>
+                            <div className="v-rowbtns">
+                                <button type="button" className="v-btn vivid" style={{ '--c': '#e8a93a' } as React.CSSProperties}
+                                    onClick={() => onTournament?.({ kind: 'host', size: tournamentSize, showHands: tournamentShowHands, playerClass: activeClass })}>
+                                    <Icon name="cup" />大会を開く
+                                </button>
+                            </div>
+                        </div>
+                        <i aria-hidden="true" />
+                        <div className="col">
+                            <h4 className="t">大会に入る</h4>
+                            <input type="text" className="v-input" placeholder="大会の ID を貼り付け" value={tournamentId}
+                                onChange={event => { setTournamentId(event.target.value); setTournamentNotice(''); }} />
+                            <div className="v-rowbtns">
+                                <button type="button" className="v-btn vivid" style={{ '--c': '#4f8fe8' } as React.CSSProperties} disabled={!tournamentId.trim()} onClick={() => tournamentJoin('entry')}>参加</button>
+                                <button type="button" className="v-btn" style={{ '--c': '#9a5fe0' } as React.CSSProperties} disabled={!tournamentId.trim()} onClick={() => tournamentJoin('watch')}><Icon name="eye" />観戦</button>
+                            </div>
+                            <p className="v-note" role="status" style={{ margin: 0 }}>{tournamentNotice}</p>
+                        </div>
+                    </div>
+                    <div className="go"><button type="button" className="v-btn gray" onClick={() => closeOverlay()}>もどる</button></div>
+                </section>
+            )}
+        </div>
+    );
+};

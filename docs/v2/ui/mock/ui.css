@@ -1,0 +1,138 @@
+/* Ver 2.0 UI の見本の共通部品。今のホーム（game/src/screens/TitleScreen.css）の
+   紺に近い黒の板・金の縁をそのまま土台にしている。
+   大きさ: PC は 1600 幅で 1rem=16px。スマホ（横向き・高さ 500px 以下）は 1rem=10px にして配置を組み替える。 */
+@font-face { font-family: 'Tamanegi'; src: url('../../../../game/public/fonts/tamanegi.ttf'); }
+
+:root {
+    --gold-rim: linear-gradient(160deg, #fff1c2 0%, #d9b25a 22%, #8a6426 50%, #e8c877 74%, #6b4a1b 100%);
+    --gold-line: linear-gradient(90deg, transparent, #d9b25a 20%, #fff1c2 50%, #d9b25a 80%, transparent);
+    --gold: #e8c877;
+    --ink: #f1ece0;
+    --dim: #a59f93;
+    --senka: #d2374d; --aja: #3d8fd6; --yoruka: #9a5fe0; --tsubu: #3fb56e;
+    --evolve: #faf089; --super: #b794f4;
+    --ease: cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+html { font-size: calc(100vw / 100); }
+@media (max-height: 500px) { html { font-size: 10px; } }
+* { box-sizing: border-box; }
+body {
+    margin: 0; width: 100vw; height: 100vh; overflow: hidden; color: var(--ink);
+    font-family: 'Yu Gothic UI', 'Meiryo', 'Hiragino Sans', sans-serif; font-weight: 600;
+    background: #07060b;
+}
+.t { font-family: 'Tamanegi', 'Yu Gothic UI', sans-serif; font-weight: 400; }
+.stage { position: absolute; inset: 0; overflow: hidden; }
+.bg { position: absolute; inset: 0; background: url('../../../../game/public/title/background.png') center/cover; }
+.bg.dim::after { content: ''; position: absolute; inset: 0; background: radial-gradient(120% 90% at 50% 40%, rgba(8,6,14,.55), rgba(5,4,9,.92)); }
+.bg.plain { background: radial-gradient(120% 100% at 50% 0%, #2a1e33 0%, #120e1a 48%, #07060b 100%); }
+.bg.plain::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(135deg, rgba(255,255,255,.022) 0 1px, transparent 1px 7px); }
+
+/* 板 */
+.panel {
+    position: relative; border: .125rem solid transparent; border-radius: .75rem;
+    background:
+        radial-gradient(120% 80% at 50% 0%, rgba(255,226,150,.13), transparent 62%) padding-box,
+        repeating-linear-gradient(135deg, rgba(255,255,255,.028) 0 1px, transparent 1px 6px) padding-box,
+        linear-gradient(180deg, #241b2b, #0d0b13) padding-box,
+        var(--gold-rim) border-box;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.18), inset 0 0 1.5rem rgba(0,0,0,.6), 0 0 0 1px rgba(0,0,0,.75), 0 .5rem 1.6rem rgba(0,0,0,.65);
+}
+.panel.gem::before, .panel.gem::after {
+    content: ''; position: absolute; left: 50%; width: .6rem; height: .6rem; translate: -50% 0; rotate: 45deg;
+    background: linear-gradient(135deg, #fff1c2, #b98a35); box-shadow: 0 0 .4rem rgba(255,214,120,.6);
+}
+.panel.gem::before { top: -.38rem; } .panel.gem::after { bottom: -.38rem; }
+
+/* 押せる板（色は --c） */
+.btn {
+    --c: #d9b25a; position: relative; display: flex; align-items: center; justify-content: center; gap: .4rem;
+    border: .125rem solid transparent; border-radius: .6rem; overflow: hidden; cursor: pointer; white-space: nowrap;
+    background:
+        linear-gradient(180deg, color-mix(in srgb, var(--c) 34%, #1a1622) 0%, color-mix(in srgb, var(--c) 14%, #100e17) 52%, color-mix(in srgb, var(--c) 24%, #08070c) 100%) padding-box,
+        var(--gold-rim) border-box;
+    color: color-mix(in srgb, var(--c) 45%, #fff); font: inherit; font-weight: 700; text-shadow: 0 1px 2px rgba(0,0,0,.9);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.24), inset 0 -.25rem .5rem rgba(0,0,0,.55), 0 .19rem 0 #040308, 0 .38rem .75rem rgba(0,0,0,.55);
+    transition: transform .18s cubic-bezier(.2,.8,.3,1.25), box-shadow .2s ease, filter .2s ease;
+}
+.btn::before { content: ''; position: absolute; inset: 0 0 52% 0; background: linear-gradient(180deg, rgba(255,255,255,.17), rgba(255,255,255,.02)); pointer-events: none; }
+.btn:hover { transform: translateY(-.12rem); filter: brightness(1.15); }
+.btn:active { transform: translateY(.12rem) scale(.98); }
+.btn.lit {
+    background:
+        linear-gradient(180deg, color-mix(in srgb, var(--c) 78%, #fff) 0%, color-mix(in srgb, var(--c) 70%, #201a10) 55%, color-mix(in srgb, var(--c) 52%, #0b0a10) 100%) padding-box,
+        linear-gradient(160deg, #fffbe6, #ffe08a 30%, #c8933a 62%, #fff1c2) border-box;
+    color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 0 1.1rem color-mix(in srgb, var(--c) 70%, transparent), 0 .19rem 0 #040308;
+}
+.btn.off { filter: grayscale(.9) brightness(.6); }
+
+/* コストの玉・攻撃・体力 */
+.cost {
+    display: grid; place-items: center; border-radius: 50%; color: #fff; font-weight: 800; flex: none;
+    background: radial-gradient(circle at 35% 28%, #b8f5c4, #2fa75a 45%, #0d5a2c 100%);
+    border: .09rem solid #e8f8c8; box-shadow: 0 0 0 1px rgba(0,0,0,.7), 0 .12rem .25rem rgba(0,0,0,.7); text-shadow: 0 1px 2px #063;
+}
+.stat { display: grid; place-items: center; color: #fff; font-weight: 800; text-shadow: 0 1px 2px #000; }
+.stat.atk { background: radial-gradient(circle at 35% 28%, #a9d4ff, #2b73d9 50%, #0b2f73); border-radius: 50%; border: .08rem solid #dbeeff; }
+.stat.hp { background: radial-gradient(circle at 35% 28%, #ffb1b1, #d83a4c 50%, #6d0f1c); border-radius: 50% 50% 50% 50% / 42% 42% 58% 58%; border: .08rem solid #ffe0e0; }
+
+/* カード（縦 3:4） */
+.card {
+    --c: #d9b25a; position: relative; aspect-ratio: 3 / 4; border-radius: .5rem; border: .125rem solid transparent;
+    background: linear-gradient(#0e0c14, #0e0c14) padding-box, linear-gradient(160deg, color-mix(in srgb, var(--c) 60%, #fff1c2), color-mix(in srgb, var(--c) 70%, #3a2a12) 55%, color-mix(in srgb, var(--c) 50%, #fff1c2)) border-box;
+    box-shadow: 0 .25rem .6rem rgba(0,0,0,.7); overflow: hidden; transition: transform .18s var(--ease), box-shadow .2s, filter .2s;
+}
+.card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.card .nm {
+    position: absolute; left: 0; right: 0; bottom: 0; padding: 1.1rem .3rem .28rem; text-align: center; font-size: .78rem; line-height: 1.1;
+    background: linear-gradient(180deg, transparent, rgba(6,5,10,.92) 55%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.card .cost { position: absolute; left: .2rem; top: .2rem; width: 1.7rem; height: 1.7rem; font-size: 1.05rem; }
+.card .stat { position: absolute; bottom: 1.5rem; width: 1.45rem; height: 1.45rem; font-size: .9rem; }
+.card .stat.atk { left: .2rem; } .card .stat.hp { right: .2rem; }
+.card .spell { position: absolute; left: .25rem; bottom: 1.5rem; font-size: .62rem; padding: .08rem .35rem; border-radius: .3rem; background: rgba(60,30,110,.9); border: 1px solid #b794f4; color: #e9dcff; }
+
+/* 広告・応援の枠（対戦中は出さない） */
+.adslot {
+    display: grid; place-items: center; border-radius: .4rem; color: #8f8a80; font-size: .72rem; letter-spacing: .08em;
+    border: 1px dashed rgba(232,200,119,.45); background: repeating-linear-gradient(135deg, rgba(255,255,255,.04) 0 6px, rgba(0,0,0,.25) 6px 12px), rgba(8,7,12,.72);
+}
+.support { --c: #e0669a; height: 2.2rem; padding: 0 .9rem; font-size: .85rem; border-radius: 1.2rem; }
+
+.rise { animation: rise .34s var(--ease) backwards; }
+@keyframes rise { from { opacity: 0; translate: 0 .9rem; } to { opacity: 1; translate: 0 0; } }
+@keyframes sheen { 0% { transform: translateX(-160%) skewX(-20deg); } 42%, 100% { transform: translateX(380%) skewX(-20deg); } }
+.sheen::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.28) 50%, transparent); animation: sheen 3.6s ease-in-out infinite; pointer-events: none; }
+@keyframes breathe { 0%, 100% { translate: 0 0; } 50% { translate: 0 -.25rem; } }
+
+/* 下のメニュー（今の 7 つを 4 つに） */
+.menubar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 5.2rem; display: flex; justify-content: center; align-items: center; gap: .6rem; z-index: 5;
+    background: linear-gradient(180deg, #1c1522, #0a080e); box-shadow: 0 -.5rem 1.6rem rgba(0,0,0,.7);
+}
+.menubar::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: .19rem; background: linear-gradient(90deg, #5b3f18, #d9b25a 12%, #fff1c2 50%, #d9b25a 88%, #5b3f18); box-shadow: 0 0 10px rgba(255,214,120,.45); }
+.menubar .btn { width: 12.5rem; height: 3.7rem; flex-direction: column; gap: .1rem; font-size: .92rem; }
+.menubar .btn svg { width: 1.5rem; height: 1.5rem; }
+.menubar .btn.lit { height: 4.3rem; translate: 0 -.35rem; }
+svg.ic { fill: currentColor; flex: none; }
+
+@media (max-height: 500px) {
+    .menubar { height: 4.4rem; gap: .5rem; }
+    .menubar .btn { width: 10.5rem; height: 3.3rem; font-size: 1.05rem; flex-direction: row; gap: .5rem; }
+    .menubar .btn.lit { height: 3.7rem; translate: 0 -.2rem; }
+    .menubar .btn svg { width: 1.7rem; height: 1.7rem; }
+    .card .nm { font-size: .95rem; padding-bottom: .2rem; }
+    .card .cost { width: 2rem; height: 2rem; font-size: 1.25rem; }
+    .card .stat { width: 1.7rem; height: 1.7rem; font-size: 1.05rem; bottom: 1.6rem; }
+    .adslot { font-size: .9rem; }
+    .support { height: 2.8rem; font-size: 1.1rem; }
+}
+
+/* 追記: アイコンの既定の大きさ・色の濃い板 */
+.btn svg { width: 1.25em; height: 1.25em; }
+.btn.vivid {
+    background:
+        linear-gradient(180deg, color-mix(in srgb, var(--c) 62%, #2a2230) 0%, color-mix(in srgb, var(--c) 40%, #14111b) 52%, color-mix(in srgb, var(--c) 52%, #0b0a10) 100%) padding-box,
+        var(--gold-rim) border-box;
+    color: #fff;
+}

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ホーム（Ver 2.0 の見本）</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+/* ホーム: 使うデッキの板（左）＋ 3 つの遊び方（右）。?v=b は「確認つき」の案、?ad=1 は広告の枠つき */
+.who { position: absolute; left: 1.5rem; top: 1.3rem; display: flex; align-items: center; gap: .8rem; padding: .55rem 1.2rem .55rem .6rem; border-radius: 2.6rem; }
+.who .face { width: 3.4rem; height: 3.4rem; border-radius: 50%; border: .14rem solid var(--gold); background-size: 260%; background-position: 50% 14%; }
+.who .nm { font-size: 1.15rem; }
+.who .rk { display: flex; gap: .5rem; align-items: center; font-size: .82rem; color: #e2a55c; }
+.who .rk b { color: #8df0a8; font-size: 1.05rem; }
+.topright { position: absolute; right: 1.5rem; top: 1.5rem; display: flex; gap: .7rem; align-items: center; }
+.adtop { position: absolute; left: 50%; top: 1.4rem; translate: -50% 0; width: 29.25rem; height: 3.75rem; }
+
+.deckplate { position: absolute; left: 1.5rem; bottom: 6.7rem; width: 27rem; padding: 1rem; display: grid; grid-template-columns: 8.5rem 1fr; gap: .9rem; --cc: var(--senka); }
+.deckplate .cap { grid-column: 1 / -1; display: flex; align-items: center; gap: .5rem; font-size: 1.05rem; color: var(--gold); margin-bottom: -.2rem; }
+.deckplate .cap::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, #e8c877, transparent); }
+.deckplate .leader { aspect-ratio: 1; border-radius: .6rem; border: .14rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); background-size: 190%; background-position: 50% 8%; box-shadow: 0 0 1rem color-mix(in srgb, var(--cc) 55%, transparent); animation: breathe 5s ease-in-out infinite; }
+.deckplate .cls { font-size: .85rem; color: color-mix(in srgb, var(--cc) 55%, #fff); display: flex; align-items: center; gap: .4rem; }
+.deckplate .cls i { width: .6rem; height: .6rem; rotate: 45deg; background: var(--cc); display: inline-block; }
+.deckplate .dn { font-size: 1.45rem; line-height: 1.2; margin: .1rem 0 .3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.deckplate .row { display: flex; align-items: flex-end; gap: .8rem; }
+.deckplate .cnt { font-size: 1.6rem; color: #ffe9a8; } .deckplate .cnt small { font-size: .9rem; color: var(--dim); }
+.deckplate .btn { grid-column: 1 / -1; height: 2.9rem; font-size: 1.05rem; --c: #c9a24d; }
+.deckplate .btn svg { width: 1.3rem; height: 1.3rem; }
+.curve { display: flex; align-items: flex-end; gap: .14rem; height: 2.6rem; flex: 1; }
+.curve i { flex: 1; height: 100%; display: flex; align-items: flex-end; position: relative; }
+.curve b { width: 100%; min-height: 1px; border-radius: .12rem .12rem 0 0; background: linear-gradient(180deg, #ffe9a8, #c8933a); box-shadow: 0 0 .3rem rgba(255,214,120,.45); }
+.curve u, .curve s { display: none; }
+
+.modes { position: absolute; right: 1.5rem; bottom: 6.7rem; width: 33rem; display: flex; flex-direction: column; gap: .9rem; }
+.mode { --c: #d9b25a; padding: .85rem 1rem 1rem; }
+.mode h2 { margin: 0 0 .6rem; display: flex; align-items: center; gap: .6rem; font-size: 1.5rem; font-weight: 400; color: color-mix(in srgb, var(--c) 50%, #fff); text-shadow: 0 0 .7rem color-mix(in srgb, var(--c) 70%, transparent); }
+.mode h2 .orb { width: 2.3rem; height: 2.3rem; border-radius: 50%; display: grid; place-items: center; color: #fff; background: radial-gradient(circle at 35% 28%, color-mix(in srgb, var(--c) 55%, #fff), var(--c) 55%, color-mix(in srgb, var(--c) 45%, #000)); border: .1rem solid var(--gold); }
+.mode h2 .orb svg { width: 1.3rem; height: 1.3rem; }
+.mode h2 .opt { margin-left: auto; font-family: 'Yu Gothic UI', sans-serif; font-weight: 700; font-size: .8rem; color: var(--dim); display: flex; align-items: center; gap: .4rem; padding: .25rem .7rem; border-radius: 1rem; background: rgba(0,0,0,.45); border: 1px solid rgba(232,200,119,.35); text-shadow: none; }
+.mode h2 .opt b { color: var(--ink); }
+.mode .chips { display: flex; gap: .6rem; }
+.mode .chips .btn { flex: 1; height: 3.5rem; font-size: 1.15rem; }
+.mode .chips .btn small { font-size: .75rem; opacity: .85; font-weight: 600; }
+.mode .chips .btn svg { width: 1.25rem; height: 1.25rem; }
+
+/* 案 B: 確認の板 */
+.veil { position: absolute; inset: 0; background: rgba(5,4,9,.72); backdrop-filter: blur(3px); z-index: 8; }
+.confirm { position: absolute; left: 50%; top: 46%; translate: -50% -50%; width: 44rem; padding: 1.6rem 1.8rem 1.5rem; z-index: 9; display: grid; grid-template-columns: 1fr auto 1fr; gap: 1.2rem; align-items: center; }
+.confirm h3 { grid-column: 1 / -1; margin: 0; text-align: center; font-size: 1.7rem; font-weight: 400; color: #8fc1ff; }
+.side { display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+.side .pic { width: 10rem; aspect-ratio: 1; border-radius: .7rem; border: .14rem solid var(--gold); background-size: 190%; background-position: 50% 8%; }
+.side .pic.rand { display: grid; place-items: center; font-size: 4rem; color: var(--gold); background: radial-gradient(circle, #3a2d18, #0e0c14); }
+.side .l1 { font-size: 1.2rem; } .side .l2 { font-size: .85rem; color: var(--dim); }
+.side .btn { height: 2.3rem; padding: 0 1rem; font-size: .9rem; }
+.vs { font-size: 2.6rem; color: #ff6b7f; text-shadow: 0 0 1rem #a31c33; }
+.confirm .go { grid-column: 1 / -1; display: flex; gap: 1rem; justify-content: center; margin-top: .3rem; }
+.confirm .go .btn { height: 3.6rem; font-size: 1.3rem; padding: 0 1rem; }
+.confirm .go .btn.lit { width: 20rem; --c: #e8a93a; } .confirm .go .btn:not(.lit) { width: 9rem; --c: #777; }
+.ver { position: absolute; right: 1rem; bottom: 5.5rem; font-size: .7rem; color: #999; }
+
+@media (max-height: 500px) {
+    .who { left: 1rem; top: .8rem; padding: .4rem 1.2rem .4rem .5rem; } .who .face { width: 3.6rem; height: 3.6rem; }
+    .who .nm { font-size: 1.3rem; } .who .rk { font-size: 1.05rem; } .who .rk b { font-size: 1.2rem; }
+    .topright { right: auto; left: 20.5rem; top: 1.2rem; }
+    .adtop { display: none; }
+    .deckplate { left: 1rem; bottom: 5.2rem; width: 32rem; padding: .8rem; grid-template-columns: 9.5rem 1fr; gap: .8rem; }
+    .deckplate .cap { font-size: 1.2rem; } .deckplate .cls { font-size: 1.1rem; } .deckplate .dn { font-size: 1.7rem; }
+    .deckplate .cnt { font-size: 1.8rem; } .deckplate .cnt small { font-size: 1.1rem; }
+    .deckplate .btn { height: 4.4rem; font-size: 1.4rem; } .deckplate .btn svg { width: 1.7rem; height: 1.7rem; }
+    .curve { height: 2.6rem; }
+    .modes { right: 1rem; bottom: 5.2rem; width: 47rem; gap: .6rem; }
+    .mode { padding: .5rem .7rem .6rem; display: grid; grid-template-columns: 13.5rem 1fr; align-items: center; gap: .6rem; }
+    .mode h2 { margin: 0; font-size: 1.5rem; gap: .4rem; flex-wrap: wrap; } .mode h2 .orb { width: 2.6rem; height: 2.6rem; }
+    .mode h2 .opt { margin-left: 0; font-size: 1rem; padding: .3rem .6rem; }
+    .mode .chips { gap: .5rem; } .mode .chips .btn { height: 4.6rem; font-size: 1.35rem; flex-direction: column; gap: 0; } .mode .chips .btn small { font-size: 1rem; }
+    .mode .chips .btn svg { display: none; }
+    .confirm { width: 56rem; top: 44%; padding: 1rem 1.4rem; gap: .6rem 1.2rem; }
+    .confirm h3 { font-size: 1.8rem; } .side { flex-direction: row; gap: .9rem; justify-content: center; } .side .pic { width: 9rem; }
+    .side .l1 { font-size: 1.5rem; } .side .l2 { font-size: 1.1rem; } .side .btn { height: 3.6rem; font-size: 1.2rem; margin-top: .4rem; }
+    .confirm .go .btn { height: 4.6rem; font-size: 1.6rem; }
+    .ver { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="stage">
+    <div class="bg"></div>
+    <div id="app"></div>
+</div>
+<script src="common.js"></script>
+<script>
+const v = q.get('v') || 'a', ad = q.get('ad') === '1';
+const C = CLASSES.SENKA, D = DECKS.SENKA[0];
+const chip = (label, c, sub = '', icon = '') => `<button class="btn vivid" style="--c:${c}">${icon ? ic(icon) : ''}<span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
+document.getElementById('app').innerHTML = `
+    <div class="who panel rise">
+        <div class="face" style="background-image:url(${C.leader})"></div>
+        <div><div class="nm">ゲスト</div><div class="rk">ブロンズ <b>0</b></div></div>
+    </div>
+    <div class="topright"><button class="btn support">${ic('heart')}応援する</button></div>
+    ${ad ? '<div class="adslot adtop">広告の枠 468×60</div>' : ''}
+
+    <section class="deckplate panel gem rise" style="animation-delay:.05s">
+        <div class="cap t">使うデッキ</div>
+        <div class="leader" style="background-image:url(${C.leader})"></div>
+        <div>
+            <div class="cls"><i></i>${C.name}</div>
+            <div class="dn t">${D.name}</div>
+            <div class="row"><div class="cnt t">${D.n}<small>/40</small></div>${curveHtml(D.curve)}</div>
+        </div>
+        <button class="btn sheen">${ic('swap')}デッキを変える</button>
+    </section>
+
+    <section class="modes">
+        <div class="mode panel rise" style="--c:#e0445c;animation-delay:.08s">
+            <h2 class="t"><span class="orb">${ic('solo')}</span>ひとりで遊ぶ<span class="opt">相手 <b>ランダム</b> ▾</span></h2>
+            <div class="chips">${chip('かんたん', '#3fb56e')}${chip('ふつう', '#3d8fd6')}${chip('オニ', '#d2374d')}</div>
+        </div>
+        <div class="mode panel rise" style="--c:#35c27a;animation-delay:.13s">
+            <h2 class="t"><span class="orb">${ic('random')}</span>ランダムマッチ</h2>
+            <div class="chips">${chip('カジュアル', '#35c27a')}${chip('ランク', '#e8a93a', 'ブロンズ 0')}</div>
+        </div>
+        <div class="mode panel rise" style="--c:#4f8fe8;animation-delay:.18s">
+            <h2 class="t"><span class="orb">${ic('room')}</span>ルームマッチ</h2>
+            <div class="chips">${chip('部屋を作る', '#4f8fe8', '', 'plus')}${chip('部屋に入る', '#9a5fe0', '', 'door')}${chip('トーナメント', '#e8a93a', '', 'cup')}</div>
+        </div>
+    </section>
+    <div class="ver">Ver 2.0</div>
+    ${menubar('home')}
+    ${v === 'b' ? `
+    <div class="veil"></div>
+    <section class="confirm panel gem rise">
+        <h3 class="t">ひとりで遊ぶ ・ ふつう</h3>
+        <div class="side"><div class="pic" style="background-image:url(${C.leader})"></div><div><div class="l1 t">${D.name}</div><div class="l2">${C.name}</div><button class="btn">${ic('swap')}変える</button></div></div>
+        <div class="vs t">VS</div>
+        <div class="side"><div class="pic rand t">？</div><div><div class="l1 t">ランダム</div><div class="l2">CPU</div><button class="btn">${ic('swap')}変える</button></div></div>
+        <div class="go"><button class="btn">もどる</button><button class="btn lit sheen t">対戦開始</button></div>
+    </section>` : ''}
+`;
+</script>
+</body>
+</html>

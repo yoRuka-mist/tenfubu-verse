@@ -1,5 +1,6 @@
 import type { ClassType } from './types';
-import { getDefaultDeck, validateDeck, type DeckList } from './engine.ts';
+import { getDefaultDeck, getDeckLimit, validateDeck, type DeckList } from './engine.ts';
+import { CARD_POOL, DECK_SIZE } from './cardPool.ts';
 
 // ===== デッキの保存（Ver 2.0 デッキ構築・localStorage） =====
 // クラスごとに名前付きのデッキを MAX_DECKS_PER_CLASS 個まで保存し、クラスごとに「使うデッキ」を 1 つ選べる。
@@ -150,4 +151,104 @@ export function getActiveDeck(cls: ClassType): DeckList {
     const deck = id ? store.decks.find(d => d.id === id && d.cls === cls) : undefined;
     if (!deck || !isUsable(deck)) return getDefaultDeck(cls);
     return deck.cards.map(({ cardId, count }) => ({ cardId, count }));
+}
+
+// ===== 作りかけのデッキ（デッキ構築の画面用） =====
+// 40 枚に足りないデッキも保存できる。入れられないカード・枚数の上限は完成したデッキと同じに確かめる。
+// 作りかけは listDecks・getActiveDeck・setActiveDeck からは見えない（対戦では使えない）。
+
+export interface DeckEntry extends SavedDeck {
+    /** 入っている枚数 */
+    count: number;
+    /** 決まりを全部満たしていて対戦に使える */
+    complete: boolean;
+}
+
+const countCards = (cards: DeckList): number => cards.reduce((sum, entry) => sum + entry.count, 0);
+
+/** 作りかけとして正しいか（枚数は DECK_SIZE 以下でよい。ほかの決まりは validateDeck と同じ） */
+export function validateDraft(cls: ClassType, list: unknown): { ok: boolean; errors: string[] } {
+    if (!Array.isArray(list) || list.length > 200) return { ok: false, errors: ['デッキの形が正しくありません。'] };
+    const counts = new Map<string, number>();
+    for (const entry of list) {
+        const cardId = (entry as { cardId?: unknown } | null)?.cardId;
+        const count = (entry as { count?: unknown } | null)?.count;
+        if (typeof cardId !== 'string' || typeof count !== 'number' || !Number.isInteger(count) || count < 1) {
+            return { ok: false, errors: ['デッキの形が正しくありません。'] };
+        }
+        counts.set(cardId, (counts.get(cardId) ?? 0) + count);
+    }
+    const errors: string[] = [];
+    let total = 0;
+    for (const [cardId, count] of counts) {
+        total += count;
+        const affiliation = Object.prototype.hasOwnProperty.call(CARD_POOL, cardId) ? CARD_POOL[cardId] : undefined;
+        if (!affiliation || (affiliation !== 'NEUTRAL' && affiliation !== cls)) errors.push(`${cardId} はこのデッキに入れられません。`);
+        else if (count > getDeckLimit(cardId)) errors.push(`${cardId} は${getDeckLimit(cardId)}枚までです。`);
+    }
+    if (total > DECK_SIZE) errors.push(`デッキは${DECK_SIZE}枚までです（今は${total}枚）。`);
+    return { ok: errors.length === 0, errors };
+}
+
+/** クラスの保存済みデッキ全部（作りかけも含む。新しく直した順）。壊れている物は出さない */
+export function listAllDecks(cls: ClassType): DeckEntry[] {
+    return readStore().decks
+        .filter(deck => deck.cls === cls && validateDraft(cls, deck.cards).ok)
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .map(deck => ({
+            ...deck,
+            cards: deck.cards.map(e => ({ cardId: e.cardId, count: e.count })),
+            count: countCards(deck.cards),
+            complete: isUsable(deck),
+        }));
+}
+
+/** 作りかけでも保存する（40 枚そろっていれば saveDeck と同じ結果）。入れられないカード・上限こえは保存しない */
+export function saveDeckDraft(input: { id?: string; name: string; cls: ClassType; cards: DeckList }): SaveResult {
+    const check = validateDraft(input.cls, input.cards);
+    if (!check.ok) return { ok: false, errors: check.errors };
+    const store = readStore();
+    const index = input.id ? store.decks.findIndex(deck => deck.id === input.id) : -1;
+    const overwrite = index >= 0 && store.decks[index].cls === input.cls;
+    if (!overwrite && store.decks.filter(deck => deck.cls === input.cls).length >= MAX_DECKS_PER_CLASS) {
+        return { ok: false, errors: [`デッキは1クラス${MAX_DECKS_PER_CLASS}個まで保存できます。`] };
+    }
+    const name = (typeof input.name === 'string' ? input.name.trim() : '').slice(0, DECK_NAME_MAX) || DEFAULT_DECK_NAME;
+    const deck: SavedDeck = {
+        id: overwrite ? store.decks[index].id : newDeckId(),
+        name,
+        cls: input.cls,
+        cards: input.cards.map(({ cardId, count }) => ({ cardId, count })),
+        updatedAt: Date.now(),
+    };
+    if (overwrite) store.decks[index] = deck;
+    else store.decks.push(deck);
+    if (!writeStore(store)) return { ok: false, errors: ['デッキを保存できませんでした。'] };
+    return { ok: true, deck, errors: [] };
+}
+
+// ===== 使うクラス（ホームの「使うデッキ」がどのクラスの物か） =====
+export const ACTIVE_CLASS_KEY = 'tenfubu.activeClass.v1';
+const DECK_CLASSES: readonly ClassType[] = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU'];
+
+/** 最後に選んだクラス（未設定・壊れていれば SENKA） */
+export function getActiveClass(): ClassType {
+    try {
+        const value = storage()?.getItem(ACTIVE_CLASS_KEY);
+        return DECK_CLASSES.includes(value as ClassType) ? value as ClassType : 'SENKA';
+    } catch {
+        return 'SENKA';
+    }
+}
+
+export function setActiveClass(cls: ClassType): boolean {
+    if (!DECK_CLASSES.includes(cls)) return false;
+    try {
+        const target = storage();
+        if (!target) return false;
+        target.setItem(ACTIVE_CLASS_KEY, cls);
+        return true;
+    } catch {
+        return false;
+    }
 }
