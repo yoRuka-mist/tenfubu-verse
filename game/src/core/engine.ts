@@ -1412,6 +1412,44 @@ const SENKA_AURA_ID = 'c_senka_knuckler';
 const hasSenkaAura = (player: Player): boolean => player.board.some(c => defIdOf(c) === SENKA_AURA_ID);
 
 // 効果の対象の絞り込み（tag・characterIn・passive）
+// ===== 対象を選ぶ効果（1 体・複数） =====
+export const SELECT_TARGET_TYPES: readonly string[] = ['SELECT_FOLLOWER', 'SELECT_ALLY_FOLLOWER', 'SELECT_OTHER_ALLY_FOLLOWER'];
+
+/** 対象を選ぶ効果で選べるフォロワーの instanceId（場の並び順）。相手のフォロワーは隠密・オーラを除く。選ぶ効果でなければ空 */
+export function selectCandidates(state: GameState, playerId: string, effect: AbilityEffect, sourceInstanceId?: string): string[] {
+    const targetType = effect.targetType;
+    if (!targetType || !SELECT_TARGET_TYPES.includes(targetType)) return [];
+    const enemy = targetType === 'SELECT_FOLLOWER';
+    const board = state.players[enemy ? (playerId === 'p1' ? 'p2' : 'p1') : playerId]?.board ?? [];
+    return board
+        .filter((card): card is BoardCard => !!card)
+        .filter(card => !enemy || (!card.passiveAbilities?.includes('STEALTH') && !card.passiveAbilities?.includes('AURA')))
+        .filter(card => targetType !== 'SELECT_OTHER_ALLY_FOLLOWER' || card.instanceId !== sourceInstanceId)
+        .map(card => card.instanceId!);
+}
+
+/** 選ぶ数の範囲。選べる数が足りなければ min・max も選べる数まで下げる。select の無い効果は 1 体（min 1・max 1） */
+export function selectRange(effect: AbilityEffect, candidateCount: number): { min: number; max: number } {
+    const min = effect.select?.min ?? 1;
+    const max = effect.select?.max ?? 1;
+    return { min: Math.min(min, candidateCount), max: Math.min(max, candidateCount) };
+}
+
+/** 選んだ対象（順番つき）が正しいか: 配列・重複なし・全部選べる対象・数が範囲内 */
+export function isValidSelection(state: GameState, playerId: string, effect: AbilityEffect, targetIds: unknown, sourceInstanceId?: string): boolean {
+    if (!Array.isArray(targetIds) || !targetIds.every(id => typeof id === 'string')) return false;
+    const candidates = selectCandidates(state, playerId, effect, sourceInstanceId);
+    const { min, max } = selectRange(effect, candidates.length);
+    if (targetIds.length < min || targetIds.length > max) return false;
+    if (new Set(targetIds).size !== targetIds.length) return false;
+    return targetIds.every(id => candidates.includes(id));
+}
+
+/** カードを出す・進化する時の、複数選ぶ効果（最初の 1 つ）。無ければ undefined */
+export function multiSelectEffectOf(card: Card, trigger: 'FANFARE' | 'EVOLVE' | 'SUPER_EVOLVE'): AbilityEffect | undefined {
+    return card.triggers?.filter(t => t.trigger === trigger).flatMap(t => t.effects).find(e => e.select);
+}
+
 export function matchesCardFilter(card: Card | BoardCard, conditions?: { [key: string]: any }): boolean {
     if (!conditions) return true;
     if (conditions.tag && !card.tags?.includes(conditions.tag)) return false;
@@ -1658,18 +1696,29 @@ function processSingleEffect(
     targetId?: string,
     targetIds?: string[] // Pre-calculated targets
 ): GameState {
-    const targetType = effect.targetType;
-    if (targetType === 'SELECT_FOLLOWER' || targetType === 'SELECT_ALLY_FOLLOWER' || targetType === 'SELECT_OTHER_ALLY_FOLLOWER') {
-        const targetPlayer = targetType === 'SELECT_FOLLOWER' ? getOpponentId(sourcePlayerId) : sourcePlayerId;
-        const target = targetId ? state.players[targetPlayer].board.find(card => card?.instanceId === targetId) : undefined;
-        if (!target || (targetType === 'SELECT_OTHER_ALLY_FOLLOWER' && target.instanceId === sourceCard.instanceId)) return state;
-    }
     // 残夢 N（minGraveyard）・その反対側（maxGraveyard）: 効果ごとに、解決する直前の自分の墓地の枚数で判定する。
     // スペルは出した時に墓地へ入っているので、スペル自身を除いた枚数で見る（設計書 6.0 M2）
     if (effect.conditions?.minGraveyard !== undefined || effect.conditions?.maxGraveyard !== undefined) {
         const graveyard = state.players[sourcePlayerId].graveyard.length - (sourceCard.type === 'SPELL' ? 1 : 0);
         if (effect.conditions.minGraveyard !== undefined && graveyard < effect.conditions.minGraveyard) return state;
         if (effect.conditions.maxGraveyard !== undefined && graveyard > effect.conditions.maxGraveyard) return state;
+    }
+    // 複数選ぶ効果: 選んだ順に 1 体ずつ、その順番の効果（slots[i]。無ければこの効果）を解決する。いなくなった対象は飛ばす
+    if (effect.select) {
+        let resolved = state;
+        (targetIds ?? []).forEach((id, i) => {
+            if (resolved.winnerId) return;
+            const slot = effect.slots?.[i] ?? effect;
+            resolved = processSingleEffect(resolved, sourcePlayerId, sourceCard,
+                { ...slot, targetType: slot.targetType ?? effect.targetType, select: undefined, slots: undefined }, id);
+        });
+        return resolved;
+    }
+    const targetType = effect.targetType;
+    if (targetType === 'SELECT_FOLLOWER' || targetType === 'SELECT_ALLY_FOLLOWER' || targetType === 'SELECT_OTHER_ALLY_FOLLOWER') {
+        const targetPlayer = targetType === 'SELECT_FOLLOWER' ? getOpponentId(sourcePlayerId) : sourcePlayerId;
+        const target = targetId ? state.players[targetPlayer].board.find(card => card?.instanceId === targetId) : undefined;
+        if (!target || (targetType === 'SELECT_OTHER_ALLY_FOLLOWER' && target.instanceId === sourceCard.instanceId)) return state;
     }
     // Deep copy state to prevent mutations (same pattern as ATTACK)
     // NOTE: passiveAbilities配列もディープコピーしてReactの変更検知を確実にする
@@ -3486,6 +3535,15 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 effectsToQueue.push(card.triggerAbilities.FANFARE);
             }
 
+            // 複数選ぶ効果: 送られた対象（順番つき）を出す前の場で確かめる。正しくなければ出す操作ごと無かった事にする（ホストの検証）
+            for (const e of effectsToQueue) {
+                if (!e.select || !queueConditionsMet(e, newState, player, sourceCard.instanceId)) continue;
+                if (!isValidSelection(state, action.playerId, e, action.payload.targetIds ?? [], card.instanceId)) {
+                    console.warn('[Engine] PLAY_CARD rejected: invalid targetIds', action.payload.targetIds);
+                    return state;
+                }
+            }
+
             let newPendingEffects = [...(newState.pendingEffects || [])];
             effectsToQueue.forEach(e => {
                 // Check Conditions（出した時に判定する条件: ターン・コンボ・連携。残夢は解決の直前に processSingleEffect で判定）
@@ -3562,8 +3620,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     sourceCard: sourceCard,
                     effect: e,
                     sourcePlayerId: action.playerId,
-                    targetId: requiresTargetSelection ? targetId : undefined,
-                    targetIds: resolvedTargetIds
+                    targetId: requiresTargetSelection && !e.select ? targetId : undefined,
+                    targetIds: e.select ? [...(action.payload.targetIds ?? [])] : resolvedTargetIds
                 });
             });
 
@@ -3715,6 +3773,15 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 follower.triggers?.filter((t: any) => t.trigger === 'SUPER_EVOLVE').forEach((t: any) => effectsToQueue.push(...t.effects));
             }
 
+            // 複数選ぶ効果: 送られた対象（順番つき）を確かめる。正しくなければ進化ごと無かった事にする（ホストの検証）
+            for (const e of effectsToQueue) {
+                if (!e.select || !queueConditionsMet(e, newState, player, follower.instanceId)) continue;
+                if (!isValidSelection(state, action.playerId, e, action.payload.targetIds ?? [], follower.instanceId)) {
+                    console.warn('[Engine] EVOLVE rejected: invalid targetIds', action.payload.targetIds);
+                    return state;
+                }
+            }
+
             // Append to NEW array
             let newPendingEffects = [...(newState.pendingEffects || [])];
             effectsToQueue.forEach(e => {
@@ -3761,8 +3828,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     sourceCard: follower,
                     effect: e,
                     sourcePlayerId: action.playerId,
-                    targetId: targetId,
-                    targetIds: resolvedTargetIds
+                    targetId: e.select ? undefined : targetId,
+                    targetIds: e.select ? [...(action.payload.targetIds ?? [])] : resolvedTargetIds
                 });
             });
 

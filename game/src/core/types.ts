@@ -46,6 +46,11 @@ export interface AbilityEffect {
     conditions?: { [key: string]: any }; // Flexible conditions
     necromance?: number; // ネクロマンス: 墓地のカードを消費して発動（指定数以上必要）
     minCost?: number; // REDUCE_ALL_HAND_COST用: コスト減少の下限
+    // 対象を複数選ぶ（targetType の SELECT_* の中から、順番つきで min〜max 体）。選べる数が足りなければ min・max も選べる数まで下がる。
+    // 出す時の操作で instanceId の配列（targetIds）を送り、ホストが数・順番・選べる対象かを確かめる
+    select?: { min: number; max: number };
+    // 選んだ順番ごとの効果（1 体目に slots[0]、2 体目に slots[1]…）。無ければこの効果そのものを選んだ全員に
+    slots?: AbilityEffect[];
 }
 
 export interface TriggerDefinition {
@@ -180,9 +185,9 @@ export interface GameState {
 
 export type GameAction =
     | { type: 'START_GAME' }
-    | { type: 'PLAY_CARD'; playerId: string; payload: { cardIndex: number; targetId?: string; instanceId?: string } }
+    | { type: 'PLAY_CARD'; playerId: string; payload: { cardIndex: number; targetId?: string; targetIds?: string[]; instanceId?: string } }
     | { type: 'ATTACK'; playerId: string; payload: { attackerIndex: number; targetIndex: number; targetIsLeader: boolean; attackerInstanceId?: string; targetInstanceId?: string } }
-    | { type: 'EVOLVE'; playerId: string; payload: { followerIndex: number; targetId?: string; useSep?: boolean } }
+    | { type: 'EVOLVE'; playerId: string; payload: { followerIndex: number; targetId?: string; targetIds?: string[]; useSep?: boolean } }
     | { type: 'RESOLVE_EFFECT'; playerId: string; payload: { targetId?: string } }
     | { type: 'END_TURN'; playerId: string }
     | { type: 'CONCEDE'; playerId: string }

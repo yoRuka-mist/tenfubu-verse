@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { renderEffectText } from '../components/EffectText';
-import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, matchesCardFilter, defIdOf, type DeckList } from '../core/engine';
+import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, matchesCardFilter, defIdOf, multiSelectEffectOf, type DeckList } from '../core/engine';
+import { canConfirmSelection, canSkipSelection, isSelectionFull, pickMultiTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
 import { getActiveDeck } from '../core/deckStorage';
 import { PROTOCOL_VERSION } from '../network/types';
 import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState } from '../core/types';
@@ -1004,6 +1005,16 @@ const BattleLog = React.memo(({ logs, onCardNameClick, scale = 1, isMobile = fal
 });
 
 // --- Evolution Animation Component ---
+// 対象を複数選ぶ時、選んだフォロワーに付ける番号（1, 2, 3…）。見た目の仕上げは後で
+const MultiPickBadge: React.FC<{ n: number; scale: number }> = ({ n, scale }) => n > 0 ? (
+    <div style={{
+        position: 'absolute', top: -10 * scale, left: '50%', transform: 'translateX(-50%)', zIndex: 20, pointerEvents: 'none',
+        width: Math.max(28 * scale, 18), height: Math.max(28 * scale, 18), borderRadius: '50%',
+        background: '#f6e05e', color: '#1a202c', fontWeight: 'bold', fontSize: Math.max(16 * scale, 11),
+        display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 8px rgba(0,0,0,0.6)'
+    }}>{n}</div>
+) : null;
+
 interface EvolutionAnimationProps {
     card: any;
     evolvedImageUrl?: string;
@@ -4089,6 +4100,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         useSep?: boolean;
         allowedTargetPlayerId?: string; // Validated target side
         excludeInstanceId?: string; // For SELECT_OTHER_ALLY_FOLLOWER - exclude source card from valid targets
+        multi?: MultiSelection; // 対象を複数選ぶ効果: 選んだ順・数の範囲
     } | null>(null);
 
     // Refs
@@ -6125,6 +6137,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         followerIndex: number;
         useSep: boolean;
         targetId?: string;
+        targetIds?: string[];
         isRemote?: boolean;
         sourcePlayerId?: string;
     } | null>(null);
@@ -6219,7 +6232,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // Handle Evolve with Animation
     // CRITICAL: Use instanceId to ensure animation and processing target the same card
-    const handleEvolveWithAnimation = (visualIndex: number, useSep: boolean, targetId?: string, instanceId?: string) => {
+    const handleEvolveWithAnimation = (visualIndex: number, useSep: boolean, targetId?: string, instanceId?: string, targetIds?: string[]) => {
         if (isSpectator) return; // 観戦者は操作しない
         if (isAwaitingEcho()) return;
         const playerBoard = playerRef.current.board;
@@ -6272,6 +6285,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             followerIndex: actualFollowerIndex, // Use actual board index for engine processing
             useSep,
             targetId,
+            targetIds,
             sourcePlayerId: currentPlayerId
         });
         playSE('fon.mp3', 0.7); // Evolve sound
@@ -6308,7 +6322,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     sendBattleAction({
                         type: 'EVOLVE',
                         playerId: executePlayerId,
-                        payload: { followerIndex, useSep: currentAnim.useSep, targetId: currentAnim.targetId },
+                        payload: { followerIndex, useSep: currentAnim.useSep, targetId: currentAnim.targetId, targetIds: currentAnim.targetIds },
                     });
                 }
             }
@@ -6403,7 +6417,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         console.log(`[handlePlayCard] needsTarget: ${needsTarget}, allowedTarget: ${allowedTargetPlayerId}, hasValidTargets: ${hasValidTargets}`);
 
         if (needsTarget && hasValidTargets) {
-            setTargetingState({ type: 'PLAY', sourceIndex: index, sourceInstanceId: card.instanceId, allowedTargetPlayerId });
+            setTargetingState({ type: 'PLAY', sourceIndex: index, sourceInstanceId: card.instanceId, allowedTargetPlayerId, multi: multiSelectionFor(card, 'PLAY') });
             setDragState(null); // Stop dragging
             return;
         }
@@ -7350,10 +7364,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 playSE('gan.mp3', 0.6); // Land sound for CPU card (Follower only)
                                 triggerShake();
                             }
+                            // 複数選ぶ効果は一番良さそうな物から順に（出す直前の場で選ぶ）
+                            const multiEffect = multiSelectEffectOf(bestCard, 'FANFARE');
+                            const targetIds = multiEffect ? pickMultiTargets(gameStateRef.current, opponentPlayerId, multiEffect) : undefined;
                             dispatch({
                                 type: 'PLAY_CARD',
                                 playerId: opponentPlayerId,
-                                payload: { cardIndex: bestCard.originalIndex, targetId, instanceId: bestCard.instanceId }
+                                payload: { cardIndex: bestCard.originalIndex, targetId, targetIds, instanceId: bestCard.instanceId }
                             });
 
                             // --- AI amandava FANFARE Visuals ---
@@ -7493,6 +7510,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 }
 
                                 const cardRect = opponentBoardRefs.current[target.i]?.getBoundingClientRect();
+                                // 複数選ぶ進化時の効果は一番良さそうな物から順に
+                                const multiEffect = multiSelectEffectOf(target.c!, 'EVOLVE') ?? (useSuper ? multiSelectEffectOf(target.c!, 'SUPER_EVOLVE') : undefined);
+                                const targetIds = multiEffect ? pickMultiTargets(gameStateRef.current, opponentPlayerId, multiEffect, target.c!.instanceId) : undefined;
 
                                 if (cardRect) {
                                     setEvolveAnimation({
@@ -7504,7 +7524,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         phase: 'ZOOM_IN',
                                         followerIndex: target.i,
                                         sourcePlayerId: opponentPlayerId,
-                                        targetId: targetId
+                                        targetId: targetId,
+                                        targetIds
                                     });
 
                                     await waitForIdle(800);
@@ -7515,7 +7536,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         payload: {
                                             followerIndex: target.i,
                                             useSep: useSuper,
-                                            targetId: targetId
+                                            targetId: targetId,
+                                            targetIds
                                         }
                                     });
                                     await waitForIdle(400);
@@ -8257,7 +8279,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     // CRITICAL: Set lock when entering targeting mode to prevent other cards from being played
                                     cardPlayLockRef.current = true;
                                     lastPlayedInstanceIdRef.current = card.instanceId || null;
-                                    setTargetingState({ type: 'PLAY', sourceIndex: handIndex, sourceInstanceId: card.instanceId, allowedTargetPlayerId });
+                                    setTargetingState({ type: 'PLAY', sourceIndex: handIndex, sourceInstanceId: card.instanceId, allowedTargetPlayerId, multi: multiSelectionFor(card, 'PLAY') });
                                     // Don't collapse hand - only collapse on background click
                                     // Keep selected card visible during targeting
                                     ignoreClickRef.current = true; // Prevent quick close
@@ -8500,7 +8522,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             sourceVisualIndex: visualFollowerIndex,
                             useSep: (currentDrag as any).useSep,
                             allowedTargetPlayerId: targetPlayerIdForValidation,
-                            excludeInstanceId: excludeSelf ? followerInstanceId : undefined
+                            excludeInstanceId: excludeSelf ? followerInstanceId : undefined,
+                            multi: multiSelectionFor(playerRef.current.board.find(c => c?.instanceId === followerInstanceId), (currentDrag as any).useSep ? 'SUPER_EVOLVE' : 'EVOLVE')
                         });
                         ignoreClickRef.current = true;
                         setTimeout(() => { ignoreClickRef.current = false; }, 100);
@@ -8615,65 +8638,94 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     };
 
     // --- Target Selection Handler ---
-    const handleTargetClick = (targetType: 'LEADER' | 'FOLLOWER', targetIndex: number, targetPlayerId: string, instanceId?: string) => {
+    // 対象を複数選ぶ効果の選び始め（無ければ undefined = 今まで通り 1 体を選ぶ）
+    const multiSelectionFor = (card: CardModel | null | undefined, kind: 'PLAY' | 'EVOLVE' | 'SUPER_EVOLVE'): MultiSelection | undefined => {
+        if (!card) return undefined;
+        const effect = kind === 'PLAY' ? multiSelectEffectOf(card, 'FANFARE')
+            : multiSelectEffectOf(card, 'EVOLVE') ?? (kind === 'SUPER_EVOLVE' ? multiSelectEffectOf(card, 'SUPER_EVOLVE') : undefined);
+        return effect ? startSelection(gameStateRef.current, currentPlayerId, effect, kind === 'PLAY' ? undefined : card.instanceId) : undefined;
+    };
+
+    // commitIds: 複数選ぶ効果を『決定』『選ばない』で発動する時の、選んだ順の対象
+    const handleTargetClick = (targetType: 'LEADER' | 'FOLLOWER', targetIndex: number, targetPlayerId: string, instanceId?: string, commitIds?: string[]) => {
         if (isSpectator) return; // 観戦者は操作しない
         if (!targetingState || isAwaitingEcho()) return;
-
-        // Note: cardPlayLockRef is intentionally set when entering targeting mode,
-        // so we should NOT block here. The lock prevents NEW card plays, not target selection.
-
-        // Validating target side
-        if (targetingState.allowedTargetPlayerId && targetingState.allowedTargetPlayerId !== targetPlayerId) {
-            console.log("Invalid target side");
-            return;
-        }
-
-        // Check if this target is excluded (for SELECT_OTHER_ALLY_FOLLOWER)
-        if (targetingState.excludeInstanceId && instanceId === targetingState.excludeInstanceId) {
-            console.log("Cannot target self (SELECT_OTHER_ALLY_FOLLOWER)");
-            triggerShake();
-            return;
-        }
-
-        // 1. Get Target ID - use instanceId if provided for accurate board lookup
+        let targetIds: string[] | undefined;
         let targetId: string | undefined = undefined;
         let actualTargetIndex = targetIndex;
-        if (targetType === 'FOLLOWER') {
-            // Get actual board index from instanceId
-            if (instanceId) {
-                actualTargetIndex = gameState.players[targetPlayerId].board.findIndex(
-                    c => c && (c as any).instanceId === instanceId
-                );
-                if (actualTargetIndex < 0) return;
-            }
-            const targetValues = gameState.players[targetPlayerId].board[actualTargetIndex];
-            if (!targetValues) return;
-            targetId = targetValues.instanceId;
-
-            // Check STEALTH and AURA (Cannot target opponent followers with Stealth or Aura)
-            // AURA: 相手のカード効果で選べない
-            // STEALTH: 相手から攻撃対象に選べない＆相手のカード効果で選べない
-            if (targetPlayerId !== currentPlayerId) {
-                const abilities = (targetValues as any).passiveAbilities || [];
-                if (abilities.includes('STEALTH')) {
-                    console.log("Cannot target unit with STEALTH");
-                    playSE('cancel');
-                    triggerShake();
-                    return;
-                }
-                if (abilities.includes('AURA')) {
-                    console.log("Cannot target unit with AURA");
-                    playSE('cancel');
-                    triggerShake();
-                    return;
-                }
-            }
+        if (commitIds) {
+            targetIds = commitIds;
+            targetId = commitIds[0];
+            targetPlayerId = targetingState.allowedTargetPlayerId ?? targetPlayerId;
+            actualTargetIndex = targetId ? gameState.players[targetPlayerId].board.findIndex(c => c?.instanceId === targetId) : -1;
         } else {
-            // Leader targeting (if implemented in future for spells)
-            // targetId = ...? Engine expects targetType 'OPPONENT' usually without ID.
-            // But if we select a specific enemy for a "Select Target" effect that accepts anything...
-            // For now, only SELECT_FOLLOWER is used.
-            return;
+
+            // Note: cardPlayLockRef is intentionally set when entering targeting mode,
+            // so we should NOT block here. The lock prevents NEW card plays, not target selection.
+
+            // Validating target side
+            if (targetingState.allowedTargetPlayerId && targetingState.allowedTargetPlayerId !== targetPlayerId) {
+                console.log("Invalid target side");
+                return;
+            }
+
+            // Check if this target is excluded (for SELECT_OTHER_ALLY_FOLLOWER)
+            if (targetingState.excludeInstanceId && instanceId === targetingState.excludeInstanceId) {
+                console.log("Cannot target self (SELECT_OTHER_ALLY_FOLLOWER)");
+                triggerShake();
+                return;
+            }
+
+            // 1. Get Target ID - use instanceId if provided for accurate board lookup
+            if (targetType === 'FOLLOWER') {
+                // Get actual board index from instanceId
+                if (instanceId) {
+                    actualTargetIndex = gameState.players[targetPlayerId].board.findIndex(
+                        c => c && (c as any).instanceId === instanceId
+                    );
+                    if (actualTargetIndex < 0) return;
+                }
+                const targetValues = gameState.players[targetPlayerId].board[actualTargetIndex];
+                if (!targetValues) return;
+                targetId = targetValues.instanceId;
+
+                // Check STEALTH and AURA (Cannot target opponent followers with Stealth or Aura)
+                // AURA: 相手のカード効果で選べない
+                // STEALTH: 相手から攻撃対象に選べない＆相手のカード効果で選べない
+                if (targetPlayerId !== currentPlayerId) {
+                    const abilities = (targetValues as any).passiveAbilities || [];
+                    if (abilities.includes('STEALTH')) {
+                        console.log("Cannot target unit with STEALTH");
+                        playSE('cancel');
+                        triggerShake();
+                        return;
+                    }
+                    if (abilities.includes('AURA')) {
+                        console.log("Cannot target unit with AURA");
+                        playSE('cancel');
+                        triggerShake();
+                        return;
+                    }
+                }
+            } else {
+                // Leader targeting (if implemented in future for spells)
+                // targetId = ...? Engine expects targetType 'OPPONENT' usually without ID.
+                // But if we select a specific enemy for a "Select Target" effect that accepts anything...
+                // For now, only SELECT_FOLLOWER is used.
+                return;
+            }
+            // 複数選ぶ効果: 選ぶ・外す（外すと後ろの番号が詰まる）。上限に達したらその場で発動
+            if (targetingState.multi && targetId) {
+                const next = toggleSelection(targetingState.multi, targetId);
+                if (!isSelectionFull(next)) {
+                    playSE('card_pick.mp3', 0.4);
+                    setTargetingState({ ...targetingState, multi: next });
+                    return;
+                }
+                targetIds = next.picked;
+                targetId = next.picked[0];
+                actualTargetIndex = gameState.players[targetPlayerId].board.findIndex(c => c?.instanceId === targetId);
+            }
         }
 
         // 2. Dispatch Action
@@ -8793,7 +8845,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 dispatchAndSend({
                     type: 'PLAY_CARD',
                     playerId: currentPlayerId,
-                    payload: { cardIndex: index, targetId, instanceId: animCard.instanceId }
+                    payload: { cardIndex: index, targetId, targetIds, instanceId: animCard.instanceId }
                 });
 
                 // --- Player amandava FANFARE Visuals ---
@@ -8868,7 +8920,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             // Start evolution animation with target
             // Use sourceVisualIndex for position and sourceInstanceId for correct targeting
             const visualIndex = targetingState.sourceVisualIndex ?? targetingState.sourceIndex;
-            handleEvolveWithAnimation(visualIndex, !!targetingState.useSep, targetId, targetingState.sourceInstanceId);
+            handleEvolveWithAnimation(visualIndex, !!targetingState.useSep, targetId, targetingState.sourceInstanceId, targetIds);
         }
 
         // 3. Reset
@@ -9171,7 +9223,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 sourceVisualIndex: visualIndex >= 0 ? visualIndex : boardIndex,
                 useSep,
                 allowedTargetPlayerId: targetPlayerIdForValidation,
-                excludeInstanceId: excludeSelf ? selectedInstanceId : undefined
+                excludeInstanceId: excludeSelf ? selectedInstanceId : undefined,
+                multi: multiSelectionFor(playerRef.current.board.find(c => c?.instanceId === selectedInstanceId), useSep ? 'SUPER_EVOLVE' : 'EVOLVE')
             });
             return;
         }
@@ -9598,10 +9651,27 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     <div style={{
                         position: 'absolute', top: '15%', left: '50%', transform: 'translate(-50%, -50%)',
                         background: 'rgba(0, 0, 0, 0.7)', color: '#fff', padding: '10px 20px', borderRadius: 20,
-                        pointerEvents: 'none', zIndex: 1000, fontWeight: 'bold',
-                        border: targetingState.allowedTargetPlayerId === currentPlayerId ? '2px solid #48bb78' : '2px solid #f56565'
-                    }}>
+                        pointerEvents: targetingState.multi ? 'auto' : 'none', zIndex: 1000, fontWeight: 'bold',
+                        border: targetingState.allowedTargetPlayerId === currentPlayerId ? '2px solid #48bb78' : '2px solid #f56565',
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6
+                    }} onClick={e => e.stopPropagation()}>
                         {targetingState.allowedTargetPlayerId === currentPlayerId ? '味方のフォロワーを選択してください' : '相手のフォロワーを選択してください'}
+                        {/* 複数選ぶ効果: 選んだ数/上限・決定・選ばない・やめる（見た目の仕上げは後で） */}
+                        {targetingState.multi && (() => {
+                            const multi = targetingState.multi;
+                            const commit = (ids: string[]) => handleTargetClick('FOLLOWER', -1, targetingState.allowedTargetPlayerId ?? opponentPlayerId, undefined, ids);
+                            const buttonStyle: React.CSSProperties = { padding: '4px 14px', borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer' };
+                            return (
+                                <>
+                                    <div style={{ fontSize: '0.9em' }}>{selectionLabel(multi)}</div>
+                                    <div style={{ display: 'flex', gap: 8 }}>
+                                        {canConfirmSelection(multi) && <button style={{ ...buttonStyle, background: '#f6e05e' }} onClick={() => commit(multi.picked)}>決定</button>}
+                                        {canSkipSelection(multi) && multi.picked.length === 0 && <button style={{ ...buttonStyle, background: '#cbd5e0' }} onClick={() => commit([])}>選ばない</button>}
+                                        <button style={{ ...buttonStyle, background: '#718096', color: '#fff' }} onClick={() => handleBackgroundClick()}>やめる</button>
+                                    </div>
+                                </>
+                            );
+                        })()}
                     </div>
                 )}
 
@@ -10276,6 +10346,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             opacity: (evolveAnimation && evolveAnimation.sourcePlayerId === opponentPlayerId && evolveAnimation.followerIndex === i) ? 0 : (c as any)?.isDying ? 0.8 : 1,
                                             transitionProperty: (evolveAnimation && evolveAnimation.sourcePlayerId === opponentPlayerId && evolveAnimation.followerIndex === i) ? 'none' : 'transform, left, opacity'
                                         }}>
+                                        {c && <MultiPickBadge n={(targetingState?.multi?.picked.indexOf(c.instanceId!) ?? -1) + 1} scale={scale} />}
                                         {/* Card wrapper for 3D flip structure with sleeve (opponent's cards) */}
                                         <div style={{ width: '100%', height: '100%', perspective: '800px' }}>
                                             <div
@@ -10442,6 +10513,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             transitionProperty: (evolveAnimation && evolveAnimation.sourcePlayerId === currentPlayerId && evolveAnimation.followerIndex === i) ? 'none' : 'transform, left, opacity'
                                         } as React.CSSProperties}
                                         >
+                                        {c && <MultiPickBadge n={(targetingState?.multi?.picked.indexOf(c.instanceId!) ?? -1) + 1} scale={scale} />}
                                         {/* Card wrapper for attack rotation - 3D flip structure with sleeve */}
                                         <div style={{ width: '100%', height: '100%', perspective: '800px' }}>
                                             <div
