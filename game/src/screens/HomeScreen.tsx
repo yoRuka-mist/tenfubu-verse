@@ -9,7 +9,7 @@ import { parseBattleInvite } from '../network/peerConfig';
 import { parseTournamentId, type TournamentSize } from '../network/tournament';
 import type { TournamentRequest } from '../App';
 import { CLASS_INFO, CLASS_ORDER, TITLE_BG, assetUrl, useV2Rem } from '../ui/classInfo';
-import { activeDeckInfo, cardById, cardImage, summarize } from '../ui/deckUtil';
+import { activeDeckInfo, cardById, cardImage, deckSignature, summarize } from '../ui/deckUtil';
 import { Curve } from '../ui/Curve';
 import { Icon, type IconName } from '../ui/Icon';
 import { SupportButton } from '../ui/SupportButton';
@@ -124,6 +124,9 @@ export interface HomeScreenProps {
     onNavigateToRegister?: () => void;
     onNavigateToLogin?: () => void;
     onLogout?: () => void;
+    /** ターンのタイマー（CPU 戦・ルームマッチ。ランダムマッチは常にあり） */
+    timerEnabled?: boolean;
+    onTimerEnabledChange?: (enabled: boolean) => void;
 }
 
 /**
@@ -133,7 +136,7 @@ export interface HomeScreenProps {
 export const HomeScreen: React.FC<HomeScreenProps> = ({
     version, onStartConfig, onSpectate, onTournament, audioSettings, onAudioSettingsChange, playerId,
     onSetHomeCard, homeCardId = null, isAnonymous = true, userId = null, currentPlayerName = '',
-    onPlayerNameUpdate, onNavigateToRegister, onNavigateToLogin, onLogout,
+    onPlayerNameUpdate, onNavigateToRegister, onNavigateToLogin, onLogout, timerEnabled = true, onTimerEnabledChange,
 }) => {
     useV2Rem();
     const [tab, setTab] = useState<Tab>('home');
@@ -160,7 +163,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const [browseClass, setBrowseClass] = useState<ClassType>(activeClass); // デッキを選ぶ板で開いているクラス
     const deck = useMemo(() => activeDeckInfo(activeClass), [activeClass, deckVersion]);
     const deckSummary = useMemo(() => summarize(deck.cards), [deck]);
-    const deckKey = `${activeClass}:${deck.id ?? 'default'}`;
+    // 確認済みの印: クラス＋デッキ＋中身。同じデッキを上書き保存して中身が変わった時も、もう一度確認を出す
+    const deckKey = `${activeClass}:${deck.id ?? 'default'}:${deckSignature(deck.cards)}`;
     const classInfo = CLASS_INFO[activeClass];
     const rating = classRatings[activeClass]?.rating ?? 0;
     const rankName = RANK_DISPLAY_NAMES[getRankFromRating(rating)];
@@ -336,7 +340,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 )}
                 {tab === 'settings' && (
                     <SettingsPanel audioSettings={audioSettings} onAudioSettingsChange={onAudioSettingsChange} isAnonymous={isAnonymous} userId={userId}
-                        onNavigateToRegister={onNavigateToRegister} onNavigateToLogin={onNavigateToLogin} onLogout={onLogout} />
+                        onNavigateToRegister={onNavigateToRegister} onNavigateToLogin={onNavigateToLogin} onLogout={onLogout}
+                        timerEnabled={timerEnabled} onTimerEnabledChange={onTimerEnabledChange} />
                 )}
             </div>
 

@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 
 const bundle = await build({
     stdin: {
-        contents: "export * from './src/core/engine.ts'; export * from './src/core/cardPool.ts'; export * from './src/core/deckStorage.ts';",
+        contents: "export * from './src/core/engine.ts'; export * from './src/core/cardPool.ts'; export * from './src/core/deckStorage.ts'; export { countsFromList, deckSignature } from './src/ui/deckUtil.ts';",
         resolveDir: fileURLToPath(new URL('..', import.meta.url)),
     },
     bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
@@ -16,6 +16,7 @@ const {
     SENKA_DECK_TEMPLATE, AJA_DECK_TEMPLATE, YORUKA_DECK_TEMPLATE, TSUBUMARU_DECK_TEMPLATE,
     listDecks, saveDeck, deleteDeck, getActiveDeck, getActiveDeckId, setActiveDeck,
     DECK_STORAGE_KEY, MAX_DECKS_PER_CLASS,
+    countsFromList, deckSignature,
     validateDraft, listAllDecks, saveDeckDraft, getActiveClass, setActiveClass, ACTIVE_CLASS_KEY,
 } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
@@ -215,6 +216,23 @@ try {
         rawAll.decks[0].cards = [{ cardId: 'c_y', count: 40 }];
         memory.set(DECK_STORAGE_KEY, JSON.stringify(rawAll));
         assert.equal(listAllDecks('TSUBUMARU').length, MAX_DECKS_PER_CLASS - 2);
+
+        // 同じカードが 2 行に分かれた保存（validateDeck は許す）を開いても枚数が減らない
+        {
+            const split = clone(TSUBUMARU_DECK_TEMPLATE);
+            const three = split.find(e => e.count === 3);
+            three.count = 2; split.push({ cardId: three.cardId, count: 1 });
+            assert.equal(validateDeck('TSUBUMARU', split).ok, true, '2 行に分けたデッキは合格');
+            const counts = countsFromList(split);
+            assert.equal(counts.get(three.cardId), 3, '2 行を足して 3 枚');
+            assert.equal([...counts.values()].reduce((a, b) => a + b, 0), 40, '合計は 40 のまま');
+            assert.equal(countsFromList(split, new Set([three.cardId])).size, 1, '入れられるカードだけに絞れる');
+            // 署名: 行の順・分け方が違っても同じ、中身が違えば違う
+            assert.equal(deckSignature(split), deckSignature(TSUBUMARU_DECK_TEMPLATE));
+            assert.equal(deckSignature([...TSUBUMARU_DECK_TEMPLATE].reverse()), deckSignature(TSUBUMARU_DECK_TEMPLATE));
+            const other = clone(TSUBUMARU_DECK_TEMPLATE); other[0].count -= 1;
+            assert.notEqual(deckSignature(other), deckSignature(TSUBUMARU_DECK_TEMPLATE));
+        }
 
         // 使うクラス
         assert.equal(getActiveClass(), 'SENKA', '未設定は SENKA');

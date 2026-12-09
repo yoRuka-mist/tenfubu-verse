@@ -5,7 +5,7 @@ import { DECK_SIZE } from '../core/cardPool';
 import { deleteDeck, saveDeckDraft, DECK_NAME_MAX } from '../core/deckStorage';
 import { renderEffectText } from '../components/EffectText';
 import { CLASS_INFO, assetUrl, isPhoneLayout, useV2Rem } from '../ui/classInfo';
-import { canAdd, cardById, cardImage, isClassCard, isExpansion, isRestricted, poolFor, sortedEntries, summarize } from '../ui/deckUtil';
+import { canAdd, cardById, countsFromList, cardImage, isClassCard, isExpansion, isRestricted, poolFor, sortedEntries, summarize } from '../ui/deckUtil';
 import { Curve } from '../ui/Curve';
 import { Icon } from '../ui/Icon';
 import type { BuilderTarget } from './DeckSelectPanel';
@@ -40,7 +40,7 @@ export const DeckBuilderScreen: React.FC<{
     // 拡張パックのカードが 1 枚でもあれば「基本｜拡張」の絞り込みを出す
     const hasExpansion = useMemo(() => pool.some(isExpansion), [pool]);
 
-    const [counts, setCounts] = useState<Map<string, number>>(() => new Map(target.cards.filter(e => poolIds.has(e.cardId)).map(e => [e.cardId, e.count])));
+    const [counts, setCounts] = useState<Map<string, number>>(() => countsFromList(target.cards, poolIds));
     const [name, setName] = useState(target.name);
     const [editingName, setEditingName] = useState(false);
     const [deckId, setDeckId] = useState(target.id);

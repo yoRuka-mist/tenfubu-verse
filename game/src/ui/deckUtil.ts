@@ -80,3 +80,17 @@ export function activeDeckInfo(cls: ClassType): { id: string | null; name: strin
 /** カードの所属パック。カード定義に pack 欄が無い間は BASE（基本）扱い。BASE 以外は拡張パック */
 export const cardPack = (card: Card): string => (card as Card & { pack?: string }).pack ?? 'BASE';
 export const isExpansion = (card: Card): boolean => cardPack(card) !== 'BASE';
+
+/** デッキリストをカードごとの枚数にまとめる（同じカードが 2 行に分かれた保存も足し合わせる）。allowed があれば、その中のカードだけ */
+export function countsFromList(cards: DeckList, allowed?: ReadonlySet<string>): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const { cardId, count } of cards) {
+        if (count > 0 && (!allowed || allowed.has(cardId))) counts.set(cardId, (counts.get(cardId) ?? 0) + count);
+    }
+    return counts;
+}
+
+/** デッキの中身の署名（行の順番・行の分け方が違っても、中身が同じなら同じ）。中身が変わった事を見分けるのに使う */
+export function deckSignature(cards: DeckList): string {
+    return [...countsFromList(cards)].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([cardId, count]) => `${cardId}*${count}`).join(',');
+}

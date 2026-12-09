@@ -108,7 +108,7 @@ function App() {
     const [authLoading, setAuthLoading] = useState<boolean>(true);
 
     // Turn timer setting (persisted to localStorage)
-    const [timerEnabled] = useState<boolean>(() => {
+    const [timerEnabled, setTimerEnabled] = useState<boolean>(() => {
         const saved = localStorage.getItem('timerEnabled');
         return saved !== null ? JSON.parse(saved) : true;
     });
@@ -651,6 +651,11 @@ function App() {
                     onNavigateToRegister={handleNavigateToRegister}
                     onNavigateToLogin={handleNavigateToLogin}
                     onLogout={handleLogout}
+                    timerEnabled={timerEnabled}
+                    onTimerEnabledChange={(enabled) => {
+                        setTimerEnabled(enabled);
+                        localStorage.setItem('timerEnabled', JSON.stringify(enabled));
+                    }}
                     returnToHome={returnToHome}
                 />
             )}
