@@ -113,7 +113,7 @@ export const X1_CARDS: Card[] = [
         ]
     },
     {
-        id: 'x1_azya_mamore', name: 'お前たち、俺を守れ', character: 'あじゃ', baseCardId: 'c_azya', pack: 'X1',
+        id: 'x1_azya_mamore', name: 'お前たち、俺を守れ', baseCardId: 'c_azya', pack: 'X1',
         cost: 2, type: 'SPELL',
         description: '自分のフォロワー1体を+1/+2し、[守護]を与える。カードを1枚引く。',
         flavorText: 'あじゃ「お前たち、俺を守れ」\nつぶまる&ゆうなぎ&なゆた「ｳｽ」（本日2回目）',
@@ -203,7 +203,7 @@ export const X1_CARDS: Card[] = [
         ]
     },
     {
-        id: 'x1_haruka_kagenui', name: '影縫い', character: '遙', baseCardId: 'c_haruka', pack: 'X1',
+        id: 'x1_haruka_kagenui', name: '影縫い', baseCardId: 'c_haruka', pack: 'X1',
         cost: 2, type: 'SPELL',
         description: '相手のフォロワー1体に3ダメージ。残夢 6：かわりに5ダメージ。',
         flavorText: '影は、縫われたことに気づかない。',
@@ -276,7 +276,7 @@ export const X1_CARDS: Card[] = [
 
     // ----- TSUBUMARU -----
     {
-        id: 'x1_tsubumaru_osakini', name: 'お先に失礼します', character: 'つぶまる', baseCardId: 'c_tsubumaru', pack: 'X1',
+        id: 'x1_tsubumaru_osakini', name: 'お先に失礼します', baseCardId: 'c_tsubumaru', pack: 'X1',
         cost: 1, type: 'SPELL',
         description: '自分のフォロワー1体を選び、手札に戻す。カードを1枚引く。',
         flavorText: 'ﾊﾑﾁｭﾜｧｰﾝ……（定時）',

@@ -10,6 +10,7 @@ import { parseTournamentId, type TournamentSize } from '../network/tournament';
 import type { TournamentRequest } from '../App';
 import { CLASS_INFO, CLASS_ORDER, TITLE_BG, assetUrl, useV2Rem } from '../ui/classInfo';
 import { activeDeckInfo, cardById, cardImage, deckSignature, summarize } from '../ui/deckUtil';
+import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { Curve } from '../ui/Curve';
 import { Icon, type IconName } from '../ui/Icon';
 import { SupportButton } from '../ui/SupportButton';
@@ -50,6 +51,7 @@ const writeStored = (key: string, value: string) => { try { localStorage.setItem
 
 /** ホームに飾ったカード: ゆっくり回り、つかんで回せる（裏は進化後の絵） */
 const HomeCard: React.FC<{ cardId: string }> = ({ cardId }) => {
+    useCardArtVersion(); // 拡張の絵が読めないと分かったら元の絵で描き直す
     const card = cardById(cardId);
     const spinRef = useRef<HTMLDivElement>(null);
     const state = useRef({ angle: 25, velocity: 0, dragging: false, lastX: 0, lastT: 0, idleSince: 0 });
@@ -80,7 +82,7 @@ const HomeCard: React.FC<{ cardId: string }> = ({ cardId }) => {
 
     if (!card) return null;
     const front = assetUrl(cardImage(card));
-    const back = card.type === 'FOLLOWER' && card.evolvedImageUrl ? assetUrl(card.evolvedImageUrl) : front;
+    const back = card.type === 'FOLLOWER' && card.evolvedImageUrl ? assetUrl(resolveCardArt(card.evolvedImageUrl)) : front;
     return (
         <div className="v-homecard v-rise" style={{ animationDelay: '.03s' }}>
             <div ref={spinRef} className={`spin${dragging ? ' drag' : ''}`}

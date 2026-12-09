@@ -6,6 +6,7 @@ import { getActiveDeckId, listAllDecks, setActiveClass, setActiveDeck, MAX_DECKS
 import { CLASS_INFO, CLASS_ORDER, assetUrl } from '../ui/classInfo';
 import { DEFAULT_DECK_NAME, cardImage, summarize } from '../ui/deckUtil';
 import { Curve } from '../ui/Curve';
+import { useCardArtVersion } from '../core/cardArt';
 import { Icon } from '../ui/Icon';
 
 /** デッキ構築を開く時の中身。id が無ければ新しいデッキとして保存される */
@@ -38,6 +39,7 @@ export const DeckSelectPanel: React.FC<{
     onEdit: (target: BuilderTarget) => void;
     onClose?: () => void;
 }> = ({ mode, activeClass, cls, onClassChange, version, onPicked, onEdit, onClose }) => {
+    useCardArtVersion(); // 拡張の絵が読めないと分かったら元の絵で描き直す
     const info = CLASS_INFO[cls];
 
     const saved = useMemo(() => listAllDecks(cls), [cls, version]);

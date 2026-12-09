@@ -5,6 +5,7 @@ import { getActiveDeck } from '../core/deckStorage';
 import { PROTOCOL_VERSION } from '../network/types';
 import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState } from '../core/types';
 import { Card } from '../components/Card';
+import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { BattleIntro } from '../components/BattleIntro';
 import { BattleOutro, OutroPhase } from '../components/BattleOutro';
 import { TurnTimer } from '../components/TurnTimer';
@@ -1018,6 +1019,7 @@ interface EvolutionAnimationProps {
 }
 
 const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedImageUrl, startX, startY, phase, onPhaseChange, onShake, useSep, playSE, scale, isLightMode = false }) => {
+    useCardArtVersion(); // 拡張の絵が読めないと分かったら元の絵で描き直す
     // モバイル判定: タッチデバイスかつ画面幅が小さい場合
     const isMobile = React.useMemo(() => {
         return ('ontouchstart' in window || navigator.maxTouchPoints > 0) && window.innerWidth < 1024;
@@ -1558,7 +1560,7 @@ const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedIm
                         opacity: totalRotateY <= 90 ? 1 : 0, // Explicit visibility toggle
                     }}>
                         <img
-                            src={getAssetUrl(card.imageUrl || '')}
+                            src={getAssetUrl(resolveCardArt(card.imageUrl || ''))}
                             alt={card.name}
                             style={{
                                 width: '100%', height: '100%', objectFit: 'cover',
@@ -1585,7 +1587,7 @@ const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedIm
                         opacity: totalRotateY > 90 ? 1 : 0, // Explicit visibility toggle
                     }}>
                         <img
-                            src={getAssetUrl((evolvedImageUrl && evolvedImageUrl !== '') ? evolvedImageUrl : (card.imageUrl || ''))}
+                            src={getAssetUrl(resolveCardArt((evolvedImageUrl && evolvedImageUrl !== '') ? evolvedImageUrl : (card.imageUrl || '')))}
                             alt={`${card.name} Evolved`}
                             style={{
                                 width: '100%', height: '100%', objectFit: 'cover',
@@ -1712,6 +1714,7 @@ type ResultAnimPhase =
     | 'complete';       // 完了
 
 const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematching, onLeave, isOnline, isRoomMatch = true, canRematch = true, myRematchRequested, opponentRematchRequested, battleStats, selectedCardInfo, onCardInfoClick, victoryReason = 'normal', isRankedMatch = false, ratingResult, scale = 1, spectatorWinnerName, isTournament = false }: GameOverScreenProps) => {
+    useCardArtVersion(); // 拡張の絵が読めないと分かったら元の絵で描き直す
     const isSpectator = spectatorWinnerName !== undefined;
     const isVictory = winnerId === playerId;
 
@@ -1995,7 +1998,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                         <div style={{
                             width: Math.max(200 * scale, 80),
                             height: Math.max(280 * scale, 112),
-                            backgroundImage: `url(${getAssetUrl(`/cards/${selectedCardInfo.id}.png`)})`,
+                            backgroundImage: `url(${getAssetUrl(resolveCardArt(selectedCardInfo.imageUrl || `/cards/${selectedCardInfo.id}.png`))})`,
                             backgroundSize: 'cover',
                             backgroundPosition: 'center',
                             borderRadius: Math.max(12 * scale, 4),
@@ -4809,7 +4812,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             if (!body) return;
             const rect = body.getBoundingClientRect();
             const center = screenToGameCoords(rect.left + rect.width / 2, rect.top + rect.height / 2);
-            const rawImage = (card.hasEvolved && card.evolvedImageUrl) ? card.evolvedImageUrl : card.imageUrl;
+            const rawImage = resolveCardArt((card.hasEvolved && card.evolvedImageUrl) ? card.evolvedImageUrl : card.imageUrl);
             added.push({
                 type: 'SHATTER', x: center.x, y: center.y, key: Date.now() + Math.random(),
                 w: rect.width, h: rect.height, image: rawImage ? getAssetUrl(rawImage) : undefined, seed: card.instanceId,

@@ -1383,6 +1383,20 @@ export function hasAttacksLeft(card: BoardCard): boolean {
 // 特定のカード・能力の出どころ → defId、人物に効く効果 → character、場の同じ 1 体 → instanceId。
 // デッキのカードは id が p1_c0 のように上書きされるので、id や名前でカードの種類を見分けない。
 export const defIdOf = (card: Card | null | undefined): string | undefined => card ? (card.defId ?? card.id) : undefined;
+
+/**
+ * 場のフォロワーを手札に戻す時のカードを作る。元の定義から組み直すので、進化・強化・場で付いたタグや能力（ナックラー化で得た疾走など）は全部消える。
+ * id（デッキの p1_cN）と instanceId は引き継ぐ。定義が見つからない（生成専用等）時は場だけの状態を外して戻す。
+ */
+export function toReturnedHandCard(card: BoardCard): Card {
+    const originalDef = getCardDefinition(defIdOf(card)!) || getCardDefinition(card.name);
+    if (originalDef) {
+        return { ...originalDef, id: card.id, instanceId: card.instanceId };
+    }
+    const { currentHealth, maxHealth, canAttack, attacksMade, hasEvolved, baseAttack, baseHealth, turnPlayed, hasBarrier, ...baseCard } = card;
+    return { ...baseCard } as Card;
+}
+// 人物指定の効果の対象になる人物名。スペルは絵に人物がいても人物指定の対象にしない（character を付けない）
 export const characterOf = (card: Card): string => card.character ?? card.name;
 
 // 元の盞華（常在効果: 手札のナックラー -2・ナックラーに疾走）。二つ名版の盞華には無い
@@ -2521,19 +2535,8 @@ function processSingleEffect(
 
                 // Add to hand if space
                 const opponent = newState.players[opponentId];
-                // Convert back to Card (strip board props AND reset evolution state)
-                // CRITICAL FIX: Reset hasEvolved, evolvedImageUrl display, and restore base stats
-                const originalDef = getCardDefinition(defIdOf(card)!) || getCardDefinition(card.name);
-                const { currentHealth, maxHealth, canAttack, attacksMade, hasEvolved, baseAttack, baseHealth, turnPlayed, hasBarrier, attack, health, ...baseCard } = card;
-
-                // Reset to base state - remove evolution status and restore original stats
-                const resetCard = {
-                    ...baseCard,
-                    attack: originalDef?.attack ?? attack,
-                    health: originalDef?.health ?? health,
-                    tags: originalDef ? originalDef.tags : baseCard.tags, // 場で付いたタグ（ナックラー化）は消す
-                    // hasEvolved is stripped out, so it returns to false (undefined)
-                } as Card;
+                // 元の定義から組み直す（進化・強化・場で付いたタグや疾走は消える）
+                const resetCard = toReturnedHandCard(card);
 
                 if (opponent.hand.length < 9) {
                     opponent.hand.push(resetCard);
@@ -2563,17 +2566,8 @@ function processSingleEffect(
 
                 // Add to opponent's hand if space
                 const opponent = newState.players[opponentId];
-                // CRITICAL FIX: Reset hasEvolved, evolvedImageUrl display, and restore base stats
-                const originalDef = getCardDefinition(defIdOf(card)!) || getCardDefinition(card.name);
-                const { currentHealth, maxHealth, canAttack, attacksMade, hasEvolved, baseAttack, baseHealth, turnPlayed, hasBarrier, attack, health, ...baseCard } = card;
-
-                // Reset to base state - remove evolution status and restore original stats
-                const resetCard = {
-                    ...baseCard,
-                    attack: originalDef?.attack ?? attack,
-                    health: originalDef?.health ?? health,
-                    tags: originalDef ? originalDef.tags : baseCard.tags, // 場で付いたタグ（ナックラー化）は消す
-                } as Card;
+                // 元の定義から組み直す（進化・強化・場で付いたタグや疾走は消える）
+                const resetCard = toReturnedHandCard(card);
 
                 if (opponent.hand.length < 9) {
                     opponent.hand.push(resetCard);
@@ -2823,12 +2817,8 @@ function processSingleEffect(
                 if (idx !== -1 && player.board[idx]) {
                     const card = player.board[idx]!;
                     // BoardCard → Card として手札に戻す（元のカード定義を使用。付いたタグ・能力も元に戻る）
-                    const originalDef = MOCK_CARDS.find(c => c.id === defIdOf(card)) ?? MOCK_CARDS.find(c => c.name === card.name);
-                    if (originalDef) {
-                        const returnedCard: Card = {
-                            ...originalDef,
-                            instanceId: card.instanceId
-                        };
+                    {
+                        const returnedCard = toReturnedHandCard(card);
                         if (player.hand.length < 9) {
                             player.hand.push(returnedCard);
                             newState.logs.push(`${card.name} は手札に戻された`);
@@ -3069,10 +3059,12 @@ const applyHandEffects = (prevState: GameState, newState: GameState): GameState 
             if (!newAllyFollowerIds.has(id)) allyLeft++;
         });
 
-        // 手札で働く効果を適用
+        // 手札で働く効果を適用。出来事の直前から手札にいた個体だけ（自分が場から戻った・引いたばかりのカードは数えない）
         if (enemyDestroyed > 0 || allyLeft > 0) {
+            const prevHandIds = new Set(prevPlayer.hand.map(c => c.instanceId).filter(Boolean));
             newPlayer.hand.forEach((handCard: any) => {
                 if (!handCard.handEffect) return;
+                if (!handCard.instanceId || !prevHandIds.has(handCard.instanceId)) return;
                 const he = handCard.handEffect;
                 if (he.effect !== 'COST_REDUCTION') return;
 

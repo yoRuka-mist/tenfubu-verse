@@ -7,6 +7,7 @@ import { renderEffectText } from '../components/EffectText';
 import { CLASS_INFO, assetUrl, isPhoneLayout, useV2Rem } from '../ui/classInfo';
 import { canAdd, cardById, countsFromList, cardImage, isClassCard, isExpansion, isRestricted, poolFor, sortedEntries, summarize } from '../ui/deckUtil';
 import { Curve } from '../ui/Curve';
+import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { Icon } from '../ui/Icon';
 import type { BuilderTarget } from './DeckSelectPanel';
 import '../ui/v2.css';
@@ -33,6 +34,7 @@ export const DeckBuilderScreen: React.FC<{
     onClose: (changed: boolean) => void;
 }> = ({ target, homeCardId, onSetHomeCard, onClose }) => {
     useV2Rem();
+    useCardArtVersion(); // 拡張の絵が読めないと分かったら元の絵で描き直す
     const cls = target.cls;
     const info = CLASS_INFO[cls];
     const pool = useMemo(() => poolFor(cls), [cls]);
@@ -253,7 +255,7 @@ export const DeckBuilderScreen: React.FC<{
                 <section className="v-detail v-panel">
                     {shown && <>
                         <div className="art">
-                            <img key={`${shown.id}${evolved}`} src={assetUrl(evolved && evolvedUrl ? evolvedUrl : cardImage(shown))} alt="" draggable={false} />
+                            <img key={`${shown.id}${evolved}`} src={assetUrl(evolved && evolvedUrl ? resolveCardArt(evolvedUrl) : cardImage(shown))} alt="" draggable={false} />
                             <div className="v-cost">{shown.cost}</div>
                             {evolvedUrl && (
                                 <div className="evo">

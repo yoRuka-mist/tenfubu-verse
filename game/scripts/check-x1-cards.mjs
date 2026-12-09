@@ -9,12 +9,12 @@ import { build } from 'esbuild';
 
 const bundle = await build({
     stdin: {
-        contents: "export * from './src/core/engine.ts'; export * from './src/core/cardPool.ts'; export { getCardArtFallback } from './src/core/cardArt.ts';",
+        contents: "export * from './src/core/engine.ts'; export * from './src/core/cardPool.ts'; export { getCardArtFallback, resolveCardArt, markCardArtFailed } from './src/core/cardArt.ts';",
         resolveDir: fileURLToPath(new URL('..', import.meta.url)),
     },
     bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
 });
-const { gameReducer, getCardDefinition, initializeGame, MOCK_CARDS, getCardArtFallback } = await import(
+const { gameReducer, getCardDefinition, initializeGame, MOCK_CARDS, getCardArtFallback, resolveCardArt, markCardArtFailed } = await import(
     'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
 const quiet = console.log; console.log = () => {};
@@ -78,7 +78,7 @@ try {
     assert.equal(new Set(MOCK_CARDS.map(c => c.name)).size, MOCK_CARDS.length, 'カード名は全部違う（名前で定義を探す画面の処理が取り違えない）');
     for (const c of x1) {
         assert.match(c.id, /^x1_[a-z0-9_]+$/, `ID の形: ${c.id}`);
-        assert.ok(c.character, `人物: ${c.id}`);
+        if (c.type === 'FOLLOWER') assert.ok(c.character, `人物: ${c.id}`);
         assert.ok(getCardDefinition(c.baseCardId), `元のカード: ${c.id}`);
         assert.ok(c.flavorText, `フレーバー: ${c.id}`);
         assert.equal(c.imageUrl, `/cards/x1/${c.id}.png`, `絵: ${c.id}`);
@@ -98,6 +98,13 @@ try {
     assert.equal(getCardArtFallback('http://localhost:5173/cards/x1/x1_yuki_momiji_2.png'), '/cards/yuki_2.png');
     assert.equal(getCardArtFallback('/cards/x1/x1_azya_mamore.png'), '/cards/azya.png');
     assert.equal(getCardArtFallback('/cards/x1/x1_manary_ashiyu_2.png'), '/cards/manary_2.png');
+    // 表示箇所で共有する解決: 読めないと分かるまでは拡張の絵、分かったら <img> でも CSS の背景でも元の絵。拡張でない絵はそのまま
+    assert.equal(resolveCardArt('/cards/x1/x1_yuki_momiji.png'), '/cards/x1/x1_yuki_momiji.png');
+    markCardArtFailed('http://localhost:5173/cards/x1/x1_yuki_momiji.png');
+    assert.equal(resolveCardArt('/cards/x1/x1_yuki_momiji.png'), '/cards/yuki.png');
+    assert.equal(resolveCardArt('/cards/x1/x1_yuki_momiji_2.png'), '/cards/x1/x1_yuki_momiji_2.png', '進化後の絵は別に確かめる');
+    assert.equal(resolveCardArt('/cards/yuki.png'), '/cards/yuki.png');
+    assert.equal(resolveCardArt(undefined), undefined);
     assert.equal(getCardArtFallback('/cards/yuki.png'), undefined, '拡張の絵でなければ差し替えない');
     for (const c of x1) assert.ok(getCardArtFallback(c.imageUrl), `代わりの絵がある: ${c.id}`);
 
@@ -133,6 +140,28 @@ try {
     assert.ok(back, 'お先に失礼します: 手札に戻る');
     assert.equal(back.defId, 'x1_yuki_momiji');
     assert.equal(back.name, '〈紅葉拳〉ユキ');
+    // Codex 指摘 1: 手札に戻すと、ナックラー化で得た疾走・タグも消える（自分で戻す・相手に戻される どちらも）
+    h = handCard('x1_tsubumaru_osakini');
+    s = play(setup({ mine: [boardCard('c_mono', 'mono_k', { tags: ['Knuckler'], passiveAbilities: ['STORM'] })], hand: [h] }), h.instanceId, 'mono_k');
+    assert.deepEqual([handOf(s, 'mono_k').passiveAbilities ?? [], handOf(s, 'mono_k').tags ?? []], [[], []], '自分で戻す: 疾走・ナックラーが消える');
+    h = handCard('c_azya');
+    s = setup({ theirs: [1, 2].map(i => boardCard('c_mono', `mk${i}`, { tags: ['Knuckler'], passiveAbilities: ['STORM'], currentAttack: 9 })), hand: [h] });
+    s.players.p2.hand = [];
+    s = play(s, h.instanceId);
+    const bounced = s.players.p2.hand.find(c => ['mk1', 'mk2'].includes(c.instanceId));
+    assert.ok(bounced, 'あじゃ: 相手の Mono を手札に戻す');
+    assert.deepEqual([bounced.passiveAbilities ?? [], bounced.tags ?? [], bounced.attack, bounced.currentAttack], [[], [], getCardDefinition('c_mono').attack, undefined], '相手に戻される: 疾走・タグ・場の数値が消える');
+    // Codex 指摘 2: スペルは絵に人物がいても人物指定の対象にならない（お先に失礼します はあじゃで下がらない）
+    for (const c of MOCK_CARDS.filter(c => c.type === 'SPELL')) assert.equal(c.character, undefined, `スペルに人物を付けない: ${c.id}`);
+    h = handCard('c_azya'); h2 = handCard('x1_tsubumaru_osakini');
+    s = play(setup({ hand: [h, h2] }), h.instanceId);
+    assert.equal(handOf(s, h2.instanceId).cost, getCardDefinition('x1_tsubumaru_osakini').cost, 'お先に失礼します はあじゃで下がらない');
+    // Codex 指摘 3: 〈ドラミング〉ゴリラ自身が戻った出来事・その時に引いたゴリラでは下がらない
+    h = handCard('x1_tsubumaru_osakini');
+    s = setup({ mine: [boardCard('x1_gorilla_drumming', 'gor')], hand: [h] });
+    s.players.p1.deck = [handCard('x1_gorilla_drumming', { instanceId: 'gor_drawn' })];
+    s = play(s, h.instanceId, 'gor');
+    assert.deepEqual([handOf(s, 'gor').cost, handOf(s, 'gor_drawn').cost], [6, 6], '自身が戻った・引いたばかりのゴリラは 6 のまま');
     // 継承される力（相手のカードを手札に）も defId で元の定義を探す
     h = handCard('s_keishou');
     s = play(setup({ theirs: [boardCard('x1_mono_jusou', 'mono_x', { id: 'p2_c3' })], hand: [h] }), h.instanceId);
