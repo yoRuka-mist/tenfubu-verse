@@ -6359,7 +6359,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
         // Check if card needs a target and identify which side
         const fanfareTrigger = card.triggers?.find(t => t.trigger === 'FANFARE');
-        const firstEffect = fanfareTrigger?.effects[0];
+        // 対象を選ぶ効果があればそれで敵・味方を決める（〈指揮官〉あじゃ: 1 つ目は味方全体への守護、2 つ目が相手 1 体の破壊）
+        const firstEffect = fanfareTrigger?.effects.find(e => e.targetType?.startsWith('SELECT_')) ?? fanfareTrigger?.effects[0];
 
         // Extended logic: identify target side based on effect type or targetType
         let allowedTargetPlayerId = opponentPlayerId; // Default to Enemy
@@ -6948,6 +6949,28 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     return score;
                 };
 
+                // 味方を選ぶファンファーレ（犬・早退します・お先に失礼します・〈師範〉白ツバキ・お前たち、俺を守れ）
+                const fanfareEffectsOf = (card: any): any[] => (card.triggers || [])
+                    .filter((t: any) => t.trigger === 'FANFARE').flatMap((t: any) => t.effects || []);
+                const isAllySelect = (e: any) => e.targetType === 'SELECT_ALLY_FOLLOWER' || e.targetType === 'SELECT_OTHER_ALLY_FOLLOWER';
+                // 味方がいないと何もしないスペル（ドロー以外の効果が全部味方を選ぶ）は、味方がいない時に出さない
+                const needsAllyOnly = (card: any): boolean => {
+                    const effects = fanfareEffectsOf(card);
+                    return card.type === 'SPELL' && effects.some(isAllySelect) && effects.every((e: any) => isAllySelect(e) || e.type === 'DRAW');
+                };
+                // 味方の対象: 手札に戻すなら出し直して得をする安いファンファーレ持ち、強化・守護・ナックラー化なら一番大きい味方
+                const pickAllyTarget = (card: any, state: any): string | undefined => {
+                    const allies = state.players[opponentPlayerId].board.filter((c: any) => c !== null && c.instanceId !== card.instanceId);
+                    if (allies.length === 0) return undefined;
+                    const effects = fanfareEffectsOf(card);
+                    const returns = effects.some((e: any) => e.type === 'RETURN_TO_HAND_SELF');
+                    const tags = effects.some((e: any) => e.type === 'GRANT_TAG');
+                    const score = (c: any) => returns
+                        ? ((c.triggers || []).some((t: any) => t.trigger === 'FANFARE') ? 20 : 0) - (c.cost || 0) * 2 + ((c.maxHealth || 0) - (c.currentHealth || 0))
+                        : (c.currentAttack || 0) + (c.currentHealth || 0) + (tags && !c.tags?.includes('Knuckler') ? 5 : 0);
+                    return [...allies].sort((a: any, b: any) => score(b) - score(a))[0].instanceId;
+                };
+
                 // Score evolution target (higher = better)
                 const scoreEvolveTarget = (card: any, _idx: number, state: any, useSuperEvolve: boolean): number => {
                     let score = 0;
@@ -7233,7 +7256,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     let playable = aiHand
                         .map((c, i) => ({ ...c, originalIndex: i }))
                         .filter(c => c.cost <= aiPp)
-                        .filter(c => !(c.type === 'FOLLOWER' && boardIsFull)); // Don't play followers if board is full
+                        .filter(c => !(c.type === 'FOLLOWER' && boardIsFull)) // Don't play followers if board is full
+                        .filter(c => !(needsAllyOnly(c) && aiBoard.length === 0)); // 味方がいないと空振りするスペルは出さない
 
                     if (playable.length === 0) break;
 
@@ -7275,6 +7299,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         } else {
                             targetId = targetableEnemies[0]!.instanceId;
                         }
+                    }
+
+                    // 味方を選ぶファンファーレは、相手ではなく自分のフォロワーを対象にする
+                    if (fanfareEffectsOf(bestCard).some(isAllySelect)) {
+                        targetId = pickAllyTarget(bestCard, state);
                     }
 
                     // Animation First
