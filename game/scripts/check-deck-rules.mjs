@@ -16,6 +16,7 @@ const {
     SENKA_DECK_TEMPLATE, AJA_DECK_TEMPLATE, YORUKA_DECK_TEMPLATE, TSUBUMARU_DECK_TEMPLATE,
     listDecks, saveDeck, deleteDeck, getActiveDeck, getActiveDeckId, setActiveDeck,
     DECK_STORAGE_KEY, MAX_DECKS_PER_CLASS,
+    validateDraft, listAllDecks, saveDeckDraft, getActiveClass, setActiveClass, ACTIVE_CLASS_KEY,
 } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
 // localStorage の代わり（ブラウザと同じ getItem / setItem / removeItem）
@@ -163,6 +164,66 @@ try {
     assert.equal(getActiveDeckId('YORUKA'), null);
     assert.deepEqual(getActiveDeck('YORUKA'), YORUKA_DECK_TEMPLATE);
 
+    // --- 作りかけのデッキ（デッキ構築の画面用）---
+    memory.clear();
+    {
+        const full = clone(TSUBUMARU_DECK_TEMPLATE);
+        const short = clone(full); short[0] = { ...short[0], count: short[0].count - 1 };
+        if (short[0].count === 0) short.shift();
+        assert.equal(total(short), 39);
+        assert.equal(validateDraft('TSUBUMARU', short).ok, true, '39 枚は作りかけとして正しい');
+        assert.equal(validateDraft('TSUBUMARU', []).ok, true, '空も作りかけとして正しい');
+        assert.equal(validateDraft('TSUBUMARU', full).ok, true);
+        assert.equal(validateDraft('TSUBUMARU', [{ cardId: 'c_y', count: 4 }]).ok, false, '4 枚目は入らない');
+        assert.equal(validateDraft('TSUBUMARU', [{ cardId: 'c_kasuga', count: 2 }]).ok, false, '制限カードは 1 枚');
+        assert.equal(validateDraft('TSUBUMARU', [{ cardId: 'c_azya', count: 1 }]).ok, false, '他クラス専用は入らない');
+        assert.equal(validateDraft('TSUBUMARU', [{ cardId: 'TOKEN_RICE', count: 1 }]).ok, false, 'トークンは入らない');
+        assert.equal(validateDraft('TSUBUMARU', [...full, { cardId: 'c_kyokune', count: 1 }]).ok, false, '41 枚は入らない');
+        for (const junk of [null, 'x', [null], [{ cardId: 1, count: 1 }], [{ cardId: 'c_y', count: 0 }], [{ cardId: 'c_y', count: 1.5 }]]) {
+            assert.equal(validateDraft('TSUBUMARU', junk).ok, false, `壊れた形: ${JSON.stringify(junk)}`);
+        }
+
+        assert.equal(saveDeck({ name: 'x', cls: 'TSUBUMARU', cards: short }).ok, false, 'saveDeck は作りかけを保存しない');
+        const draft = saveDeckDraft({ name: '作りかけ', cls: 'TSUBUMARU', cards: short });
+        assert.equal(draft.ok, true);
+        assert.equal(saveDeckDraft({ name: 'だめ', cls: 'TSUBUMARU', cards: [{ cardId: 'c_azya', count: 1 }] }).ok, false);
+        assert.deepEqual(listDecks('TSUBUMARU'), [], '作りかけは対戦用の一覧に出ない');
+        let all = listAllDecks('TSUBUMARU');
+        assert.equal(all.length, 1);
+        assert.equal(all[0].complete, false); assert.equal(all[0].count, 39); assert.equal(all[0].name, '作りかけ');
+        assert.equal(setActiveDeck('TSUBUMARU', draft.deck.id), false, '作りかけは使うデッキにできない');
+        assert.deepEqual(getActiveDeck('TSUBUMARU'), TSUBUMARU_DECK_TEMPLATE);
+        // 40 枚にして上書き → 対戦に使える
+        const done = saveDeckDraft({ id: draft.deck.id, name: '完成', cls: 'TSUBUMARU', cards: full });
+        assert.equal(done.ok, true); assert.equal(done.deck.id, draft.deck.id, '同じ id に上書き');
+        all = listAllDecks('TSUBUMARU');
+        assert.equal(all.length, 1); assert.equal(all[0].complete, true); assert.equal(all[0].count, 40);
+        assert.equal(listDecks('TSUBUMARU').length, 1);
+        assert.equal(setActiveDeck('TSUBUMARU', done.deck.id), true);
+        // 使うデッキを作りかけに戻すと、対戦は既定のデッキになる
+        assert.equal(saveDeckDraft({ id: done.deck.id, name: '完成', cls: 'TSUBUMARU', cards: short }).ok, true);
+        assert.equal(getActiveDeckId('TSUBUMARU'), null);
+        assert.deepEqual(getActiveDeck('TSUBUMARU'), TSUBUMARU_DECK_TEMPLATE);
+        // 上限は作りかけも数える
+        for (let i = 1; i < MAX_DECKS_PER_CLASS; i++) assert.equal(saveDeckDraft({ name: `d${i}`, cls: 'TSUBUMARU', cards: [] }).ok, true);
+        assert.equal(saveDeckDraft({ name: 'over', cls: 'TSUBUMARU', cards: [] }).ok, false, '上限をこえて保存しない');
+        assert.equal(listAllDecks('TSUBUMARU').length, MAX_DECKS_PER_CLASS);
+        assert.equal(deleteDeck(draft.deck.id), true);
+        assert.equal(listAllDecks('TSUBUMARU').length, MAX_DECKS_PER_CLASS - 1);
+        // 壊れた中身は一覧に出ない
+        const rawAll = JSON.parse(memory.get(DECK_STORAGE_KEY));
+        rawAll.decks[0].cards = [{ cardId: 'c_y', count: 40 }];
+        memory.set(DECK_STORAGE_KEY, JSON.stringify(rawAll));
+        assert.equal(listAllDecks('TSUBUMARU').length, MAX_DECKS_PER_CLASS - 2);
+
+        // 使うクラス
+        assert.equal(getActiveClass(), 'SENKA', '未設定は SENKA');
+        assert.equal(setActiveClass('YORUKA'), true); assert.equal(getActiveClass(), 'YORUKA');
+        assert.equal(setActiveClass('NOPE'), false); assert.equal(getActiveClass(), 'YORUKA');
+        memory.set(ACTIVE_CLASS_KEY, 'junk'); assert.equal(getActiveClass(), 'SENKA', '壊れた値は SENKA');
+        memory.clear();
+    }
+
     // --- 壊れたデータは既定に戻る ---
     const again = saveDeck({ name: 'b', cls: 'YORUKA', cards: good });
     setActiveDeck('YORUKA', again.deck.id);
@@ -184,6 +245,9 @@ try {
     assert.deepEqual(getActiveDeck('AJA'), AJA_DECK_TEMPLATE);
     assert.deepEqual(listDecks('AJA'), []);
     assert.equal(saveDeck({ name: 'd', cls: 'AJA', cards: AJA_DECK_TEMPLATE }).ok, false);
+    assert.deepEqual(listAllDecks('AJA'), []);
+    assert.equal(saveDeckDraft({ name: 'd', cls: 'AJA', cards: [] }).ok, false);
+    assert.equal(getActiveClass(), 'SENKA'); assert.equal(setActiveClass('AJA'), false);
 } finally {
     console.log = quiet; console.warn = quietWarn;
 }
