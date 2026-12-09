@@ -1,6 +1,8 @@
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { renderEffectText } from '../components/EffectText';
-import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE } from '../core/engine';
+import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, type DeckList } from '../core/engine';
+import { getActiveDeck } from '../core/deckStorage';
+import { PROTOCOL_VERSION } from '../network/types';
 import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState } from '../core/types';
 import { Card } from '../components/Card';
 import { BattleIntro } from '../components/BattleIntro';
@@ -2784,6 +2786,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // For CASUAL_MATCH/RANKED_MATCH, non-host also waits for INIT_GAME
     const isJoinSide = gameMode === 'JOIN' ||
                        ((gameMode === 'CASUAL_MATCH' || gameMode === 'RANKED_MATCH') && !isHost);
+    // ホストの最初の対戦の乱数と先攻（ゲストのデッキが HANDSHAKE で届いたら、同じ値で組み直す）
+    const openerRef = useRef<{ seed: number; p1First: boolean }>();
+    if (!openerRef.current) openerRef.current = { seed: 1 + Math.floor(Math.random() * 999999), p1First: Math.random() > 0.5 };
     const [gameState, reducerDispatch] = useReducer(battleReducer, null, () => {
         // 観戦: ホストの写しを組み直した状態から始める（SpectatorScreen は写しが来てから作る）
         if (spectate?.feed.state) return spectate.feed.state;
@@ -2795,7 +2800,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             return initializeGame(opponentDefaultName, opponentClass, playerName, playerClass);
         }
         // HOST or CPU: Initialize normally (HOST is p1)
-        return initializeGame(playerName, playerClass, opponentDefaultName, opponentClass, undefined, Math.random() > 0.5);
+        // 自分は使うデッキ、相手（AI・まだデッキの届かないゲスト）は既定のデッキ
+        const opener = openerRef.current!;
+        return initializeGame(playerName, playerClass, opponentDefaultName, opponentClass, opener.seed, opener.p1First, { p1: getActiveDeck(playerClass) });
     });
     // 観戦者は写しの反映（SYNC_STATE）だけ。それ以外は捨てて記録する（対戦する側は reducer の dispatch そのまま）
     const dispatch = React.useMemo<typeof reducerDispatch>(() => !isSpectator ? reducerDispatch : action => {
@@ -2962,6 +2969,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const rematchDeckRef = useRef<ClassType | null>(null);
     const opponentRematchRef = useRef(false);
     const opponentRematchClassRef = useRef<ClassType>();
+    // ゲストが再戦で送ってきた使うデッキ（ホストが再戦の状態を組む時に使う）
+    const opponentRematchDeckRef = useRef<DeckList>();
     const rematchStartingRef = useRef(false);
     const introCompletedRef = useRef(isSpectator);
     const introTimerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -3262,6 +3271,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const handshakeSentRef = useRef(false);
     // Track if HANDSHAKE has been received from opponent
     const [handshakeReceived, setHandshakeReceived] = useState(false);
+    // 相手の通信の版が古い（HANDSHAKE に proto が無い）: 対戦を始めずに止める
+    const [opponentOutdated, setOpponentOutdated] = useState(false);
+    const opponentOutdatedRef = useRef(false);
+    // ゲストが HANDSHAKE で送ってきた使うデッキ（再戦でクラスを変えなかった時にも使う）
+    const opponentDeckRef = useRef<DeckList>();
     // Track if INIT_GAME + READY_FOR_INTRO has been sent (state instead of ref for useEffect reactivity)
     const [introSyncSent, setIntroSyncSent] = useState(false);
     // Store opponent's name received via HANDSHAKE to re-apply after INIT_GAME sync
@@ -3274,8 +3288,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // All online modes: Send INIT_GAME after connection and HANDSHAKE received
         // CASUAL/RANKED may already have propOpponentName, HOST/JOIN needs HANDSHAKE first
         // (the guest sends HANDSHAKE after its message handler is registered, so INIT_GAME is not dropped)
-        const hasOpponentName = !!propOpponentName || handshakeReceived;
-        const canSendInitGame = connected && adapter && hasOpponentName;
+        // ゲストの使うデッキは HANDSHAKE で届くので、CASUAL/RANKED でも HANDSHAKE を待つ
+        const canSendInitGame = connected && adapter && handshakeReceived && !opponentOutdated;
 
         // DEBUG: Log INIT_GAME send conditions
         console.log('[GameScreen INIT_GAME useEffect]', {
@@ -3315,7 +3329,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             }, 2500);
             sendInitAndReady();
         }
-    }, [gameMode, connected, adapter, gameState, isHost, isCasualOrRanked, handshakeReceived, propOpponentName]);
+    }, [gameMode, connected, adapter, gameState, isHost, isCasualOrRanked, handshakeReceived, opponentOutdated]);
 
     // Online modes: JOIN side sends READY_FOR_INTRO after receiving INIT_GAME
     useEffect(() => {
@@ -5106,7 +5120,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
         // 7. Suppress immediate diff detection by clearing and then resetting the Ref
         const opponentDefaultName = opponentType === 'ONLINE' ? opponentNameRef.current || '対戦相手' : 'CPU';
-        const freshState = initializeGame(playerName, deckToUse, opponentDefaultName, newOpponentClass, undefined, Math.random() > 0.5);
+        // 自分は使うデッキ。オンラインのホストはゲストの使うデッキ（再戦で送られた物、無ければ最初の HANDSHAKE の物。
+        // クラスが違うなどで決まりを満たさなければエンジンが既定に戻す）。AI は既定のデッキ
+        const opponentDeck = opponentType === 'ONLINE' && isHost ? opponentRematchDeckRef.current ?? opponentDeckRef.current : undefined;
+        const freshState = initializeGame(playerName, deckToUse, opponentDefaultName, newOpponentClass, undefined, Math.random() > 0.5, { p1: getActiveDeck(deckToUse), p2: opponentDeck });
         if (isHost && gameMode !== 'CPU') {
             freshState.actionSequence = ++sentActionSequence.current;
             // The new round starts past this number without an outbox entry (not a dropped send).
@@ -5136,6 +5153,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         clearGuestQueue();
         handledRequestsRef.current = [];
         opponentRematchClassRef.current = undefined;
+        opponentRematchDeckRef.current = undefined;
         lastPlayedInstanceIdRef.current = null;
         setHostResult(undefined);
         setResultWaitExpired(false);
@@ -5321,6 +5339,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
             // HANDSHAKE: Receive opponent's name and update GameState
             if (msg.type === 'HANDSHAKE') {
+                // 相手の版が古い（デッキ構築の前の版）: 対戦を始めずに止める
+                const proto = msg.payload?.proto;
+                if (typeof proto !== 'number' || proto < PROTOCOL_VERSION) {
+                    console.warn('[GameScreen] Opponent protocol is outdated:', proto);
+                    opponentOutdatedRef.current = true;
+                    setOpponentOutdated(true);
+                    return;
+                }
                 // 相手のタイマーの設定（ホストが代わりにターンを終えるのは、相手もタイマーを使っている時だけ。古い版は知らせないので使っていない扱い）
                 opponentTimerRef.current = msg.payload?.timer === true;
                 const rawName = msg.payload?.name;
@@ -5332,6 +5358,20 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                 // Store opponent's name in ref for later use (in case INIT_GAME overwrites it)
                 opponentNameRef.current = sanitizedName;
+
+                // ホスト: ゲストの使うデッキで対戦を組み直す（INIT_GAME を送る前だけ。同じ乱数と先攻で、
+                // ゲストのデッキだけが変わる。決まりを満たさないリストはエンジンが既定のデッキに戻す）
+                if (!isJoinSide && !initialStateSentRef.current && openerRef.current) {
+                    const guestDeck = Array.isArray(msg.payload?.deck) ? msg.payload.deck as DeckList : undefined;
+                    opponentDeckRef.current = guestDeck;
+                    const current = gameStateRef.current;
+                    const opener = openerRef.current;
+                    dispatch({
+                        type: 'SYNC_STATE',
+                        payload: initializeGame(current.players.p1.name, current.players.p1.class, sanitizedName, current.players.p2.class,
+                            opener.seed, opener.p1First, { p1: getActiveDeck(current.players.p1.class), p2: guestDeck })
+                    });
+                }
                 setHandshakeReceived(true);
 
                 const targetPlayerId = currentPlayerId === 'p1' ? 'p2' : 'p1';
@@ -5347,7 +5387,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
             // INIT_GAME: JOIN side receives initial game state from HOST
             if (msg.type === 'INIT_GAME') {
-                if (!isJoinSide) return;
+                if (!isJoinSide || opponentOutdatedRef.current) return;
                 if (initialStateReceivedRef.current) {
                     if (introSyncSentRef.current) adapter.send({ type: 'READY_FOR_INTRO' });
                     return;
@@ -5660,6 +5700,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 console.log('[GameScreen] Opponent requested rematch');
                 opponentRematchRef.current = true;
                 opponentRematchClassRef.current = isClassType(msg.playerClass) ? msg.playerClass : undefined;
+                opponentRematchDeckRef.current = Array.isArray(msg.deck) ? msg.deck as DeckList : undefined;
                 setOpponentRematchRequested(true);
                 acceptRematchAsHost();
                 return;
@@ -5810,7 +5851,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             handshakeSentRef.current = true;
             adapter.send({
                 type: 'HANDSHAKE',
-                payload: { name: playerName, class: playerClass, timer: timerEnabled }
+                // ゲストは使うデッキも送る（ホストがエンジンで組む）
+                payload: { name: playerName, class: playerClass, timer: timerEnabled, proto: PROTOCOL_VERSION, deck: isJoinSide ? getActiveDeck(playerClass) : undefined }
             });
             console.log('[GameScreen] Sent HANDSHAKE:', playerName, playerClass);
         }
@@ -9201,6 +9243,35 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // This must be AFTER all hooks to maintain consistent hook order
     const needsSync = (gameMode === 'JOIN' && !gameSynced) ||
                       (isCasualOrRanked && isJoinSide && !gameSynced);
+    if (opponentOutdated) {
+        return (
+            <div style={{
+                height: '100dvh',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
+                color: 'white',
+                gap: '1rem',
+                textAlign: 'center',
+                padding: '0 1rem'
+            }}>
+                <p>相手の版が古いため、対戦を始められません。<br />相手にページを更新してもらってください。</p>
+                <button onClick={onLeave} style={{
+                    marginTop: '1rem',
+                    padding: '0.5rem 1rem',
+                    background: 'transparent',
+                    border: '1px solid #888',
+                    color: '#888',
+                    cursor: 'pointer',
+                    borderRadius: '4px'
+                }}>
+                    タイトルに戻る
+                </button>
+            </div>
+        );
+    }
     if (introSyncFailed || needsSync) {
         return (
             <div style={{
@@ -12466,7 +12537,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     rematchStartingRef.current = false;
                                     rematchDeckRef.current = deckType;
                                     setMyRematchRequested(true);
-                                    adapter.send({ type: 'REMATCH_REQUEST', playerClass: deckType });
+                                    adapter.send({ type: 'REMATCH_REQUEST', playerClass: deckType, deck: isJoinSide ? getActiveDeck(deckType) : undefined });
                                     acceptRematchAsHost();
                                 } else {
                                     // CPU mode: Start new game with selected deck
