@@ -21,7 +21,8 @@ export type NetworkMessage =
     | { type: 'INIT_GAME'; payload: GameState }
     | { type: 'EVOLVE_ANIM'; payload: { playerId: string; followerIndex: number; useSep: boolean; targetId?: string; instanceId?: string } }
     | { type: 'PLAY_CARD_ANIM'; payload: { playerId: string; cardIndex: number; card: any; targetBoardIndex?: number } }
-    | { type: 'EFFECT'; payload: { effectType: string; targetPlayerId: string; targetIndex: number; targetInstanceId?: string; isBuff?: boolean; atkBuff?: number; hpBuff?: number } }
+    // fx: 新しい種類の攻撃エフェクト（src/fx/attackFx.ts）。古い版は読まずに effectType（今までの種類）を出す
+    | { type: 'EFFECT'; payload: { effectType: string; fx?: string; targetPlayerId: string; targetIndex: number; targetInstanceId?: string; isBuff?: boolean; atkBuff?: number; hpBuff?: number } }
     | { type: 'REMATCH_REQUEST'; playerClass?: ClassType; deck?: DeckList }
     | { type: 'REMATCH_ACCEPT'; playerClass?: ClassType }
     | { type: 'GAME_RESULT'; winnerId: string; sequence: number }

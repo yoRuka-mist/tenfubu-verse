@@ -25,6 +25,8 @@ import { RatingCalculationResult, calculateWinRating, calculateLossRating, RANK_
 import { getClassRating, updateRatingAfterMatch, saveMatchRecord, SaveMatchRecordParams } from '../firebase/playerData';
 import { BATTLE_SE, playSe, preloadSe } from '../audio/se';
 import { CardShatter, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
+import { AttackFxSprite, warmAttackFx } from '../components/AttackFxSprite';
+import { attackFxOf, fxDef, fxDurationMs, fxFromWire, wireFx, type AttackFxId } from '../fx/attackFx';
 import { type HitTier, animateFlash, animateHit, animateLeaderHit, animateLunge, hitTier, planAttack, raiseDuring, shakeTier } from '../components/battleFxMotion';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
@@ -419,23 +421,6 @@ const BaneEffectVisual = ({ x, y, onComplete, scale = 1 }: { x: number, y: numbe
     );
 };
 
-// 攻撃エフェクトの連番の絵（8×8。1 枚が数 MB あるので、使うカードが場に出た時に先に読む）
-const SPRITE_SHEETS: Record<string, string> = {
-    LIGHTNING: '/effects/thunder.png', THUNDER: '/effects/thunder.png', IMPACT: '/effects/impact.png',
-    SUMI: '/effects/sumi.png', SHOT: '/effects/shot.png', ICE: '/effects/ice.png', WATER: '/effects/water.png',
-    RAY: '/effects/ray.png', FIRE: '/effects/fire.png', SLASH: '/effects/slash.png', BLUE_FIRE: '/effects/blue_fire.png',
-};
-const warmedSheets = new Map<string, HTMLImageElement>();
-/** 連番の絵を先に読んで decode しておく（最初の 1 回が当たりの瞬間に遅れない・コマ落ちしない） */
-const warmSpriteSheet = (type?: string) => {
-    const path = SPRITE_SHEETS[type || 'SLASH'];
-    if (!path || warmedSheets.has(path)) return;
-    const image = new Image();
-    image.src = getAssetUrl(path);
-    warmedSheets.set(path, image);
-    void image.decode?.().catch(() => undefined);
-};
-
 const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1, sizeMul = 1, loud = 1, light = false }: {
     type: string, x: number, y: number, onComplete: () => void, audioSettings: any, scale?: number,
     /** 大きさの掛け目（リーダーに当たる時は大きく） */
@@ -445,30 +430,14 @@ const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1, sizeMu
     /** 軽量モード: 重ねる光を省く */
     light?: boolean,
 }) => {
-    // Sprite Configuration (Updated for 8x8 standardization)
-    const spriteConfig = React.useMemo(() => {
-        let cols = 8;
-        let rows = 8;
-        let fps = 100; // Faster sprites
-        let size = 256;
-
-        if (type === 'SHOT') {
-            size = 128; // Half size
-        }
-
-        return { cols, rows, fps, size };
-    }, [type]);
+    // 連番の絵の定義（src/fx/attackFx.ts。知らない種類は undefined → 下の古い描き方）
+    const fx = fxDef(type);
 
     React.useEffect(() => {
-        // Duration based on animation type
-        const isSprite = ['LIGHTNING', 'THUNDER', 'IMPACT', 'SUMI', 'SHOT', 'ICE', 'WATER', 'RAY', 'FIRE', 'SLASH', 'BLUE_FIRE'].includes(type);
-        const duration = isSprite
-            ? (spriteConfig.cols * spriteConfig.rows) / spriteConfig.fps * 1000
-            : (type === 'FIREBALL' ? 500 : (type === 'HEAL' ? 2000 : 400)); // Snappy for FLASH/BEAM/SLASH, Long for HEAL
-
+        const duration = fx ? fxDurationMs(fx) : (type === 'FIREBALL' ? 500 : (type === 'HEAL' ? 2000 : 400)); // Snappy for FLASH/BEAM/SLASH, Long for HEAL
         const timer = setTimeout(onComplete, duration);
         return () => clearTimeout(timer);
-    }, [onComplete, type, spriteConfig]);
+    }, [onComplete, type, fx]);
 
     // SE Trigger Logic
     React.useEffect(() => {
@@ -478,32 +447,12 @@ const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1, sizeMu
             playSe(file, (audioSettings.se || 0.5) * volume * loud, { delay });
         };
 
-        if (type === 'SHOT') {
-            playSE('shot.mp3', 0.6);
-            playSE('hibi.mp3', 0.4, 400);
-        } else if (type === 'IMPACT') {
-            playSE('panch1.mp3', 0.6, 100);
-            playSE('panch2.mp3', 0.6, 500);
-        } else if (type === 'LIGHTNING' || type === 'THUNDER') {
-            playSE('thunder.mp3', 0.5);
+        if (fx) {
+            for (const sound of fx.sounds) playSE(sound.file, sound.volume, sound.delay ?? 0);
         } else if (type === 'FIREBALL') {
             playSE('explosion.mp3', 0.5);
-        } else if (type === 'FIRE') {
-            playSE('fire.mp3', 0.5);
-        } else if (type === 'SLASH') {
-            playSE('slash.mp3', 0.5);
-        } else if (type === 'ICE') {
-            playSE('ice.mp3', 0.5);
-        } else if (type === 'WATER') {
-            playSE('water.mp3', 0.5);
-        } else if (type === 'RAY') {
-            playSE('ray.mp3', 0.6);
-        } else if (type === 'SUMI') {
-            playSE('yami.mp3', 0.6);
         } else if (type === 'HEAL') {
             playSE('heal.mp3', 0.6);
-        } else if (type === 'BLUE_FIRE') {
-            playSE('fire.mp3', 0.5);
         } else if (type === 'BANE') {
             playSE('yami.mp3', 0.7); // Use dark/death sound for BANE
         }
@@ -527,44 +476,12 @@ const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1, sizeMu
         display: 'flex', alignItems: 'center', justifyContent: 'center',
     };
 
-    const isSpriteType = type in SPRITE_SHEETS;
-
-    if (isSpriteType) {
-        // Map Type to Image
-        const bgImage = getAssetUrl(SPRITE_SHEETS[type]);
-
-        const steps = spriteConfig.cols * spriteConfig.rows;
-        // カードより一回り大きく出す（カードは 90×120。SHOT は半分の絵なので小さめ）
-        const scaledSpriteSize = (spriteConfig.size >= 256 ? 240 : 150) * scale * sizeMul;
-        const spriteStyle: React.CSSProperties = {
-            width: '100%', height: '100%',
-            backgroundImage: `url(${bgImage})`,
-            backgroundSize: `${spriteConfig.cols * 100}% ${spriteConfig.rows * 100}%`,
-            animation: `spriteAnimation ${(steps / spriteConfig.fps)}s steps(1) forwards`
-        };
-        // 墨（黒い絵）以外は、同じ絵を加算で重ねて光らせる
-        const glows = type !== 'SUMI' && !light;
-
+    if (fx) {
+        // カードより一回り大きく出す（カードは 90×120）
+        const spriteSize = fx.size * scale * sizeMul;
         return (
-            <div style={{
-                ...style,
-                width: scaledSpriteSize, height: scaledSpriteSize,
-                transform: `${style?.transform || ''}`
-            }}>
-                <div style={spriteStyle} />
-                {glows && <div className="bfx-sprite-glow" style={spriteStyle} />}
-                <style>{`
-                    @keyframes spriteAnimation {
-                        ${Array.from({ length: steps }).map((_, i) => {
-                    const col = i % spriteConfig.cols;
-                    const row = Math.floor(i / spriteConfig.cols);
-                    const xPct = col * (100 / (spriteConfig.cols - 1));
-                    const yPct = row * (100 / (spriteConfig.rows - 1));
-                    const timePct = (i / (steps - 1)) * 100;
-                    return `${timePct}% { background-position: ${xPct}% ${yPct}%; }`;
-                }).join('\n')}
-                    }
-                `}</style>
+            <div style={{ ...style, width: spriteSize, height: spriteSize }}>
+                <AttackFxSprite id={type} size={spriteSize} light={light} />
             </div>
         );
     }
@@ -3702,7 +3619,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     }, [handleCardNameClickFromLog]);
 
     interface ActiveEffectState {
-        type: 'SLASH' | 'FIREBALL' | 'LIGHTNING' | 'IMPACT' | 'SHOT' | 'SUMI' | 'HEAL' | 'RAY' | 'ICE' | 'WATER' | 'FIRE' | 'THUNDER' | 'BLUE_FIRE' | 'BUFF' | 'BANE' | 'HITFLASH' | 'SHATTER';
+        // 攻撃エフェクトの種類は src/fx/attackFx.ts の ID（AttackFxId）
+        type: AttackFxId | 'FIREBALL' | 'LIGHTNING' | 'HEAL' | 'BUFF' | 'BANE' | 'HITFLASH' | 'SHATTER';
         x: number;
         y: number;
         key: number;
@@ -3838,8 +3756,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // These wrappers send effect info to JOIN when called on HOST
     const playEffectWithSync = (effectType: any, targetPlayerId?: string, targetIndex?: number, targetInstanceId?: string) => {
         playEffect(effectType, targetPlayerId, targetIndex, targetInstanceId);
+        // 新しい種類は fx の欄で送り、effectType には古い版も分かる種類を入れる
+        const wire = wireFx(effectType);
         if (spectatorHub) {
-            spectatorHub.fx({ kind: 'effect', effectType, targetPid: targetPlayerId || '', targetIndex, targetInstanceId });
+            spectatorHub.fx({ kind: 'effect', ...wire, targetPid: targetPlayerId || '', targetIndex, targetInstanceId });
         }
 
         // Send effect to JOIN in online play
@@ -3847,7 +3767,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             adapter.send({
                 type: 'EFFECT',
                 payload: {
-                    effectType: effectType,
+                    ...wire,
                     targetPlayerId: targetPlayerId || '',
                     targetIndex: targetIndex ?? -1,
                     targetInstanceId: targetInstanceId
@@ -4319,8 +4239,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const delay = (isHealEffect || isBounceEffect || isSummonEffect || isSummonBuffedEffect || isBuffEffectType) ? 600 : 50;
 
             if (isDamageEffect) {
-                // Default effect type from card's attackEffectType
-                let effectType = current.sourceCard.attackEffectType || 'SLASH';
+                // カードの攻撃エフェクト（割り当ての表 src/fx/cardFxOverrides.ts → 無ければ attackEffectType）
+                let effectType = attackFxOf(current.sourceCard, 'SLASH');
 
                 // Card-specific effect overrides for evolve triggers
                 // ありす (c_alice): 進化時のダメージエフェクトはWATER
@@ -4374,8 +4294,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     if (vIdx !== -1) playEffectWithSync(effectType, targetPid, vIdx, current.targetId);
                 }
             } else if (isDestroyEffect) {
-                // Default effect type from card's attackEffectType
-                let effectType = current.sourceCard.attackEffectType || 'IMPACT';
+                // カードの攻撃エフェクト（割り当ての表 → 無ければ attackEffectType、どちらも無ければ IMPACT）
+                let effectType = attackFxOf(current.sourceCard, 'IMPACT');
 
                 const targetPid = current.sourcePlayerId === currentPlayerId ? opponentPlayerId : currentPlayerId;
                 const vBoard = targetPid === currentPlayerId ? visualPlayerBoard : visualOpponentBoard;
@@ -4799,12 +4719,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         prevPlayersRef.current = currentPlayers;
     }, [gameState.players, currentPlayerId, opponentPlayerId]);
 
-    // 場に出たカードの攻撃エフェクトの絵を先に読む（攻撃までに間に合わせる）
+    // 場に出たカードと自分の手札のカードの攻撃エフェクトの絵と音を先に読む（攻撃・呪文までに間に合わせる）
+    const ownHand = gameState.players[currentPlayerId]?.hand;
     React.useEffect(() => {
-        for (const card of [...visualPlayerBoard, ...visualOpponentBoard]) {
-            if (card) warmSpriteSheet((card as any).attackEffectType);
+        for (const card of [...visualPlayerBoard, ...visualOpponentBoard, ...(ownHand ?? [])]) {
+            if (card) warmAttackFx(attackFxOf(card as CardModel));
         }
-    }, [visualPlayerBoard, visualOpponentBoard]);
+    }, [visualPlayerBoard, visualOpponentBoard, ownHand]);
 
     // --- 破壊の演出: 一瞬白く光る → 絵を割った破片が散る＋光の粒、音 destroy ---
     // 墓地へ行ったカードだけ割る（手札へ戻る・消滅は今までどおり薄れて消える）
@@ -4974,10 +4895,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         counterEffectType?: string | null;
     }): number => {
         if (spectatorHub) {
+            const hit = attack.effectType ? wireFx(attack.effectType) : undefined;
+            const counter = attack.counterEffectType ? wireFx(attack.counterEffectType) : undefined;
             spectatorHub.fx({
                 kind: 'attack', pid: attack.attackerPid, attackerInstanceId: attack.attackerInstanceId,
                 targetIsLeader: attack.targetIsLeader, targetInstanceId: attack.targetInstanceId,
-                effectType: attack.effectType, power: attack.power, counterEffectType: attack.counterEffectType
+                effectType: hit?.effectType, power: attack.power, counterEffectType: counter ? counter.effectType : attack.counterEffectType,
+                fx: hit?.fx, counterFx: counter?.fx
             });
         }
         const mine = attack.attackerPid === currentPlayerId;
@@ -5574,7 +5498,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             // This ensures JOIN sees the same effects that HOST plays during pendingEffects processing
             if (msg.type === 'EFFECT') {
                 if (!isJoinSide) return;
-                const { effectType, targetPlayerId, targetIndex, targetInstanceId, isBuff, atkBuff, hpBuff } = msg.payload;
+                const { targetPlayerId, targetIndex, targetInstanceId, isBuff, atkBuff, hpBuff } = msg.payload;
+                const effectType = fxFromWire(msg.payload.effectType, msg.payload.fx);
                 console.log('[GameScreen] JOIN: Received EFFECT from HOST:', effectType, targetPlayerId, targetIndex, targetInstanceId);
 
                 // Add a small delay to ensure board refs are updated before playing effect
@@ -5835,9 +5760,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             targetIsLeader: !!payload.targetIsLeader,
                             targetIndex: targetIdx,
                             targetInstanceId,
-                            effectType: attackerCard.attackEffectType,
+                            effectType: attackFxOf(attackerCard),
                             power: (attackerCard as any).currentAttack || 0,
-                            counterEffectType: targetCard && ((targetCard as any).currentAttack || 0) > 0 ? ((targetCard as any).attackEffectType || 'SLASH') : null,
+                            counterEffectType: targetCard && ((targetCard as any).currentAttack || 0) > 0 ? attackFxOf(targetCard as CardModel) : null,
                         });
                     }
                 } else if (action.type === 'PLAY_CARD') {
@@ -5950,9 +5875,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     targetIsLeader: fx.targetIsLeader,
                     targetIndex: fx.targetIsLeader ? -1 : boardIndex(targetPid, fx.target),
                     targetInstanceId: fx.target,
-                    effectType: fx.effectType,
+                    effectType: fx.effectType ? fxFromWire(fx.effectType, fx.fx) : undefined,
                     power: fx.power,
-                    counterEffectType: fx.counterEffectType ?? null,
+                    counterEffectType: fx.counterEffectType ? fxFromWire(fx.counterEffectType, fx.counterFx) : null,
                 });
                 return;
             }
@@ -5960,7 +5885,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 // ゲストの EFFECT と同じく、盤面の位置が描き終わるのを少し待つ
                 setTimeout(() => {
                     if (fx.buff) playBuffEffect(fx.targetPid, fx.targetIndex, fx.buff.atk, fx.buff.hp, fx.target);
-                    else playEffect(fx.effectType, fx.targetPid, fx.targetIndex, fx.target);
+                    else playEffect(fxFromWire(fx.effectType, fx.fx), fx.targetPid, fx.targetIndex, fx.target);
                 }, 50);
                 return;
             case 'evolve': {
@@ -7641,9 +7566,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 targetIsLeader,
                                 targetIndex,
                                 targetInstanceId,
-                                effectType: attacker.attackEffectType,
+                                effectType: attackFxOf(attacker),
                                 power: attacker.currentAttack || 0,
-                                counterEffectType: defender && (defender.currentAttack || 0) > 0 ? (defender.attackEffectType || 'SLASH') : null,
+                                counterEffectType: defender && (defender.currentAttack || 0) > 0 ? attackFxOf(defender) : null,
                             });
 
                             actionTaken = true;
@@ -8373,9 +8298,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     targetIsLeader,
                                     targetIndex,
                                     targetInstanceId,
-                                    effectType: attackerCard?.attackEffectType,
+                                    effectType: attackerCard ? attackFxOf(attackerCard) : undefined,
                                     power: attackerCard?.currentAttack || 0,
-                                    counterEffectType: !targetIsLeader && defender && (defender.currentAttack || 0) > 0 ? (defender.attackEffectType || 'SLASH') : null,
+                                    counterEffectType: !targetIsLeader && defender && (defender.currentAttack || 0) > 0 ? attackFxOf(defender) : null,
                                 });
                             }
                         }

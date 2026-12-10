@@ -1,5 +1,6 @@
 // 拡張子付き: scripts/check-*.mjs が node でそのまま読み込むため
 import { getCardDefinition } from '../core/engine.ts';
+import { isAttackFxId, type AttackFxId } from '../fx/attackFx.ts';
 import type { BoardCard, Card, GameState, Player } from '../core/types';
 
 export type SpectatorResultReason = 'normal' | 'surrender' | 'disconnect' | 'deckout';
@@ -246,30 +247,34 @@ type Pid = 'p1' | 'p2';
 export type SpectatorFx =
     | {
         kind: 'attack'; pid: Pid; attacker: string; targetIsLeader: boolean; target?: string;
-        effectType?: SpectatorEffectType; power: number; counterEffectType?: SpectatorEffectType
+        effectType?: SpectatorEffectType; power: number; counterEffectType?: SpectatorEffectType;
+        /** 新しい種類のエフェクト（古い版は読まずに effectType を出す） */
+        fx?: AttackFxId; counterFx?: AttackFxId
     }
     | { kind: 'play'; pid: Pid; card: SpectatorHandCard & { type: 'FOLLOWER' | 'SPELL' }; targetBoardIndex?: number }
     | { kind: 'evolve'; pid: Pid; card: string; useSep: boolean }
     | {
         kind: 'effect'; effectType: SpectatorEffectType; targetPid: Pid; targetIndex: number; target?: string;
-        buff?: { atk: number; hp: number }
+        buff?: { atk: number; hp: number }; fx?: AttackFxId
     };
 
 // ホストが手元の値（本物の instanceId・カード）で渡す形。ハブが別名に置き換えて SpectatorFx にする
 export type SpectatorFxSource =
     | {
         kind: 'attack'; pid: string; attackerInstanceId?: string; targetIsLeader: boolean; targetInstanceId?: string;
-        effectType?: string; power: number; counterEffectType?: string | null
+        effectType?: string; power: number; counterEffectType?: string | null; fx?: string; counterFx?: string
     }
     | { kind: 'play'; pid: string; card: Card | undefined; targetBoardIndex?: number }
     | { kind: 'evolve'; pid: string; instanceId?: string; useSep: boolean }
     | {
         kind: 'effect'; effectType: string; targetPid: string; targetIndex?: number; targetInstanceId?: string;
-        buff?: { atk: number; hp: number }
+        buff?: { atk: number; hp: number }; fx?: string
     };
 
 const effectType = (value: unknown) =>
     (SPECTATOR_EFFECT_TYPES as readonly unknown[]).includes(value) ? value as SpectatorEffectType : undefined;
+/** 新しい種類のエフェクトの欄（知っている ID の時だけ付ける。無い時は欄ごと付けない） */
+const fxField = (key: 'fx' | 'counterFx', value: unknown) => (isAttackFxId(value) ? { [key]: value } : {});
 const signed = (value: unknown, max = 99) => typeof value === 'number' && Number.isFinite(value)
     ? Math.min(max, Math.max(-max, Math.trunc(value))) : 0;
 // -1 はリーダー
@@ -287,7 +292,8 @@ export function createSpectatorFx(source: SpectatorFxSource, toAlias: SpectatorA
                 kind: 'attack', pid: p, attacker: toAlias(source.attackerInstanceId), targetIsLeader: source.targetIsLeader,
                 target: source.targetIsLeader ? undefined : aliasOf(source.targetInstanceId),
                 effectType: effectType(source.effectType), power: int(source.power, 99),
-                counterEffectType: effectType(source.counterEffectType)
+                counterEffectType: effectType(source.counterEffectType),
+                ...fxField('fx', source.fx), ...fxField('counterFx', source.counterFx)
             };
         }
         case 'play': {
@@ -312,7 +318,8 @@ export function createSpectatorFx(source: SpectatorFxSource, toAlias: SpectatorA
             return {
                 kind: 'effect', effectType: type, targetPid: p, targetIndex: slot(source.targetIndex),
                 target: aliasOf(source.targetInstanceId),
-                buff: source.buff ? { atk: signed(source.buff.atk), hp: signed(source.buff.hp) } : undefined
+                buff: source.buff ? { atk: signed(source.buff.atk), hp: signed(source.buff.hp) } : undefined,
+                ...fxField('fx', source.fx)
             };
         }
     }
@@ -331,7 +338,8 @@ export function sanitizeSpectatorFx(raw: unknown): SpectatorFx | undefined {
             if (!targetIsLeader && !target) return;
             return {
                 kind: 'attack', pid: p, attacker, targetIsLeader, target,
-                effectType: effectType(raw.effectType), power: int(raw.power, 99), counterEffectType: effectType(raw.counterEffectType)
+                effectType: effectType(raw.effectType), power: int(raw.power, 99), counterEffectType: effectType(raw.counterEffectType),
+                ...fxField('fx', raw.fx), ...fxField('counterFx', raw.counterFx)
             };
         }
         case 'play': {
@@ -356,7 +364,8 @@ export function sanitizeSpectatorFx(raw: unknown): SpectatorFx | undefined {
             if (!p || !type) return;
             return {
                 kind: 'effect', effectType: type, targetPid: p, targetIndex: slot(raw.targetIndex), target: cleanAlias(raw.target),
-                buff: isRecord(raw.buff) ? { atk: signed(raw.buff.atk), hp: signed(raw.buff.hp) } : undefined
+                buff: isRecord(raw.buff) ? { atk: signed(raw.buff.atk), hp: signed(raw.buff.hp) } : undefined,
+                ...fxField('fx', raw.fx)
             };
         }
         default:
