@@ -8,6 +8,9 @@ const assetUrl = (path: string): string => {
     return `${base}${path.startsWith('/') ? path.slice(1) : path}`;
 };
 
+// 先読みした絵（Map の並び = 使った順。古い物から手放す）。
+// 1 種を展開すると約 7〜14MiB になるので、上限を決めてスマホのメモリを食い続けないようにする
+const WARM_LIMIT = 12;
 const warmed = new Map<string, HTMLImageElement>();
 
 /**
@@ -16,7 +19,19 @@ const warmed = new Map<string, HTMLImageElement>();
  */
 export function warmAttackFx(id?: string | null): void {
     const def = fxDef(id);
-    if (!def || warmed.has(def.src)) return;
+    if (!def) return;
+    const held = warmed.get(def.src);
+    if (held) {
+        // 今も場・手札にある種類は、使った順の後ろへ回して手放さない
+        warmed.delete(def.src);
+        warmed.set(def.src, held);
+        return;
+    }
+    while (warmed.size >= WARM_LIMIT) {
+        const oldest = warmed.keys().next().value;
+        if (oldest === undefined) break;
+        warmed.delete(oldest);
+    }
     const image = new Image();
     image.decoding = 'async';
     image.src = assetUrl(def.src);
