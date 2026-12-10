@@ -6,7 +6,7 @@
   "rows": 3,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 138906
+  "bytes": 158916
  },
  "IMPACT": {
   "file": "impact.webp",
@@ -19,12 +19,12 @@
  },
  "FIRE": {
   "file": "fire.webp",
-  "frames": 24,
-  "cols": 6,
+  "frames": 26,
+  "cols": 7,
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 245858
+  "bytes": 454284
  },
  "SHOT": {
   "file": "shot.webp",
@@ -37,21 +37,21 @@
  },
  "SUMI": {
   "file": "sumi.webp",
-  "frames": 24,
-  "cols": 6,
+  "frames": 26,
+  "cols": 7,
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 386972
+  "bytes": 623812
  },
  "WATER": {
   "file": "water.webp",
-  "frames": 24,
-  "cols": 6,
+  "frames": 26,
+  "cols": 7,
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 198184
+  "bytes": 496464
  },
  "ICE": {
   "file": "ice.webp",
@@ -69,7 +69,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 247176
+  "bytes": 379368
  },
  "RAY": {
   "file": "ray.webp",
@@ -82,21 +82,21 @@
  },
  "BLUE_FIRE": {
   "file": "blue_fire.webp",
-  "frames": 24,
-  "cols": 6,
+  "frames": 26,
+  "cols": 7,
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 283988
+  "bytes": 462160
  },
  "BITE": {
   "file": "bite.webp",
-  "frames": 20,
+  "frames": 22,
   "cols": 6,
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 116956
+  "bytes": 388968
  },
  "CLAW": {
   "file": "claw.webp",
@@ -105,16 +105,16 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 108878
+  "bytes": 375702
  },
  "STOMP": {
   "file": "stomp.webp",
-  "frames": 24,
-  "cols": 6,
+  "frames": 26,
+  "cols": 7,
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 210714
+  "bytes": 493870
  },
  "TACKLE": {
   "file": "tackle.webp",
@@ -168,7 +168,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 164444
+  "bytes": 211754
  },
  "SNIPE": {
   "file": "snipe.webp",
@@ -177,7 +177,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 120414
+  "bytes": 227494
  },
  "SPEAR": {
   "file": "spear.webp",
@@ -195,7 +195,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 159856
+  "bytes": 236250
  },
  "CARD_THROW": {
   "file": "card_throw.webp",
@@ -231,7 +231,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 219504
+  "bytes": 355188
  },
  "INK_BRUSH": {
   "file": "ink_brush.webp",
@@ -244,12 +244,12 @@
  },
  "SAKURA": {
   "file": "sakura.webp",
-  "frames": 26,
+  "frames": 28,
   "cols": 7,
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 209026
+  "bytes": 647012
  },
  "SOUNDWAVE": {
   "file": "soundwave.webp",
@@ -267,7 +267,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 99022
+  "bytes": 278920
  },
  "MOONLIGHT": {
   "file": "moonlight.webp",
@@ -276,7 +276,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 295412
+  "bytes": 342390
  },
  "ALCHEMY": {
   "file": "alchemy.webp",
@@ -294,7 +294,7 @@
   "rows": 5,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 269064
+  "bytes": 491346
  },
  "SNOWSTORM": {
   "file": "snowstorm.webp",

@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from fxlib import Canvas  # noqa: E402
 import effects  # noqa: E402
+import effects_rich  # noqa: E402,F401  作り込んだ版（同じ ID を上書き）
 
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 OUT_DIR = os.path.join(ROOT, 'game', 'public', 'effects')

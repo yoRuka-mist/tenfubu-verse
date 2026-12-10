@@ -1,4 +1,5 @@
 """攻撃エフェクトの中身。1 つの関数 = 1 種類。
+2 回目に作り込んだ種類（火・水・墨・牙など）は effects_rich.py にあり、同じ ID をそちらで登録する。
 
 時間の配り方（共通の型・30fps）:
   溜め 0〜2 コマ（攻撃の体当たりの演出が先にあるので短く）
@@ -14,8 +15,8 @@ import math
 import numpy as np
 import torch
 
-from fxlib import (Canvas, Noise, arc_band, bands, blur, chunked, clamp01, ease_in, ease_in_out, ease_out,
-                   ease_out_expo, glow_of, lerp, ramp, rng, sd_box, sd_circle, sd_ngon_star, sd_points,
+from fxlib import (Canvas, Noise, arc_band, bands, blur, chunked, ease_in, ease_out,
+                   ease_out_expo, glow_of, lerp, ramp, rng, sd_box, sd_circle, sd_ngon_star,
                    sd_polyline, sd_segment, sd_streaks, seg, smooth_cov, smoothstep, soft, tt, union_cov)
 
 FX: dict[str, dict] = {}
@@ -266,78 +267,7 @@ def make_impact():
 FIRE_RAMP = [(0.0, '#6e0f05'), (0.30, '#d6300c'), (0.55, '#ff7a12'), (0.78, '#ffc63a'), (1.0, '#fff8dc')]
 
 
-def tongue_heat(cv: Canvas, noise: Noise, t, base, ang, length, width, wobble=0.35, seed=0.0):
-    """1 本の炎の舌（根元が太く先が細い）の熱さ。ノイズで横に揺らぐ"""
-    u, v = cv.local(base[0], base[1], ang)  # u: 伸びる向き
-    k = torch.clamp(u / max(length, 1e-4), 0, 1)
-    sway = noise.fbm(u * 3.0 + seed, torch.full_like(u, seed) + t * 3.0, 2) * wobble * k
-    w = width * (1 - k) ** 0.8 + 1e-4
-    lat = (v - sway).abs() / w
-    behind = torch.clamp(-u, min=0) / (width * 0.9)
-    ahead = torch.clamp(u - length, min=0) / (width * 0.5)
-    d = torch.sqrt(lat * lat + behind * behind + ahead * ahead)
-    return 1 - d
-
-
-def fire_heat(cv: Canvas, noise: Noise, t, tongues, body_r, cx=0.0, cy=0.1, grain=0.35):
-    heat = 1 - torch.sqrt((cv.x - cx) ** 2 + ((cv.y - cy) * 1.15) ** 2) / max(body_r, 1e-4)
-    for tg in tongues:
-        heat = torch.maximum(heat, tongue_heat(cv, noise, t, *tg))
-    n1 = noise.fbm(cv.x * 5.0, cv.y * 4.0 + t * 6.0, 4)
-    return heat + n1 * grain
-
-
-@fx('FIRE', 'fire', frames=24)
-def make_fire():
-    noise = Noise(31)
-    r = rng(32)
-    n_e = 30
-    ang = r.uniform(-math.pi * 0.95, -math.pi * 0.05, n_e)
-    sp = r.uniform(1.0, 3.2, n_e)
-    embers = Sparks(np.stack([r.uniform(-0.3, 0.3, n_e), r.uniform(-0.1, 0.2, n_e)], 1),
-                    np.stack([np.cos(ang) * sp, np.sin(ang) * sp], 1), r.uniform(2, 9, n_e), r.uniform(9, 16, n_e),
-                    r.uniform(0.008, 0.016, n_e), drag=2.5, grav=-0.9, stretch=0.6)
-    # 炎の舌: 根元・向き・最大の長さ・太さ・出る時刻
-    nt = 9
-    tongues = []
-    for i in range(nt):
-        a = -math.pi / 2 + r.uniform(-0.75, 0.75) * (1.0 if i > 1 else 0.3)
-        tongues.append(dict(base=(r.uniform(-0.22, 0.22), r.uniform(0.05, 0.25)), ang=a, L=r.uniform(0.45, 0.85),
-                            w=r.uniform(0.13, 0.22), t0=r.uniform(0, 3), seed=float(i * 7)))
-
-    def frame(cv: Canvas, f, n):
-        t = f / 30
-        if f == 0:
-            cv.add('#ffcf5a', glow_of(sd_circle(cv, 0, 0.12, 0.05), 0.1))
-            cv.over('#fff2b0', smooth_cov(sd_circle(cv, 0, 0.12, 0.05), cv.px))
-        die = ease_in(seg(f, 10, n - 2), 1.4)
-        if f >= 1 and die < 1:
-            tg = []
-            for d in tongues:
-                g = ease_out_expo(seg(f, d['t0'], d['t0'] + 3))
-                # 伸びて、先から千切れるように縮む
-                L = d['L'] * g * (1 - 0.7 * die) * (1 + 0.15 * math.sin(f * 0.9 + d['seed']))
-                tg.append((d['base'], d['ang'], L, d['w'] * (0.6 + 0.4 * g) * (1 - 0.5 * die), 0.4, d['seed']))
-            body = 0.30 * ease_out_expo(seg(f, 0.5, 3)) * (1 - 0.6 * die)
-            heat = fire_heat(cv, noise, t, tg, body) - die * 0.55
-            crisp = 1 - seg(f, 4, 12)
-            h = torch.clamp(heat, 0, 1)
-            h = bands(h, 4, 0.01) * crisp + h * (1 - crisp)
-            cov = smooth_cov(0.02 - heat, cv.px * 3) * (1 - ease_in(seg(f, n - 7, n - 1), 1.2))
-            col = ramp(h * 1.0, FIRE_RAMP)
-            glow_layer(cv, cov, '#ff4a0a', 0.08, 0.8 * (1 - die))
-            cv.over(col, cov)
-            cv.add('#ffcf70', torch.clamp(heat - 0.8, 0, 1) * 1.0 * (1 - die))
-        # 煙（燃えた後に上へ）
-        if f >= 8:
-            k = seg(f, 8, n - 1)
-            smoke(cv, noise, 0, -0.35 - 0.3 * k, 0.22 + 0.22 * k, k, [(0, '#1e1414'), (1, '#5a4a46')],
-                  0.5 * seg(f, 8, 12) * (1 - ease_in(k, 1.2)), erode=0.35 + 0.6 * k, scale=4.0)
-        cov = embers.cov(cv, f, shrink=0.4)
-        if cov is not None:
-            glow_layer(cv, cov, '#ff6a10', 0.012, 1.2)
-            cv.add('#ffd890', cov)
-    return frame
+# FIRE の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
@@ -434,7 +364,6 @@ def make_shot():
 # =====================================================================
 # 墨（SUMI）: 墨が叩きつけられて紫に光る渦になり、水に溶けるように消える
 # =====================================================================
-INK_RAMP = [(0, '#07040c'), (0.55, '#1a0f2a'), (0.8, '#4b2378'), (1, '#a46cff')]
 
 
 def ink_splat(cv: Canvas, noise: Noise, cx, cy, R, seed, n_arms=13, arm_len=0.55, t=0.0):
@@ -459,113 +388,15 @@ def smin(a, b, k):
     return b + (a - b) * h - k * h * (1 - h)
 
 
-@fx('SUMI', 'sumi', frames=24)
-def make_sumi():
-    noise = Noise(51)
-    r = rng(52)
-    nd = 22
-    ang = r.uniform(0, 2 * math.pi, nd)
-    sp = r.uniform(1.5, 4.0, nd)
-    drops = Sparks(np.stack([np.cos(ang) * 0.12, np.sin(ang) * 0.12], 1), np.stack([np.cos(ang) * sp, np.sin(ang) * sp], 1),
-                   r.uniform(1, 3, nd), r.uniform(10, 18, nd), r.uniform(0.015, 0.035, nd), drag=5, grav=1.5, stretch=0.35)
-
-    def frame(cv: Canvas, f, n):
-        if f == 0:
-            d = sd_segment(cv, 0, -0.55, 0, -0.08, 0.015, 0.05)
-            cv.over('#0a0610', smooth_cov(d, cv.px))
-        if f >= 1:
-            g = ease_out_expo(seg(f, 1, 4))
-            spread = ease_out(seg(f, 3, n - 1), 2)
-            R = 0.12 + 0.12 * g + 0.12 * spread
-            d = ink_splat(cv, noise, 0, 0, R, 53, arm_len=0.42 * g + 0.05 + 0.12 * spread, t=f * 0.05)
-            # 渦: 角度でねじったノイズで、紫の光の筋を回す
-            rr, a = cv.polar(0, 0)
-            swirl = noise.fbm(torch.cos(a + rr * 7 - f * 0.4) * 2 + rr * 3, torch.sin(a + rr * 7 - f * 0.4) * 2, 3)
-            a_end = 1 - ease_in(seg(f, 9, n - 1), 1.2)
-            # 溶けて抜ける（ノイズのしきい値を上げていく）
-            melt = seg(f, 8, n - 1)
-            holes = smoothstep(melt * 1.1 - 0.1, melt * 1.1 + 0.05, noise.fbm(cv.x * 3.5, cv.y * 3.5 + f * 0.03, 4) * 0.5 + 0.5)
-            body = smooth_cov(d, cv.px * (1 + 6 * melt)) * holes
-            shade = torch.clamp(0.45 + swirl * 1.3 - rr * 0.9, 0, 1)
-            crisp = 1 - seg(f, 4, 12)
-            shade = bands(shade, 3, 0.01) * crisp + shade * (1 - crisp)
-            glow_layer(cv, body, '#8a4cff', 0.05, 0.7 * a_end)
-            cv.over(ramp(shade, INK_RAMP), body, a_end)
-            # 当たりの 1 コマだけ縁を白く
-            if f <= 2:
-                cv.over('#f4ecff', smooth_cov(d.abs() - 0.008, cv.px), 0.9)
-        cov = drops.cov(cv, f, fade=0.8, shrink=0.5)
-        if cov is not None:
-            cv.over('#0c0714', cov)
-            glow_layer(cv, cov, '#6a2fd0', 0.01, 0.6)
-    return frame
+# SUMI の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
 # 水（WATER）: 水の王冠が弾けて渦を巻き、しぶきが落ちる
 # =====================================================================
-WATER_RAMP = [(0, '#0b3a9e'), (0.45, '#1f7ef0'), (0.75, '#6fd0ff'), (1, '#f2fdff')]
 
 
-@fx('WATER', 'water', frames=24)
-def make_water():
-    noise = Noise(61)
-    r = rng(62)
-    nd = 34
-    ang = r.uniform(-math.pi, 0.2, nd)
-    sp = r.uniform(2.0, 4.5, nd)
-    drops = Sparks(np.stack([np.cos(ang) * 0.2, np.sin(ang) * 0.12 + 0.05], 1), np.stack([np.cos(ang) * sp, np.sin(ang) * sp - 1.0], 1),
-                   r.uniform(2, 5, nd), r.uniform(12, 20, nd), r.uniform(0.014, 0.03, nd), drag=2.0, grav=7.0, stretch=0.5)
-    nt = 11
-    tongues = []
-    for i in range(nt):
-        a_ = (i + r.uniform(-0.3, 0.3)) * 2 * math.pi / nt
-        a_ = a_ - 0.35 * math.sin(a_ + math.pi / 2) * 0  # 全方向
-        up = -math.sin(a_)  # 上向きほど長い
-        tongues.append((a_, r.uniform(0.35, 0.55) * (1 + 0.5 * max(up, 0)), r.uniform(0.09, 0.14), float(i * 3)))
-
-    def frame(cv: Canvas, f, n):
-        if f == 0:
-            d = sd_circle(cv, 0, -0.1, 0.06)
-            cv.over('#3f9cff', smooth_cov(d, cv.px))
-            cv.over('#ffffff', smooth_cov(sd_circle(cv, -0.02, -0.12, 0.02), cv.px))
-        rr, a = cv.polar(0, 0.02)
-        # 渦の 2 本の腕（回りながら広がって細る）
-        if f >= 2:
-            k = seg(f, 2, n - 1)
-            g = ease_out_expo(seg(f, 2, 6))
-            ph = torch.remainder(a - torch.log(rr + 0.05) * 1.6 + f * 0.32, math.pi) - math.pi / 2
-            r_in, r_out = 0.08 + 0.15 * k, 0.35 + 0.35 * ease_out(k, 2)
-            inside = smoothstep(r_in, r_in + 0.08, rr) * smoothstep(r_out, r_out - 0.15, rr)
-            width = (0.75 * g) * (1 - 0.7 * ease_in(k))
-            wave = noise.fbm(cv.x * 5 + f * 0.1, cv.y * 5, 2)
-            d = (ph.abs() - width * inside) * rr - wave * 0.015
-            cov = smooth_cov(d, cv.px * 1.5) * inside.clamp(0, 1)
-            shade = torch.clamp(0.4 + (ph / max(width, 1e-3)) * 0.4 + wave * 0.6 + (0.5 - rr) * 0.6, 0, 1)
-            crisp = 1 - seg(f, 5, 14)
-            shade = bands(shade, 4, 0.01) * crisp + shade * (1 - crisp)
-            a_end = 1 - ease_in(seg(f, 10, n - 1), 1.2)
-            glow_layer(cv, cov, '#2f8cff', 0.04, 0.6 * a_end)
-            cv.over(ramp(shade, WATER_RAMP), cov, a_end)
-        # 当たりの水の輪（くっきり 3 段の塗り。途切れ途切れに広がる）
-        if 1 <= f <= 7:
-            k = seg(f, 1, 7)
-            g = ease_out_expo(seg(f, 1, 4))
-            R = 0.12 + 0.45 * g
-            w = 0.16 * (1 - ease_in(k)) + 0.01
-            brk = noise(torch.cos(a) * 2.5 + 7, torch.sin(a) * 2.5)
-            d = (rr - R).abs() - w * 0.5 * torch.clamp(0.6 + brk * 1.2, 0, 1.3)
-            cov = smooth_cov(d, cv.px)
-            a_ = 1 - ease_in(k, 1.5)
-            shade = torch.clamp(0.5 + (R - rr) / max(w, 1e-3) * 0.8, 0, 1)
-            cv.over(ramp(bands(shade, 3, 0.01), WATER_RAMP), cov, a_)
-            if f <= 3:
-                cv.over('#ffffff', smooth_cov(sd_circle(cv, 0, 0.02, 0.1 * (1 - k * 2)), cv.px), 1)
-        cov = drops.cov(cv, f, fade=1.0, shrink=0.3)
-        if cov is not None:
-            cv.over('#3a9cff', cov)
-            cv.add('#e8fbff', cov * 0.5)
-    return frame
+# WATER の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
@@ -817,62 +648,9 @@ def make_ray():
 # =====================================================================
 # 青い炎（BLUE_FIRE）: 狐火。青い炎が渦を巻き、鬼火が飛ぶ
 # =====================================================================
-BLUE_FIRE_RAMP = [(0.0, '#0a1260'), (0.3, '#1838d8'), (0.55, '#2f8cff'), (0.8, '#8fe6ff'), (1.0, '#f4feff')]
 
 
-@fx('BLUE_FIRE', 'blue_fire', frames=24)
-def make_blue_fire():
-    noise = Noise(111)
-    r = rng(112)
-    nt = 10
-    tongues = []
-    for i in range(nt):
-        a_ = -math.pi / 2 + r.uniform(-0.8, 0.8) * (1.0 if i > 1 else 0.3)
-        tongues.append((a_, r.uniform(0.45, 0.8), r.uniform(0.12, 0.2), r.uniform(0, 3), float(i * 5), (r.uniform(-0.22, 0.22), r.uniform(0.08, 0.25))))
-    wisps = [(i * 2 * math.pi / 3 + 0.4, r.uniform(0.05, 0.07)) for i in range(3)]
-    embers = radial_sparks(113, 24, speed=(0.8, 2.4), born=(3, 9), life=(8, 14), radius=(0.007, 0.013), drag=2.5, grav=-1.2, start_r=0.2)
-
-    def frame(cv: Canvas, f, n):
-        t = f / 30
-        if f == 0:
-            cv.add('#7fd0ff', glow_of(sd_circle(cv, 0, 0, 0.03), 0.08))
-            cv.over('#e8fbff', smooth_cov(sd_circle(cv, 0, 0, 0.035), cv.px))
-        die = ease_in(seg(f, 9, n - 2), 1.4)
-        if f >= 1 and die < 1:
-            spin = 0.9 * ease_out(seg(f, 1, n - 1), 2)  # 渦を巻く
-            tg = []
-            for a0, L, w, t0, sd_, base in tongues:
-                g = ease_out_expo(seg(f, t0, t0 + 3))
-                # 狐火: 炎の舌が左右へゆらりと揺れる
-                ang = a0 + 0.25 * math.sin(spin * 4 + sd_)
-                tg.append((base, ang, L * g * (1 - 0.6 * die), w * (0.6 + 0.4 * g) * (1 - 0.4 * die), 0.45, sd_))
-            heat = fire_heat(cv, noise, t, tg, 0.28 * ease_out_expo(seg(f, 0.5, 3)) * (1 - 0.6 * die)) - die * 0.55
-            crisp = 1 - seg(f, 4, 12)
-            h = torch.clamp(heat, 0, 1)
-            h = bands(h, 4, 0.01) * crisp + h * (1 - crisp)
-            cov = smooth_cov(0.02 - heat, cv.px * 3) * (1 - ease_in(seg(f, n - 7, n - 1), 1.2))
-            glow_layer(cv, cov, '#2a5cff', 0.08, 0.9 * (1 - die))
-            cv.over(ramp(h, BLUE_FIRE_RAMP), cov)
-        # 鬼火（尾を引いて外回りに飛ぶ）
-        if 4 <= f <= n - 2:
-            k = seg(f, 4, n - 2)
-            a_w = seg(f, 4, 7) * (1 - ease_in(k, 1.5))
-            for a0, rad in wisps:
-                for j in range(5):
-                    kk = max(k - j * 0.025, 0)
-                    ang = a0 + kk * 4.5
-                    R = 0.3 + 0.35 * kk
-                    cx, cy = math.cos(ang) * R, math.sin(ang) * R - 0.2 * kk
-                    rr = rad * (1 - j * 0.17)
-                    d = sd_circle(cv, cx, cy, rr)
-                    cv.add('#3a8bff', glow_of(d, 0.04), a_w * (1 - j * 0.18))
-                    if j == 0:
-                        cv.over('#e6fbff', smooth_cov(d + rr * 0.3, cv.px), a_w)
-        cov = embers.cov(cv, f, shrink=0.4)
-        if cov is not None:
-            glow_layer(cv, cov, '#2f6bff', 0.012, 1.2)
-            cv.add('#cfeeff', cov)
-    return frame
+# BLUE_FIRE の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # #####################################################################
@@ -882,187 +660,19 @@ def make_blue_fire():
 # =====================================================================
 # 噛みつき（BITE）: 上下の牙が閉じて、赤い当たり
 # =====================================================================
-def fang_row(cv: Canvas, y_base, n, width, h, down=True, cx=0.0):
-    """牙の列（三角の並び）の距離。down=True で下向きの牙（上あご）"""
-    d = torch.full_like(cv.x, 9.0)
-    for i in range(n):
-        t = (i + 0.5) / n
-        x = cx - width / 2 + width * t
-        hh = h * (1.0 if i in (0, n - 1) else 0.75) * (1.15 - 0.3 * abs(t - 0.5) * 2)
-        sgn = 1 if down else -1
-        u, v = cv.x - x, (cv.y - y_base) * sgn
-        half = width / n * 0.5
-        # 先がとがった牙（少し曲がる）
-        k = torch.clamp(v / hh, 0, 1)
-        w = half * (1 - k) ** 1.2
-        dd = torch.maximum(u.abs() - w, torch.maximum(-v, v - hh))
-        d = torch.minimum(d, dd)
-    # 歯ぐき（帯）
-    sgn = 1 if down else -1
-    band = sd_box(cv.x - cx, (cv.y - y_base + sgn * h * 0.12), width / 2 + 0.03, h * 0.14, 0.03)
-    return torch.minimum(d, band)
-
-
-@fx('BITE', 'bite', frames=20)
-def make_bite():
-    sparks = radial_sparks(201, 22, speed=(2.5, 5.5), born=(3, 5), life=(6, 12), radius=(0.008, 0.014), drag=5, grav=1.2, start_r=0.05)
-
-    def frame(cv: Canvas, f, n):
-        # 開いた口が 3 コマで閉じる（最後は勢いよく）→ 2 コマ食い込む → 離れて消える
-        close = ease_in(seg(f, 0, 3), 2.2)
-        gap = lerp(0.42, 0.02, close)
-        back = ease_out(seg(f, 6, 12))
-        gap += 0.18 * back
-        a = 1 - ease_in(seg(f, 7, 13), 1.3)
-        if a > 0:
-            sc = 1 + 0.08 * (1 - close) - 0.05 * seg(f, 3, 5)
-            for down, yb in ((True, -gap - 0.1), (False, gap + 0.1)):
-                d = fang_row(cv, yb * sc, 5, 0.95 * sc, 0.32 * sc, down=down)
-                cov = smooth_cov(d, cv.px)
-                cv.over('#5a0a14', smooth_cov(d - 0.018, cv.px), a)
-                cv.over('#fff8f0', cov, a)
-                cv.over('#d8d0e0', cov * (cv.x > 0.05).float() * 0.6, a)
-        # 噛んだ瞬間: 赤い閃光の星
-        if 3 <= f <= 8:
-            k = seg(f, 3, 8)
-            d = starburst(cv, 0, 0, 10, 0.12 * (1 + k), 0.55 * (1 - 0.5 * k), 202, jitter=0.4, sharp=1.6)
-            aa = 1 - ease_in(k, 1.3)
-            glow_layer(cv, smooth_cov(d, cv.px), '#ff2040', 0.06, 1.0 * aa)
-            cv.over('#ff2a4a', smooth_cov(d, cv.px), aa)
-            cv.over('#ffe6ea', smooth_cov(d + 0.05, cv.px), aa)
-        # 牙の跡（赤い点）
-        if 5 <= f:
-            k = seg(f, 5, n - 1)
-            for i in range(4):
-                x = -0.27 + 0.18 * i
-                for y in (-0.1, 0.1):
-                    d = sd_circle(cv, x, y, 0.025 * (1 - 0.3 * k))
-                    cv.over('#c8102e', smooth_cov(d, cv.px), (1 - ease_in(k)) * 0.9)
-        cov = sparks.cov(cv, f)
-        if cov is not None:
-            glow_layer(cv, cov, '#ff3050', 0.012, 1.0)
-            cv.add('#ffe0e6', cov)
-    return frame
+# BITE の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
 # 爪（CLAW）: 3 本の爪あとが順に走る
 # =====================================================================
-@fx('CLAW', 'claw', frames=20)
-def make_claw():
-    lines = []
-    dx, dy = 0.92, 1.2
-    L0 = math.hypot(dx, dy)
-    nx, ny = -dy / L0, dx / L0  # 線に直角の向き
-    for i in range(3):
-        off = (i - 1) * 0.2
-        sh = abs(i - 1) * 0.08  # 外の 2 本は短く
-        lines.append(((-0.46 + nx * off + dx * sh, -0.6 + ny * off + dy * sh), (0.46 + nx * off - dx * sh, 0.6 + ny * off - dy * sh), i * 0.8))
-    sparks = []
-    r = rng(211)
-    for i, (a, b, t0) in enumerate(lines):
-        nn = 8
-        s_ = r.uniform(0.2, 1.0, nn)
-        P0 = np.array(a) + (np.array(b) - np.array(a)) * s_[:, None]
-        dirv = (np.array(b) - np.array(a))
-        dirv = dirv / np.linalg.norm(dirv)
-        V = dirv * r.uniform(1.5, 3.5, nn)[:, None] + np.array([-dirv[1], dirv[0]]) * r.uniform(-1.5, 1.5, nn)[:, None]
-        sparks.append(Sparks(P0, V, t0 + s_ * 2 + 1, r.uniform(6, 11, nn), r.uniform(0.008, 0.013, nn), drag=5, grav=1.0))
-
-    def frame(cv: Canvas, f, n):
-        for (a, b, t0), sp in zip(lines, sparks):
-            head = ease_out_expo(seg(f, t0, t0 + 2.2))
-            tail = ease_in(seg(f, t0 + 1.5, t0 + 9), 1.4)
-            fade = 1 - ease_in(seg(f, t0 + 6, n - 2), 1.3)
-            if head > tail and fade > 0:
-                ax, ay = a[0] + (b[0] - a[0]) * tail, a[1] + (b[1] - a[1]) * tail
-                bx, by = a[0] + (b[0] - a[0]) * head, a[1] + (b[1] - a[1]) * head
-                # 真ん中が太い爪の線（両端が細い）
-                L = math.hypot(bx - ax, by - ay) + 1e-4
-                u, v = cv.local((ax + bx) / 2, (ay + by) / 2, math.atan2(by - ay, bx - ax))
-                k = torch.clamp(1 - (2 * u / L) ** 2, 0, 1)
-                w = 0.05 * (1 - 0.5 * seg(f, t0 + 2, t0 + 10)) * k ** 0.7
-                d = torch.maximum(v.abs() - w, u.abs() - L / 2)
-                cov = smooth_cov(d, cv.px)
-                glow_layer(cv, cov, '#ff3a1a', 0.05, 1.0 * fade)
-                cv.over('#b0101a', smooth_cov(d - 0.012, cv.px), fade)
-                cv.over('#ff6a3a', cov, fade)
-                cv.over('#fff1dc', smooth_cov(torch.maximum(v.abs() - w * 0.35, u.abs() - L / 2), cv.px), fade)
-            cov = sp.cov(cv, f)
-            if cov is not None:
-                glow_layer(cv, cov, '#ff4a1a', 0.01, 1.0)
-                cv.add('#ffe2c8', cov)
-    return frame
+# CLAW の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
 # 踏みつけ（STOMP）: 地面が割れて輪が走り、岩と土煙が上がる
 # =====================================================================
-@fx('STOMP', 'stomp', frames=24)
-def make_stomp():
-    noise = Noise(221)
-    cracks = crack_lines(222, 8, 0.75, branches=1)
-    # 地面の割れ目は横につぶす（奥行き）
-    cracks = [[(x, y * 0.45 + 0.12) for x, y in pts] for pts in [[(x, y - 0.0) for x, y in c] for c in cracks]]
-    r = rng(223)
-    nr = 12
-    ang = r.uniform(-math.pi * 0.9, -math.pi * 0.1, nr)
-    sp = r.uniform(2.0, 4.0, nr)
-    rocks = dict(P0=np.stack([r.uniform(-0.3, 0.3, nr), np.full(nr, 0.15)], 1), V=np.stack([np.cos(ang) * sp * 0.8, np.sin(ang) * sp], 1),
-                 size=r.uniform(0.035, 0.07, nr), rot=r.uniform(0, 6, nr), spin=r.uniform(-0.5, 0.5, nr), seed=r.integers(0, 999, nr))
-
-    def frame(cv: Canvas, f, n):
-        cy = 0.12
-        # 溜め: 上から影が落ちてくる 2 コマ
-        if f <= 1:
-            d = sd_box(cv.x, (cv.y - cy) / 0.35, 0.35 + 0.1 * f, 0.35 + 0.1 * f, 0.3) * 0.35
-            cv.over('#2a1a10', soft(d, 0.08), 0.25 + 0.2 * f)
-        # 当たり: 地面の衝撃（つぶれた星）
-        if 2 <= f <= 7:
-            k = seg(f, 2, 7)
-            u, v = cv.x, (cv.y - cy) / 0.45
-            d = starburst(Canvas_like(cv, u, v), 0, 0, 12, 0.25 * (1 + 0.6 * k), 0.75 * (1 - 0.3 * k), 224, jitter=0.35, sharp=1.4) * 0.45
-            aa = 1 - ease_in(k, 1.4)
-            cv.over('#8a5a2a', smooth_cov(d, cv.px), aa)
-            cv.over('#f0c070', smooth_cov(d + 0.03, cv.px), aa)
-            cv.over('#fff6dc', smooth_cov(d + 0.07, cv.px), aa)
-        # 地割れ
-        if f >= 2:
-            prog = ease_out_expo(seg(f, 2, 5))
-            aa = 1 - ease_in(seg(f, 10, n - 1), 1.2)
-            cov = draw_lines_progress(cv, cracks, prog, 0.02)
-            cv.over('#1e120a', cov, aa)
-            cv.add('#ff9a3a', blur(cov, 0.012, cv), aa * (1 - seg(f, 3, 10)) * 1.2)
-        # 輪（横につぶれた楕円）
-        if 2 <= f <= 14:
-            k = ease_out(seg(f, 2, 14), 2.5)
-            rr = torch.sqrt(cv.x ** 2 + ((cv.y - cy) / 0.42) ** 2)
-            R = 0.2 + 0.7 * k
-            w = 0.09 * (1 - k) + 0.01
-            cov = smooth_cov((rr - R).abs() - w / 2, cv.px * 2)
-            cv.over('#d9b07a', cov, 0.9 * (1 - ease_in(seg(f, 4, 14))))
-        # 土煙（左右へ低く広がる）
-        if f >= 3:
-            k = seg(f, 3, n - 1)
-            for side in (-1, 1):
-                smoke(cv, noise, side * (0.2 + 0.35 * ease_out(k)), cy - 0.05 - 0.15 * k, 0.2 + 0.18 * k, k,
-                      [(0, '#5a4030'), (0.6, '#a07a58'), (1, '#e0c49a')], 0.8 * seg(f, 3, 6) * (1 - ease_in(k, 1.2)), erode=0.3 + 0.6 * k, scale=3.5, seed_off=side * 3.0)
-        # 岩
-        if f >= 2:
-            t = (f - 2) / 30
-            for i in range(nr):
-                drag = 1.5
-                e = math.exp(-drag * t)
-                px = rocks['P0'][i, 0] + rocks['V'][i, 0] * (1 - e) / drag
-                py = rocks['P0'][i, 1] + rocks['V'][i, 1] * (1 - e) / drag + 0.5 * 9.0 * t * t
-                if py > 0.95:
-                    continue
-                aa = 1 - ease_in(seg(f, 10, n - 1))
-                s_ = rocks['size'][i]
-                d = sd_ngon_star(*cv.local(px, py, rocks['rot'][i] + rocks['spin'][i] * f), 5, s_, s_ * 0.8)
-                cv.over('#3a2416', smooth_cov(d, cv.px), aa)
-                cv.over('#9a6a44', smooth_cov(d + s_ * 0.25, cv.px) * (cv.y < py).float(), aa)
-    return frame
+# STOMP の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 class Canvas_like:
@@ -1338,89 +948,13 @@ def make_kick():
 # =====================================================================
 # 銃の連射（GUNFIRE）: 弾が次々に当たり、火花と硝煙
 # =====================================================================
-@fx('GUNFIRE', 'gunfire', frames=24)
-def make_gunfire():
-    r = rng(301)
-    hits = [(r.uniform(-0.35, 0.35), r.uniform(-0.32, 0.32), i * 2) for i in range(7)]
-    noise = Noise(302)
-    sp = [radial_sparks(310 + i, 9, center=(x, y), speed=(2.5, 6), born=(t0 + 0.5, t0 + 1.5), life=(4, 8), radius=(0.006, 0.01), drag=6, grav=2.0, start_r=0.02)
-          for i, (x, y, t0) in enumerate(hits)]
-
-    def frame(cv: Canvas, f, n):
-        for i, (x, y, t0) in enumerate(hits):
-            if f == t0:
-                # 曳光弾の線（右上から）
-                d = sd_segment(cv, x + 0.5, y - 0.35, x, y, 0.003, 0.012)
-                cv.add('#ffe28a', smooth_cov(d, cv.px))
-                glow_layer(cv, smooth_cov(d, cv.px), '#ff9a20', 0.02, 0.8)
-            if t0 <= f <= t0 + 4:
-                k = seg(f, t0, t0 + 4)
-                s = 0.2 * (1 - ease_in(k))
-                if s > 0.01:
-                    d = sd_ngon_star(*cv.local(x, y, i * 0.7), 4, s, s * 0.3)
-                    cv.over('#ff9a1a', smooth_cov(d - 0.01, cv.px))
-                    cv.over('#fffbe0', smooth_cov(d, cv.px))
-                    glow_layer(cv, smooth_cov(d, cv.px), '#ff8a10', 0.04, 0.9)
-            if f >= t0 + 1:
-                k = seg(f, t0 + 1, n - 1)
-                a = 1 - ease_in(k, 1.2)
-                cv.over('#1a1410', smooth_cov(sd_circle(cv, x, y, 0.022), cv.px), a)
-                cv.add('#ff7a20', smooth_cov(ring(cv, x, y, 0.026, 0.008), cv.px), a * (1 - seg(f, t0 + 1, t0 + 8)))
-        if f >= 3:
-            k = seg(f, 3, n - 1)
-            smoke(cv, noise, 0, -0.05 - 0.15 * k, 0.3 + 0.2 * k, k, [(0, '#3a3a3e'), (1, '#9a9aa0')], 0.4 * seg(f, 3, 8) * (1 - ease_in(k)), erode=0.35 + 0.55 * k, scale=4)
-        for spk in sp:
-            cov = spk.cov(cv, f)
-            if cov is not None:
-                glow_layer(cv, cov, '#ff9a20', 0.008, 1.0)
-                cv.add('#fff2c0', cov)
-    return frame
+# GUNFIRE の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
 # 狙撃（SNIPE）: 赤い照準が絞られ、1 発が貫いて衝撃の輪
 # =====================================================================
-@fx('SNIPE', 'snipe', frames=24)
-def make_snipe():
-    SHOT = 5
-    sparks = radial_sparks(321, 24, speed=(3, 7), born=(SHOT, SHOT + 1), life=(5, 11), radius=(0.007, 0.012), drag=5, grav=1.0, spread=(-0.9, 0.9), start_r=0.03)
-    shards = radial_sparks(322, 12, speed=(1.5, 3.5), born=(SHOT, SHOT + 2), life=(8, 14), radius=(0.012, 0.02), drag=3, grav=2.0, spread=(-1.2, 1.2), stretch=0.3, start_r=0.05)
-
-    def frame(cv: Canvas, f, n):
-        # 照準（5 コマで縮んで合う）
-        if f <= SHOT + 1:
-            k = ease_in_out(seg(f, 0, SHOT - 1))
-            R = lerp(0.6, 0.2, k)
-            a = 1.0 if f <= SHOT else 0.5
-            rr, ang = cv.polar(0, 0)
-            ticks = (torch.cos(ang * 4) > 0.985).float()
-            cov = smooth_cov(ring(cv, 0, 0, R, 0.014), cv.px)
-            cov = torch.maximum(cov, smooth_cov(torch.maximum(torch.minimum(cv.x.abs(), cv.y.abs()) - 0.006, (rr - R * 1.3).abs() - R * 0.45), cv.px))
-            cv.over('#ff2a3a', cov, a * (0.6 + 0.4 * k))
-            cv.add('#ff6a7a', smooth_cov(sd_circle(cv, 0, 0, 0.012), cv.px), a)
-        # 1 発: 長い光の筋が左から右へ貫く
-        if SHOT <= f <= SHOT + 7:
-            k = seg(f, SHOT, SHOT + 7)
-            w = 0.035 * (1 - ease_in(k)) + 0.004
-            u, v = cv.local(0, 0, math.radians(-12))
-            d = torch.maximum(v.abs() - w * torch.clamp(1 - (u / 1.1) ** 2, 0, 1), u.abs() - 1.1)
-            aa = 1 - ease_in(k, 1.2)
-            glow_layer(cv, smooth_cov(d, cv.px), '#40b8ff', 0.04, 1.3 * aa)
-            cv.add('#eaf8ff', smooth_cov(d, cv.px), aa)
-        if SHOT <= f <= SHOT + 9:
-            k = seg(f, SHOT, SHOT + 9)
-            if f <= SHOT + 1:
-                d = starburst(cv, 0, 0, 6, 0.08, 0.45, 323, jitter=0.2, sharp=2.5)
-                cv.over('#ffffff', smooth_cov(d, cv.px))
-            for j, dl in enumerate((0, 2)):
-                kk = ease_out(seg(f, SHOT + dl, SHOT + 9 + dl), 2.5)
-                cv.add('#bfe8ff', smooth_cov(ring(cv, 0, 0, 0.08 + 0.6 * kk, 0.03 * (1 - kk) + 0.004), cv.px), (1 - kk) * (1 - 0.4 * j))
-        for spk, col in ((sparks, '#fff4d0'), (shards, '#cfefff')):
-            cov = spk.cov(cv, f)
-            if cov is not None:
-                glow_layer(cv, cov, '#4aa8ff', 0.01, 0.9)
-                cv.add(col, cov)
-    return frame
+# SNIPE の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
@@ -1480,48 +1014,7 @@ def make_spear():
 # =====================================================================
 # 手裏剣（SHURIKEN）: 回る手裏剣が 3 方から刺さり、煙玉
 # =====================================================================
-@fx('SHURIKEN', 'shuriken', frames=24)
-def make_shuriken():
-    throws = [(-0.95, -0.55, (-0.12, -0.08), 0), (0.95, -0.4, (0.14, -0.02), 1), (-0.2, 0.95, (0.0, 0.14), 2)]
-    noise = Noise(341)
-    sp = [radial_sparks(342 + i, 10, center=end, speed=(2, 5), born=(t0 + 3, t0 + 4), life=(4, 9), radius=(0.006, 0.011), drag=6, grav=1.5, start_r=0.02)
-          for i, (_, _, end, t0) in enumerate(throws)]
-
-    def frame(cv: Canvas, f, n):
-        for i, (sx, sy, end, t0) in enumerate(throws):
-            k = ease_out(seg(f, t0, t0 + 3), 2)
-            if f < t0:
-                continue
-            px, py = lerp(sx, end[0], k), lerp(sy, end[1], k)
-            aa = 1 - ease_in(seg(f, 12, n - 3), 1.2)
-            spin = f * 1.1 if f < t0 + 3 else (t0 + 3) * 1.1
-            size = 0.19
-            u, v = cv.local(px, py, spin)
-            d = sd_ngon_star(u, v, 4, size, size * 0.3)
-            hole = sd_circle(cv, px, py, size * 0.16)
-            d = torch.maximum(d, -hole)
-            # 飛んでいる間は回転のぶれ
-            if f < t0 + 3:
-                cv.add('#9ab0c8', smooth_cov(sd_circle(cv, px, py, size * 0.95), cv.px) * 0.25, aa)
-            glow_layer(cv, smooth_cov(d, cv.px), '#9ad8ff', 0.03, 0.6 * aa)
-            cv.over('#10141c', smooth_cov(d - 0.01, cv.px), aa)
-            cv.over('#7a8aa0', smooth_cov(d, cv.px), aa)
-            cv.over('#eef6ff', smooth_cov(d + 0.02, cv.px) * (u + v > 0).float(), aa)
-            if t0 + 3 <= f <= t0 + 6:
-                kk = seg(f, t0 + 3, t0 + 6)
-                ds = starburst(cv, px, py, 6, 0.05, 0.22 * (1 - kk), 343 + i, jitter=0.3, sharp=2.0)
-                cv.add('#fff4c0', smooth_cov(ds, cv.px), 1 - kk)
-        # 煙玉（最後に）
-        if f >= 9:
-            k = seg(f, 9, n - 1)
-            smoke(cv, noise, 0, 0, 0.18 + 0.4 * ease_out(k, 2), k, [(0, '#5a5e6a'), (0.6, '#b8bcc8'), (1, '#f0f2f8')],
-                  0.85 * seg(f, 9, 11) * (1 - ease_in(k, 1.4)), erode=0.25 + 0.65 * k, scale=3.2)
-        for spk in sp:
-            cov = spk.cov(cv, f)
-            if cov is not None:
-                cv.add('#fff0c0', cov)
-                glow_layer(cv, cov, '#ffb040', 0.008, 0.8)
-    return frame
+# SHURIKEN の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
@@ -1665,51 +1158,7 @@ def make_shadow_slash():
 # =====================================================================
 # 影縫い（KAGENUI）: 影の針が四方から刺さり、紫の糸で縫い留める
 # =====================================================================
-@fx('KAGENUI', 'kagenui', frames=24)
-def make_kagenui():
-    r = rng(381)
-    nn = 7
-    ang = (np.arange(nn) + r.uniform(-0.25, 0.25, nn)) * 2 * math.pi / nn
-    needles = [(a, r.uniform(0.1, 0.22), i * 0.7) for i, a in enumerate(ang)]
-    wisps = radial_sparks(382, 16, speed=(0.5, 1.6), born=(6, 10), life=(10, 14), radius=(0.012, 0.02), drag=2, grav=-0.5, start_r=0.2, stretch=0.4)
-
-    def frame(cv: Canvas, f, n):
-        tips = []
-        for a, stop, t0 in needles:
-            k = ease_in(seg(f, t0, t0 + 2.5), 1.8)
-            if f < t0:
-                continue
-            dist = lerp(1.2, stop, k)
-            tx, ty = math.cos(a) * dist, math.sin(a) * dist
-            ex, ey = math.cos(a) * (dist + 0.5), math.sin(a) * (dist + 0.5)
-            aa = 1 - ease_in(seg(f, 13, n - 2), 1.2)
-            d = sd_segment(cv, tx, ty, ex, ey, 0.004, 0.022)
-            cv.over('#c090ff', smooth_cov(d - 0.008, cv.px), aa * 0.8)
-            cv.over('#0e0818', smooth_cov(d, cv.px), aa)
-            tips.append((tx, ty, t0))
-            if t0 + 2.5 <= f <= t0 + 5:
-                kk = seg(f, t0 + 2.5, t0 + 5)
-                cv.add('#d0a8ff', smooth_cov(ring(cv, tx, ty, 0.02 + 0.08 * kk, 0.01), cv.px), 1 - kk)
-        # 縫い糸（刺さった針の先を結ぶ）
-        if f >= 6 and len(tips) >= 3:
-            k = seg(f, 6, 10)
-            aa = 1 - ease_in(seg(f, 13, n - 2), 1.2)
-            pts = [(x, y) for x, y, _ in tips] + [(tips[0][0], tips[0][1])]
-            m = min(len(pts), max(2, int(len(pts) * k) + 1))
-            d = sd_polyline(cv, pts[:m], [0.005] * m)
-            cov = smooth_cov(d, cv.px)
-            glow_layer(cv, cov, '#9a40ff', 0.02, 1.2 * aa)
-            cv.add('#e8d4ff', cov, aa)
-        # 縫い留めた瞬間に影がきゅっと縮む
-        if 9 <= f:
-            k = seg(f, 9, n - 1)
-            R = 0.3 * (1 - ease_out(seg(f, 9, 13))) + 0.06
-            cv.over('#1a0a2a', soft(sd_circle(cv, 0, 0, R), 0.1), 0.7 * (1 - ease_in(k)))
-            cv.add('#8a3cff', glow_of(sd_circle(cv, 0, 0, R), 0.08), 0.8 * (1 - ease_in(k)))
-        cov = wisps.cov(cv, f, fade=1.0, shrink=0.3)
-        if cov is not None:
-            cv.add('#9a70e0', cov)
-    return frame
+# KAGENUI の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
@@ -1774,60 +1223,7 @@ def make_ink_brush():
 # =====================================================================
 # 桜吹雪（SAKURA）: 花びらが渦を巻いて集まり、桜の花が咲いて散る
 # =====================================================================
-def petal_sd(cv: Canvas, cx, cy, size, rot, squash=1.0):
-    u, v = cv.local(cx, cy, rot)
-    v = v / max(squash, 0.15)
-    d = torch.sqrt((u / 1.0) ** 2 + (v / 0.62) ** 2) - size
-    notch = sd_circle(Canvas_like(cv, u, v), size * 1.05, 0, size * 0.28)
-    return torch.maximum(d, -notch)
-
-
-@fx('SAKURA', 'sakura', frames=26)
-def make_sakura():
-    r = rng(401)
-    npt = 22
-    pet = [dict(a=r.uniform(0, 2 * math.pi), r0=r.uniform(0.55, 0.9), sp=r.uniform(1.2, 2.8), size=r.uniform(0.04, 0.065),
-                rot=r.uniform(0, 6), spin=r.uniform(-0.4, 0.4), fl=r.uniform(0, 6), col=r.choice(['#ffd6e4', '#ffb8cf', '#ff9abc', '#fff0f5'])) for _ in range(npt)]
-    BLOOM = 5
-
-    def frame(cv: Canvas, f, n):
-        # 花びら: 渦を巻いて中心へ（5 コマ）→ 咲いたら外へ散って、ひらひら落ちる
-        for p in pet:
-            if f < BLOOM:
-                k = ease_in(f / BLOOM, 1.6)
-                ang = p['a'] + k * 2.2
-                rr = p['r0'] * (1 - k) + 0.08
-                px, py = math.cos(ang) * rr, math.sin(ang) * rr
-                aa = 0.4 + 0.6 * k
-            else:
-                t = (f - BLOOM) / 30
-                e = math.exp(-3.0 * t)
-                dd = 0.1 + p['sp'] * (1 - e) / 3.0
-                ang = p['a'] + 2.2 + 0.4 * (1 - e)
-                px = math.cos(ang) * dd + 0.06 * math.sin(f * 0.35 + p['fl'])
-                py = math.sin(ang) * dd + 1.0 * t * t
-                aa = 1 - ease_in(seg(f, 14, n - 1), 1.3)
-            sq = 0.35 + 0.65 * abs(math.cos(f * 0.45 + p['fl']))
-            d = petal_sd(cv, px, py, p['size'], p['rot'] + p['spin'] * f, sq)
-            cv.over('#e0608a', smooth_cov(d - 0.005, cv.px), aa * 0.8)
-            cv.over(p['col'], smooth_cov(d, cv.px), aa)
-        # 咲く: 5 枚の花びらの大きな花（くっきり）→ 薄れる
-        if BLOOM <= f <= BLOOM + 8:
-            k = seg(f, BLOOM, BLOOM + 8)
-            g = ease_out_expo(seg(f, BLOOM, BLOOM + 2))
-            aa = 1 - ease_in(k, 1.2)
-            flower = torch.full_like(cv.x, 9.0)
-            for i in range(5):
-                ang = i * 2 * math.pi / 5 - math.pi / 2 + 0.2 * k
-                flower = torch.minimum(flower, petal_sd(cv, math.cos(ang) * 0.22 * g, math.sin(ang) * 0.22 * g, 0.2 * g + 0.01, ang))
-            glow_layer(cv, smooth_cov(flower, cv.px), '#ff6aa0', 0.06, 0.9 * aa)
-            cv.over('#ff7aa8', smooth_cov(flower, cv.px), aa)
-            cv.over('#ffe4ee', smooth_cov(flower + 0.03, cv.px), aa)
-            cv.over('#ffd84a', smooth_cov(sd_circle(cv, 0, 0, 0.06 * g), cv.px), aa)
-        if BLOOM - 1 <= f <= BLOOM + 12:
-            k = seg(f, BLOOM - 1, BLOOM + 12)
-            cv.add('#ffb0cc', glow_of(sd_circle(cv, 0, 0, 0.1), 0.25) * (1 - ease_in(k)) * 0.6)
-    return frame
+# SAKURA の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
@@ -1888,91 +1284,13 @@ def make_soundwave():
 # =====================================================================
 # 光の柱（HOLY_PILLAR）: 天から光の柱が降りて、足もとで輪が広がる
 # =====================================================================
-@fx('HOLY_PILLAR', 'holy_pillar', frames=24)
-def make_holy_pillar():
-    r = rng(421)
-    motes = Sparks(np.stack([r.uniform(-0.2, 0.2, 26), r.uniform(-0.1, 0.25, 26)], 1), np.stack([r.uniform(-0.2, 0.2, 26), r.uniform(-2.5, -1.0, 26)], 1),
-                   r.uniform(3, 12, 26), r.uniform(8, 14, 26), r.uniform(0.008, 0.014, 26), drag=1.5, stretch=0.6)
-    base_y = 0.25
-
-    def frame(cv: Canvas, f, n):
-        # 0〜2: 細い光が上から落ちる / 2: 太い柱が一気に開く / その後ゆっくり細って消える
-        drop = ease_in(seg(f, 0, 2), 1.5)
-        bottom = lerp(-1.0, base_y, drop)
-        width = 0.02 if f < 2 else 0.2 * ease_out_expo(seg(f, 2, 3.5)) * (1 - 0.8 * ease_in(seg(f, 5, n - 3), 1.2)) + 0.01
-        aa = 1 - ease_in(seg(f, 12, n - 1), 1.2)
-        if aa > 0:
-            u = cv.x
-            vert = torch.clamp((bottom - cv.y) / 0.1, 0, 1)  # 下の端
-            prof = torch.clamp(1 - (u.abs() / width) ** 2, 0, 1)
-            cov = prof ** 0.5 * vert * smoothstep(-1.0, -0.85, cv.y) * 0 + (prof > 0).float() * vert
-            core = (torch.clamp(1 - (u.abs() / (width * 0.45)) ** 2, 0, 1) > 0).float() * vert
-            crisp = 1 - seg(f, 3, 9)
-            cv.add('#ffcf5a', blur(cov, 0.05, cv), 0.9 * aa)
-            cv.over('#ffd86a', smooth_cov(u.abs() - width, cv.px) * vert, aa * (0.5 + 0.5 * crisp))
-            cv.over('#fff8e0', smooth_cov(u.abs() - width * 0.55, cv.px) * vert, aa)
-            # 縦の筋（ゆらぎ）
-            streak = (torch.sin(u / max(width, 1e-3) * 9 + f * 0.8) * 0.5 + 0.5) * prof
-            cv.add('#ffffff', streak * vert, 0.25 * aa)
-        # 足もとの輪（つぶれた楕円）と閃き
-        if f >= 2:
-            k = seg(f, 2, 16)
-            rr = torch.sqrt(cv.x ** 2 + ((cv.y - base_y) / 0.3) ** 2)
-            for j, dl in enumerate((0, 3)):
-                kk = ease_out(seg(f, 2 + dl, 16 + dl), 2.5)
-                R = 0.15 + 0.65 * kk
-                cv.add('#ffe49a', smooth_cov((rr - R).abs() - (0.05 * (1 - kk) + 0.006), cv.px * 2), (1 - kk) * (1 - 0.4 * j))
-            if f <= 5:
-                d = starburst(cv, 0, base_y, 8, 0.06, 0.35 * (1 - seg(f, 2, 5)), 422, jitter=0.2, sharp=2.4)
-                cv.over('#ffffff', smooth_cov(d, cv.px))
-        cov = motes.cov(cv, f, fade=1.2, shrink=0.3)
-        if cov is not None:
-            cv.add('#fff4c8', cov)
-            glow_layer(cv, cov, '#ffc040', 0.012, 1.0)
-    return frame
+# HOLY_PILLAR の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
 # 月光（MOONLIGHT）: 夜の気配の中、三日月の光が斬り抜け、星がまたたく
 # =====================================================================
-@fx('MOONLIGHT', 'moonlight', frames=24)
-def make_moonlight():
-    r = rng(431)
-    stars = [(r.uniform(-0.7, 0.7), r.uniform(-0.65, 0.65), r.uniform(0.03, 0.07), r.uniform(0, 6)) for _ in range(12)]
-
-    def frame(cv: Canvas, f, n):
-        # 夜のもや（うっすら紺）
-        night = seg(f, 0, 3) * (1 - ease_in(seg(f, 12, n - 1)))
-        cv.over('#141a48', soft(sd_circle(cv, 0, 0, 0.35), 0.45), 0.45 * night)
-        # 三日月: 回りながら近づき（3 コマ）、当たりで大きく光る
-        g = ease_out_expo(seg(f, 0, 3))
-        k = seg(f, 3, n - 1)
-        rot = lerp(-2.2, 0.0, g) + 0.25 * k
-        R = 0.48 * (0.5 + 0.5 * g) * (1 + 0.12 * ease_out(seg(f, 3, 6))) * (1 - 0.3 * ease_in(k))
-        u, v = cv.local(0, 0, rot)
-        d1 = torch.sqrt(u * u + v * v) - R
-        d2 = torch.sqrt((u - R * 0.42) ** 2 + (v + R * 0.12) ** 2) - R * 0.88
-        moon = torch.maximum(d1, -d2)
-        aa = 1 - ease_in(seg(f, 8, n - 2), 1.3)
-        crisp = 1 - seg(f, 4, 10)
-        glow_layer(cv, smooth_cov(moon, cv.px), '#ffe07a', 0.08, 1.0 * aa)
-        cv.over('#f0c040', smooth_cov(moon, cv.px), aa * (0.5 + 0.5 * crisp))
-        cv.over('#fff8d0', smooth_cov(moon + 0.02, cv.px), aa)
-        # 当たり: 月の弧に沿った白い一閃
-        if 3 <= f <= 7:
-            kk = seg(f, 3, 7)
-            rd = (torch.sqrt(u * u + v * v) - R * 1.08).abs() - 0.012 * (1 - kk)
-            side = (u < R * 0.2).float()
-            cv.add('#ffffff', smooth_cov(rd, cv.px) * side, 1 - kk)
-        # 星のまたたき
-        for sx, sy, sz, ph in stars:
-            tw = math.sin(f * 0.7 + ph) * 0.5 + 0.5
-            a_s = seg(f, 3, 6) * (1 - seg(f, n - 8, n - 1)) * (0.3 + 0.7 * tw)
-            if a_s > 0.02:
-                d = four_star(cv, sx, sy, sz * (0.6 + 0.4 * tw), rot=0.0)
-                cv.add('#fff6c8', smooth_cov(d, cv.px), a_s)
-                cv.add('#8aa0ff', glow_of(sd_circle(cv, sx, sy, 0.004), 0.03), a_s * 0.8)
-    return frame
+# MOONLIGHT の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
@@ -2034,58 +1352,7 @@ def make_alchemy():
 # =====================================================================
 # 爆発（EXPLOSION）: 白い閃光 → くっきりした火の玉 → 黒煙と火の粉
 # =====================================================================
-@fx('EXPLOSION', 'explosion', frames=30)
-def make_explosion():
-    noise = Noise(451)
-    embers = radial_sparks(452, 36, speed=(2.5, 6.5), born=(2, 5), life=(10, 20), radius=(0.008, 0.016), drag=3.5, grav=1.5, start_r=0.15)
-    r = rng(453)
-    puffs = [(r.uniform(0, 2 * math.pi), r.uniform(0.15, 0.32), r.uniform(0.18, 0.28)) for _ in range(7)]
-
-    def frame(cv: Canvas, f, n):
-        if f == 0:
-            cv.over('#ffffff', smooth_cov(sd_circle(cv, 0, 0, 0.09), cv.px))
-            cv.add('#ffe08a', glow_of(sd_circle(cv, 0, 0, 0.09), 0.1))
-        # 1〜2: 白いシルエット（インパクトのコマ）
-        if 1 <= f <= 2:
-            d = starburst(cv, 0, 0, 12, 0.45, 0.85, 454, jitter=0.25, sharp=0.9) - noise(cv.x * 4, cv.y * 4) * 0.05
-            cv.over('#ff7a1a', smooth_cov(d, cv.px))
-            cv.over('#fffbe8', smooth_cov(d + 0.04, cv.px))
-        # 3〜: 火の玉のもこもこ（段の塗り）→ 煙へ
-        if f >= 3:
-            k = seg(f, 3, n - 1)
-            heat_phase = 1 - seg(f, 3, 13)  # 1: 炎 → 0: 煙
-            body = torch.full_like(cv.x, 9.0)
-            for ang, dist, rad in puffs:
-                g = 0.6 + 0.4 * ease_out(k, 2)
-                px, py = math.cos(ang) * dist * g, math.sin(ang) * dist * g - 0.25 * k
-                body = smin(body, sd_circle(cv, px, py, rad * (0.8 + 0.5 * ease_out(k))), 0.08)
-            body = smin(body, sd_circle(cv, 0, -0.1 * k, 0.32 * (0.9 + 0.3 * ease_out(k))), 0.08)
-            nz = noise.fbm(cv.x * 3.5, cv.y * 3.5 + f * 0.06, 4)
-            body = body - nz * 0.08
-            melt = seg(f, 14, n - 1)
-            holes = smoothstep(melt * 1.1 - 0.1, melt * 1.1 + 0.08, noise.fbm(cv.x * 3, cv.y * 3 - f * 0.04, 3) * 0.5 + 0.5)
-            cov = smooth_cov(body, cv.px * (1 + 4 * melt)) * holes
-            light = torch.clamp(0.5 - body * 2.5 + nz * 0.5 + (-cv.y) * 0.3, 0, 1)
-            crisp = seg(f, 3, 3) * (1 - seg(f, 6, 14))
-            lb = bands(light, 3, 0.01) * crisp + light * (1 - crisp)
-            fire_col = ramp(lb * heat_phase + 0.0, FIRE_RAMP)
-            smoke_col = ramp(lb, [(0, '#16100e'), (0.6, '#4a3a34'), (1, '#8a7468')])
-            col = fire_col * heat_phase + smoke_col * (1 - heat_phase)
-            aa = 1 - ease_in(seg(f, 18, n - 1), 1.2)
-            if f <= 5:
-                cv.over('#1a0804', smooth_cov(body - 0.02, cv.px), 0.9)
-            glow_layer(cv, cov, '#ff5a10', 0.08, 0.8 * heat_phase * aa)
-            cv.over(col, cov, aa)
-            cv.add('#ffcf60', torch.clamp(light - 0.6, 0, 1) * cov * heat_phase * 1.5 * aa)
-        # 衝撃の輪
-        if 2 <= f <= 12:
-            k = ease_out(seg(f, 2, 12), 2.5)
-            cv.add('#ffe2a8', smooth_cov(ring(cv, 0, 0, 0.3 + 0.6 * k, 0.05 * (1 - k) + 0.005), cv.px), 1 - ease_in(seg(f, 4, 12)))
-        cov = embers.cov(cv, f, shrink=0.5)
-        if cov is not None:
-            glow_layer(cv, cov, '#ff6a10', 0.012, 1.2)
-            cv.add('#ffe0a0', cov)
-    return frame
+# EXPLOSION の本体は effects_rich.py（2 回目に作り込んだ版）
 
 
 # =====================================================================
