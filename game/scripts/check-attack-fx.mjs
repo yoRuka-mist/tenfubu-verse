@@ -84,8 +84,9 @@ for (const [, cardId, fx] of suggested) {
     assert.ok(isAttackFxId(fx), `おすすめのエフェクトが一覧に無い: ${cardId} → ${fx}`);
 }
 assert.equal(new Set(suggested.map(m => m[1])).size, suggested.length, 'おすすめに同じカードが 2 回');
-// 新しい種類は、どれかのカードのおすすめに入っている
-for (const id of ids) if (ATTACK_FX[id].legacy !== id) assert.ok(suggested.some(m => m[2] === id), `どのカードにも勧めていない: ${id}`);
+// 新しい種類で、どのカードにも割り当てていない物（消すかどうかはユーザーが決める。知らせるだけ）
+const unassigned = ids.filter(id => ATTACK_FX[id].legacy !== id && !suggested.some(m => m[2] === id));
+if (unassigned.length) console.log(`注意: どのカードにも割り当てていない種類 ${unassigned.join('・')}`);
 
 // デッキの中のカード（id が p1_c0 に上書き）は defId で引く
 const sample = MOCK_CARDS.find(c => c.attackEffectType === 'WATER');
