@@ -1576,7 +1576,7 @@ const yorukaWinImg = getAssetUrl('/leaders/yoRuka_win.png');
 const yorukaLoseImg = getAssetUrl('/leaders/yoRuka_lose.png');
 const senkaWinImg = getAssetUrl('/leaders/senka_win.png');
 const senkaLoseImg = getAssetUrl('/leaders/senka_lose.png');
-const azyaWinImg = getAssetUrl('/leaders/azya_win.png');
+const azyaWinImg = getAssetUrl('/leaders/azya_win_meme.webp'); // 12-11: ユーザー指定の絵に差し替え（元は azya_win.png）
 const azyaLoseImg = getAssetUrl('/leaders/azya_lose.png');
 
 // Battle statistics interface
