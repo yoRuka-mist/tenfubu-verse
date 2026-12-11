@@ -36,7 +36,7 @@ export const DeckSelectPanel: React.FC<{
     onClassChange: (cls: ClassType) => void;
     /** 保存の中身が変わったら増える数（読み直し用） */
     version: number;
-    onPicked: () => void; // 「これを使う」で使うデッキが変わった
+    onPicked: () => void; // 「セット」で使うデッキが変わった
     onEdit: (target: BuilderTarget) => void;
     onClose?: () => void;
 }> = ({ mode, activeClass, cls, onClassChange, version, onPicked, onEdit, onClose }) => {
@@ -93,12 +93,12 @@ export const DeckSelectPanel: React.FC<{
                                         </div>
                                         <div className="acts">
                                             <button type="button" className={`v-btn use${inUse ? ' lit' : ''}`} disabled={fix || short > 0 || inUse} onClick={() => use(tile)}>
-                                                {inUse ? '使用中' : fix ? '要修正' : short > 0 ? `あと ${short} 枚` : 'これを使う'}
+                                                {inUse ? '使用中' : fix ? '要修正' : short > 0 ? `あと ${short} 枚` : 'セット'}
                                             </button>
                                             {tile.id !== null
-                                                ? <button type="button" className="v-btn ed" aria-label="編集" onClick={() => onEdit({ cls, id: tile.id!, name: tile.name, cards: tile.cards })}><Icon name="edit" /></button>
+                                                ? <button type="button" className="v-btn ed" aria-label="編集" title="編集" onClick={() => onEdit({ cls, id: tile.id!, name: tile.name, cards: tile.cards })}><Icon name="pen" /></button>
                                                 : saved.length < MAX_DECKS_PER_CLASS && (
-                                                    <button type="button" className="v-btn ed" aria-label="コピーして編集" onClick={() => onEdit({ cls, name: copyName(tile.name), cards: tile.cards })}><Icon name="copy" /></button>
+                                                    <button type="button" className="v-btn ed" aria-label="編集" title="編集（コピーを作って直す）" onClick={() => onEdit({ cls, name: copyName(tile.name), cards: tile.cards })}><Icon name="pen" /></button>
                                                 )}
                                         </div>
                                     </div>
