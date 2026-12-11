@@ -44,7 +44,7 @@ const azyaLeaderImg = getAssetUrl('/leaders/azya_leader.png');
 const senkaLeaderImg = getAssetUrl('/leaders/senka_leader.png');
 const yorukaLeaderImg = getAssetUrl('/leaders/yoRuka_leader.png');
 const tsubumaruLeaderImg = getAssetUrl('/leaders/tsubumaru_leader.png');
-const geneiLeaderImg = getAssetUrl('/cards/genei/leader_soushippu.png'); // 幻影の陣（双疾風・今は仮の絵）
+const geneiLeaderImg = getAssetUrl('/cards/genei/leader_soushippu.png'); // 幻影の陣（双疾風）
 
 // Sleeve Images (Card Back)
 const azyaSleeve = getAssetUrl('/sleeves/azya_sleeve.png');
@@ -1583,6 +1583,8 @@ const senkaWinImg = getAssetUrl('/leaders/senka_win.png');
 const senkaLoseImg = getAssetUrl('/leaders/senka_lose.png');
 const azyaWinImg = getAssetUrl('/leaders/azya_win_meme.webp'); // 12-11: ユーザー指定の絵に差し替え（元は azya_win.png）
 const azyaLoseImg = getAssetUrl('/leaders/azya_lose.png');
+const geneiWinImg = getAssetUrl('/leaders/genei_win.webp');
+const geneiLoseImg = getAssetUrl('/leaders/genei_lose.webp');
 
 // Battle statistics interface
 interface BattleStats {
@@ -1770,8 +1772,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
             // つぶまる: 専用画像がないのでリーダー画像で代用
             return tsubumaruLeaderImg;
         } else if (playerClass === 'GENEI') {
-            // 幻影の陣: 専用画像がないのでリーダー画像で代用
-            return geneiLeaderImg;
+            return isVictory ? geneiWinImg : geneiLoseImg;
         } else {
             // YORUKA
             return isVictory ? yorukaWinImg : yorukaLoseImg;
