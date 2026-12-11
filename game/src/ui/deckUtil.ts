@@ -24,7 +24,8 @@ export function poolFor(cls: ClassType): Card[] {
 }
 
 export const isClassCard = (cardId: string): boolean => CARD_POOL[cardId] !== undefined && CARD_POOL[cardId] !== 'NEUTRAL';
-export const isRestricted = (cardId: string): boolean => getDeckLimit(cardId) === 1;
+// 3 枚より少ない上限のカード（1 枚まで・2 枚まで）
+export const isRestricted = (cardId: string): boolean => { const n = getDeckLimit(cardId); return n > 0 && n < 3; };
 
 export interface DeckSummary {
     count: number;

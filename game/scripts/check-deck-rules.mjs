@@ -67,7 +67,9 @@ try {
     assert.equal(getDeckLimit('c_y'), 3);
     assert.equal(getDeckLimit('c_yoruka'), 3);
     for (const id of ['s_final_cannon', 's_knuckle_four', 's_night_parade', 'c_kasuga', 's_animal_paradise']) assert.equal(getDeckLimit(id), 1, `コスト 10 は制限: ${id}`);
-    for (const id of ['c_sara', 'x1_tsubumaru_hamuou']) assert.equal(getDeckLimit(id), 1, `制限カード: ${id}`);
+    for (const id of ['x1_tsubumaru_hamuou']) assert.equal(getDeckLimit(id), 1, `制限カード: ${id}`);
+    for (const id of ['c_sara', 'c_ruiyu']) assert.equal(getDeckLimit(id), 2, `2 枚まで: ${id}`);
+    assert.equal(getDeckLimit('x1_ruiyu_hanamizake'), 3, '〈花見酒〉ルイ・ユーは別のカードなので 3 枚');
     for (const id of ['s_keishou', 'x1_senka_gourei', 'x1_azya_shikikan', 'x1_yoruka_sumizome', 'x1_yuki_momiji']) assert.equal(getDeckLimit(id), 3, `制限にしない: ${id}`);
     assert.equal(getDeckLimit('c_yamato'), 0, '大和は入れられない');
     assert.equal(getDeckLimit('TOKEN_RICE'), 0, 'トークンは 0');
@@ -113,8 +115,10 @@ try {
     // 出さないカード（大和）
     list = base(); list.find(e => e.cardId === 'c_mono').count = 1; list.push({ cardId: 'c_yamato', count: 1 });
     r = validateDeck('YORUKA', list); assert.equal(r.ok, false); assert.ok(hasError(r, '大和'), r.errors.join());
-    // sara は制限（2 枚目は不合格）
+    // sara は 2 枚まで（2 枚は合格・3 枚目は不合格）
     list = base(); list.find(e => e.cardId === 'c_mono').count = 1; list.find(e => e.cardId === 'c_sara').count = 2;
+    r = validateDeck('YORUKA', list); assert.equal(r.ok, true, 'sara 2 枚は合格: ' + r.errors.join());
+    list = base(); list.find(e => e.cardId === 'c_mono').count = 1; list.find(e => e.cardId === 'c_y').count -= 1; list.find(e => e.cardId === 'c_sara').count = 3;
     r = validateDeck('YORUKA', list); assert.equal(r.ok, false); assert.ok(hasError(r, 'sara'), r.errors.join());
     // 他クラス専用の拡張カード・イラックマ
     list = base(); list.find(e => e.cardId === 'c_mono').count = 1; list.push({ cardId: 'x1_senka_kensei', count: 1 });
@@ -267,13 +271,13 @@ try {
         memory.set(DECK_STORAGE_KEY, JSON.stringify(rawAll));
         assert.equal(listAllDecks('TSUBUMARU').length, MAX_DECKS_PER_CLASS - 2);
 
-        // 決まりが変わって違反になった保存デッキ（旧 AJA: 制限カードのサラ 2 枚）: 一覧に要修正で出て、直す・消すができる
+        // 決まりが変わって違反になった保存デッキ（旧 AJA: 2 枚までのサラ 3 枚）: 一覧に要修正で出て、直す・消すができる
         memory.clear();
         {
             const old = clone(AJA_DECK_TEMPLATE);
             const sara = old.find(e => e.cardId === 'c_sara');
-            const other = old.find(e => e.cardId !== 'c_sara' && e.count > 1);
-            sara.count += 1; other.count -= 1;
+            const other = old.find(e => e.cardId !== 'c_sara' && e.count > 2);
+            sara.count += 2; other.count -= 2;
             assert.equal(total(old), 40);
             assert.equal(validateDeck('AJA', old).ok, false, '今の決まりでは違反');
             const raw = { decks: Array.from({ length: MAX_DECKS_PER_CLASS }, (_, i) => ({ id: `old${i}`, name: `旧デッキ${i}`, cls: 'AJA', cards: clone(old), updatedAt: i })), active: { AJA: 'old3' } };
@@ -287,10 +291,10 @@ try {
             assert.deepEqual(getActiveDeck('AJA'), AJA_DECK_TEMPLATE);
             assert.deepEqual(takeInvalidActiveDecks(), [{ cls: 'AJA', name: '旧デッキ3' }]);
             assert.deepEqual(takeInvalidActiveDecks(), [], '知らせは 1 回だけ');
-            // 開いて直す: 決まりに合わせて外す（サラ 1 枚）。直して保存すると対戦に使える
+            // 開いて直す: 決まりに合わせて外す（サラ 2 枚）。直して保存すると対戦に使える
             const fit = fitDeckToRules('AJA', old);
             assert.equal(fit.removed, 1);
-            assert.equal(countsFromList(fit.cards).get('c_sara'), 1);
+            assert.equal(countsFromList(fit.cards).get('c_sara'), 2);
             assert.equal(validateDraft('AJA', fit.cards).ok, true, '外した後は作りかけとして保存できる');
             const fixed = [...fit.cards.map(e => ({ ...e })), ];
             fixed.find(e => e.cardId === other.cardId).count += 1;
@@ -303,7 +307,7 @@ try {
             assert.equal(saveDeckDraft({ name: '新しい', cls: 'AJA', cards: [] }).ok, true);
             // 他クラス専用・入れられないカードも外す
             const mixed = fitDeckToRules('AJA', [{ cardId: 'c_haruka', count: 2 }, { cardId: 'TOKEN_RICE', count: 1 }, { cardId: 'c_sara', count: 3 }]);
-            assert.deepEqual([mixed.removed, mixed.cards], [5, [{ cardId: 'c_sara', count: 1 }]]);
+            assert.deepEqual([mixed.removed, mixed.cards], [4, [{ cardId: 'c_sara', count: 2 }]]);
         }
 
         // 同じカードが 2 行に分かれた保存（validateDeck は許す）を開いても枚数が減らない

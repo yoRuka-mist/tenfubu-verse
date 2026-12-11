@@ -1,5 +1,5 @@
 import type { GameState, Player, Card, ClassType, BoardCard, GameAction, AbilityEffect, StampDefinition, StampId } from './types';
-import { CARD_POOL, RESTRICTED_CARDS, DECK_SIZE, MAX_COPIES, MAX_RESTRICTED_COPIES, RESTRICTED_COST } from './cardPool.ts';
+import { CARD_POOL, RESTRICTED_CARDS, LIMITED_COPIES, DECK_SIZE, MAX_COPIES, MAX_RESTRICTED_COPIES, RESTRICTED_COST } from './cardPool.ts';
 import { X1_CARDS } from './cardsX1.ts';
 // Unused imports from abilities removed to clear lints
 
@@ -1303,7 +1303,7 @@ export const AJA_DECK_TEMPLATE: { cardId: string, count: number }[] = [
     { cardId: 'c_azya', count: 3 },             // あじゃ
     { cardId: 'c_ruiyu', count: 2 },            // ルイ・ユー
     { cardId: 'c_y', count: 2 },                // Y
-    { cardId: 'c_sara', count: 1 },             // sara（制限カード）
+    { cardId: 'c_sara', count: 1 },             // sara（2 枚まで）
     { cardId: 'c_urara', count: 3 },            // ウララ
     { cardId: 'c_yunagi', count: 3 },           // ゆうなぎ
     { cardId: 'c_tsubumaru', count: 3 },        // つぶまる
@@ -1513,7 +1513,7 @@ function getPassiveJapaneseName(passive: string): string {
 }
 
 // ===== デッキの決まり（Ver 2.0 デッキ構築） =====
-// ちょうど DECK_SIZE 枚、同じカードは MAX_COPIES 枚まで、制限カード（コスト 10 と RESTRICTED_CARDS）は 1 枚まで。
+// ちょうど DECK_SIZE 枚、同じカードは MAX_COPIES 枚まで、制限カード（コスト 10 と RESTRICTED_CARDS）は 1 枚まで、LIMITED_COPIES は表の枚数まで。
 // 入れられるのは cardPool.ts の表に載っている自クラス専用と NEUTRAL のカードだけ。
 export type DeckList = { cardId: string; count: number }[];
 
@@ -1541,7 +1541,8 @@ export function getDeckLimit(cardId: string): number {
     if (typeof cardId !== 'string' || !Object.prototype.hasOwnProperty.call(CARD_POOL, cardId)) return 0;
     const def = findCardById(cardId);
     if (!def) return 0;
-    return def.cost >= RESTRICTED_COST || RESTRICTED_CARDS.includes(cardId) ? MAX_RESTRICTED_COPIES : MAX_COPIES;
+    if (def.cost >= RESTRICTED_COST || RESTRICTED_CARDS.includes(cardId)) return MAX_RESTRICTED_COPIES;
+    return Object.prototype.hasOwnProperty.call(LIMITED_COPIES, cardId) ? LIMITED_COPIES[cardId] : MAX_COPIES;
 }
 
 // デッキリストの検証（保存・通信で受け取ったリストにも使うので、形が壊れていても投げない）
@@ -1573,7 +1574,7 @@ export function validateDeck(cls: ClassType, list: unknown): { ok: boolean; erro
         } else {
             const limit = getDeckLimit(cardId);
             if (count > limit) {
-                errors.push(limit === MAX_RESTRICTED_COPIES
+                errors.push(limit < MAX_COPIES
                     ? `${label}は制限カードなので${limit}枚までです（今は${count}枚）。`
                     : `${label}は${limit}枚までです（今は${count}枚）。`);
             }

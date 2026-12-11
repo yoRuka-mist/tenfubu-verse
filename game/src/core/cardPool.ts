@@ -100,12 +100,16 @@ export const CARD_POOL: Readonly<Record<string, CardAffiliation>> = {
 
 // 制限カード（デッキに 1 枚まで）。コスト 10 のカードは自動で制限カードになるので、ここにはそれ以外を足す。
 export const RESTRICTED_CARDS: readonly string[] = [
-    'c_sara',               // sara（7 コストでランダム 2 体破壊。11 ターン以降の「すみませんが、これで終わりです。」）
     'x1_tsubumaru_hamuou',  // 〈ハム王〉つぶまる（ハムチャン 3 体。人の姿の超進化の疾走と重なる）
 ];
 
 export const DECK_SIZE = 40;
 export const MAX_COPIES = 3;
 export const MAX_RESTRICTED_COPIES = 1;
+// 2 枚までのカード（12-11 決定）。制限カード（1 枚まで）より軽い枠
+export const LIMITED_COPIES: Readonly<Record<string, number>> = {
+    c_sara: 2,              // sara（7 コストでランダム 2 体破壊。11 ターン以降の「すみませんが、これで終わりです。」）
+    c_ruiyu: 2,             // ルイ・ユー
+};
 // コストがこれ以上のカードは制限カード
 export const RESTRICTED_COST = 10;

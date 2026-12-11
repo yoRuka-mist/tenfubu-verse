@@ -283,7 +283,7 @@ export const DeckBuilderScreen: React.FC<{
                         <div className="v-tags">
                             {shownInPool && <span className={`v-tag${isClassCard(shown.id) ? ' cls' : ''}`}>{isClassCard(shown.id) ? info.name : '共通'}</span>}
                             <span className="v-tag"><Icon name={shown.type === 'FOLLOWER' ? 'follower' : 'spell'} />{shown.type === 'FOLLOWER' ? 'フォロワー' : 'スペル'}</span>
-                            {shownInPool && isRestricted(shown.id) && <span className="v-tag lim"><Icon name="lock" />制限 1 枚</span>}
+                            {shownInPool && isRestricted(shown.id) && <span className="v-tag lim"><Icon name="lock" />制限 {shownLimit} 枚</span>}
                             {isExpansion(shown) && <span className="v-tag ex">拡張</span>}
                             {!shownInPool && <span className="v-tag">デッキに入らないカード</span>}
                         </div>
