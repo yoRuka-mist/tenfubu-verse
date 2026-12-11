@@ -88,7 +88,7 @@ export const DeckBuilderScreen: React.FC<{
     const shown: Card | undefined = (viewId ? cardById(viewId) : undefined) ?? cardById(selId);
     const shownInPool = !!shown && poolIds.has(shown.id);
     const shownCount = shown ? counts.get(shown.id) ?? 0 : 0;
-    const shownLimit = shown && shownInPool ? getDeckLimit(shown.id) : 0;
+    const shownLimit = shown && shownInPool ? getDeckLimit(shown.id, cls) : 0;
 
     const visible = useMemo(() => {
         const text = query.trim().toLowerCase();
@@ -131,7 +131,7 @@ export const DeckBuilderScreen: React.FC<{
 
     const add = (cardId: string) => {
         if (!poolIds.has(cardId)) return;
-        if (!canAdd(counts, cardId, total)) {
+        if (!canAdd(counts, cardId, total, cls)) {
             setNope({ id: cardId, key: Date.now() });
             return;
         }
@@ -283,7 +283,7 @@ export const DeckBuilderScreen: React.FC<{
                         <div className="v-tags">
                             {shownInPool && <span className={`v-tag${isClassCard(shown.id) ? ' cls' : ''}`}>{isClassCard(shown.id) ? info.name : '共通'}</span>}
                             <span className="v-tag"><Icon name={shown.type === 'FOLLOWER' ? 'follower' : 'spell'} />{shown.type === 'FOLLOWER' ? 'フォロワー' : 'スペル'}</span>
-                            {shownInPool && isRestricted(shown.id) && <span className="v-tag lim"><Icon name="lock" />制限 {shownLimit} 枚</span>}
+                            {shownInPool && isRestricted(shown.id, cls) && <span className="v-tag lim"><Icon name="lock" />制限 {shownLimit} 枚</span>}
                             {shown.tags?.map(tag => <span key={tag} className="v-tag kw">{tagLabel(tag)}</span>)}
                             {isExpansion(shown) && <span className="v-tag ex">拡張</span>}
                             {!shownInPool && <span className="v-tag">デッキに入らないカード</span>}
@@ -306,8 +306,8 @@ export const DeckBuilderScreen: React.FC<{
                             <button type="button" className="v-btn cl" onClick={() => { setDetailOpen(false); setViewId(null); }}>とじる</button>
                             <button type="button" className="v-btn mi" aria-label="1 枚抜く" disabled={!shownInPool || shownCount === 0} onClick={() => remove(shown.id)}><Icon name="minus" /></button>
                             <div className="v-pips">{shownInPool && pips(shownLimit, shownCount, true)}</div>
-                            <button type="button" className={`v-btn pl${shownInPool && canAdd(counts, shown.id, total) ? ' lit' : ''}`} aria-label="1 枚入れる"
-                                disabled={!shownInPool || !canAdd(counts, shown.id, total)} onClick={() => add(shown.id)}><Icon name="plus" /></button>
+                            <button type="button" className={`v-btn pl${shownInPool && canAdd(counts, shown.id, total, cls) ? ' lit' : ''}`} aria-label="1 枚入れる"
+                                disabled={!shownInPool || !canAdd(counts, shown.id, total, cls)} onClick={() => add(shown.id)}><Icon name="plus" /></button>
                         </div>
                     </>}
                 </section>
@@ -348,7 +348,7 @@ export const DeckBuilderScreen: React.FC<{
                         <div className="v-gridin">
                             {visible.map(card => {
                                 const have = counts.get(card.id) ?? 0;
-                                const limit = getDeckLimit(card.id);
+                                const limit = getDeckLimit(card.id, cls);
                                 const shake = nope?.id === card.id;
                                 return (
                                     <div key={shake ? `${card.id}${nope.key}` : card.id} data-card={card.id}
@@ -392,7 +392,7 @@ export const DeckBuilderScreen: React.FC<{
                                 <div className="th" style={{ backgroundImage: `url(${assetUrl(cardImage(card))})` }} />
                                 <div className="v-cost">{card.cost}</div>
                                 <div className="nm">{card.name}</div>
-                                {isRestricted(card.id) && <Icon name="lock" className="lk" />}
+                                {isRestricted(card.id, cls) && <Icon name="lock" className="lk" />}
                                 <div className="n t"><span key={count}>×{count}</span></div>
                             </button>
                         ))}

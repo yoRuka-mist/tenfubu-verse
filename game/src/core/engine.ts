@@ -1,5 +1,5 @@
 import type { GameState, Player, Card, ClassType, BoardCard, GameAction, AbilityEffect, StampDefinition, StampId } from './types';
-import { CARD_POOL, RESTRICTED_CARDS, LIMITED_COPIES, DECK_SIZE, MAX_COPIES, MAX_RESTRICTED_COPIES, RESTRICTED_COST } from './cardPool.ts';
+import { CARD_POOL, RESTRICTED_CARDS, LIMITED_COPIES, CLASS_COPY_LIMITS, DECK_SIZE, MAX_COPIES, MAX_RESTRICTED_COPIES, RESTRICTED_COST } from './cardPool.ts';
 import { X1_CARDS } from './cardsX1.ts';
 // Unused imports from abilities removed to clear lints
 
@@ -1321,7 +1321,7 @@ export const AJA_DECK_TEMPLATE: { cardId: string, count: number }[] = [
 
 export const YORUKA_DECK_TEMPLATE: { cardId: string, count: number }[] = [
     { cardId: 'c_yoruka', count: 3 },           // yoRuka
-    { cardId: 'c_y', count: 3 },                // Y
+    { cardId: 'c_y', count: 3 },                // Y（yoRuka のデッキだけ 3 枚まで）
     { cardId: 'c_haruka', count: 3 },           // 遙
     { cardId: 'c_yuka', count: 3 },             // 悠霞
     { cardId: 'c_setsuna', count: 3 },          // 刹那
@@ -1536,12 +1536,14 @@ export function getDefaultDeck(cls: ClassType): DeckList {
     return (isDeckClass(cls) ? DECK_TEMPLATES[cls] : YORUKA_DECK_TEMPLATE).map(entry => ({ ...entry }));
 }
 
-// デッキに入れられる枚数の上限（入れられないカードは 0）
-export function getDeckLimit(cardId: string): number {
+// デッキに入れられる枚数の上限（入れられないカードは 0）。cls を渡すと、そのクラスの例外（CLASS_COPY_LIMITS）も見る
+export function getDeckLimit(cardId: string, cls?: ClassType): number {
     if (typeof cardId !== 'string' || !Object.prototype.hasOwnProperty.call(CARD_POOL, cardId)) return 0;
     const def = findCardById(cardId);
     if (!def) return 0;
     if (def.cost >= RESTRICTED_COST || RESTRICTED_CARDS.includes(cardId)) return MAX_RESTRICTED_COPIES;
+    const byClass = cls && Object.prototype.hasOwnProperty.call(CLASS_COPY_LIMITS, cardId) ? CLASS_COPY_LIMITS[cardId][cls] : undefined;
+    if (byClass !== undefined) return byClass;
     return Object.prototype.hasOwnProperty.call(LIMITED_COPIES, cardId) ? LIMITED_COPIES[cardId] : MAX_COPIES;
 }
 
@@ -1572,7 +1574,7 @@ export function validateDeck(cls: ClassType, list: unknown): { ok: boolean; erro
         } else if (affiliation !== 'NEUTRAL' && affiliation !== cls) {
             errors.push(`${label}は${CLASS_LABELS[affiliation]}専用のカードです。`);
         } else {
-            const limit = getDeckLimit(cardId);
+            const limit = getDeckLimit(cardId, cls);
             if (count > limit) {
                 errors.push(limit < MAX_COPIES
                     ? `${label}は制限カードなので${limit}枚までです（今は${count}枚）。`

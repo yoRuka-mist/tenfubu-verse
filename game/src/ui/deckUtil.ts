@@ -25,7 +25,7 @@ export function poolFor(cls: ClassType): Card[] {
 
 export const isClassCard = (cardId: string): boolean => CARD_POOL[cardId] !== undefined && CARD_POOL[cardId] !== 'NEUTRAL';
 // 3 枚より少ない上限のカード（1 枚まで・2 枚まで）
-export const isRestricted = (cardId: string): boolean => { const n = getDeckLimit(cardId); return n > 0 && n < 3; };
+export const isRestricted = (cardId: string, cls?: ClassType): boolean => { const n = getDeckLimit(cardId, cls); return n > 0 && n < 3; };
 
 export interface DeckSummary {
     count: number;
@@ -68,8 +68,8 @@ export function sortedEntries(cards: DeckList): { card: Card; count: number }[] 
 }
 
 /** あと 1 枚入れられるか */
-export function canAdd(counts: ReadonlyMap<string, number>, cardId: string, total: number): boolean {
-    return total < DECK_SIZE && (counts.get(cardId) ?? 0) < getDeckLimit(cardId);
+export function canAdd(counts: ReadonlyMap<string, number>, cardId: string, total: number, cls?: ClassType): boolean {
+    return total < DECK_SIZE && (counts.get(cardId) ?? 0) < getDeckLimit(cardId, cls);
 }
 
 /** 対戦で使われるデッキ（そのクラスの「使うデッキ」。選んでいなければ既定） */
@@ -103,7 +103,7 @@ export function fitDeckToRules(cls: ClassType, cards: DeckList): { cards: DeckLi
     const fitted: DeckList = [];
     for (const [cardId, count] of countsFromList(cards)) {
         const affiliation = Object.prototype.hasOwnProperty.call(CARD_POOL, cardId) ? CARD_POOL[cardId] : undefined;
-        const allowed = affiliation === cls || affiliation === 'NEUTRAL' ? Math.min(count, getDeckLimit(cardId), DECK_SIZE - total) : 0;
+        const allowed = affiliation === cls || affiliation === 'NEUTRAL' ? Math.min(count, getDeckLimit(cardId, cls), DECK_SIZE - total) : 0;
         removed += count - allowed;
         total += allowed;
         if (allowed > 0) fitted.push({ cardId, count: allowed });

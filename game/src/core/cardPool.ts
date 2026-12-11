@@ -116,6 +116,11 @@ export const MAX_RESTRICTED_COPIES = 1;
 export const LIMITED_COPIES: Readonly<Record<string, number>> = {
     c_sara: 2,              // sara（7 コストでランダム 2 体破壊。11 ターン以降の「すみませんが、これで終わりです。」）
     c_ruiyu: 2,             // ルイ・ユー
+    c_y: 2,                 // Y（yoRuka のデッキだけ 3 枚まで。CLASS_COPY_LIMITS）
+};
+// クラスごとの上限の例外（そのクラスのデッキでは、こちらの枚数まで入れてよい）
+export const CLASS_COPY_LIMITS: Readonly<Record<string, Partial<Record<ClassType, number>>>> = {
+    c_y: { YORUKA: 3 },     // Y は yoRuka のデッキだけ 3 枚（12-11 決定）
 };
 // コストがこれ以上のカードは制限カード
 export const RESTRICTED_COST = 10;

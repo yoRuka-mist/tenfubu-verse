@@ -193,7 +193,7 @@ export function validateDraft(cls: ClassType, list: unknown): { ok: boolean; err
         total += count;
         const affiliation = Object.prototype.hasOwnProperty.call(CARD_POOL, cardId) ? CARD_POOL[cardId] : undefined;
         if (!affiliation || (affiliation !== 'NEUTRAL' && affiliation !== cls)) errors.push(`${cardId} はこのデッキに入れられません。`);
-        else if (count > getDeckLimit(cardId)) errors.push(`${cardId} は${getDeckLimit(cardId)}枚までです。`);
+        else if (count > getDeckLimit(cardId, cls)) errors.push(`${cardId} は${getDeckLimit(cardId, cls)}枚までです。`);
     }
     if (total > DECK_SIZE) errors.push(`デッキは${DECK_SIZE}枚までです（今は${total}枚）。`);
     return { ok: errors.length === 0, errors };

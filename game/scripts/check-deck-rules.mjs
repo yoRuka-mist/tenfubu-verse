@@ -64,7 +64,9 @@ try {
     assert.deepEqual(x1Counts, { SENKA: 6, AJA: 6, YORUKA: 6, TSUBUMARU: 6, NEUTRAL: 6 });
 
     // --- getDeckLimit ---
-    assert.equal(getDeckLimit('c_y'), 3);
+    assert.equal(getDeckLimit('c_y'), 2, 'Y はふつう 2 枚まで');
+    assert.equal(getDeckLimit('c_y', 'YORUKA'), 3, 'Y は yoRuka のデッキだけ 3 枚');
+    for (const cls of ['SENKA', 'AJA', 'TSUBUMARU']) assert.equal(getDeckLimit('c_y', cls), 2, `Y は ${cls} では 2 枚`);
     assert.equal(getDeckLimit('c_yoruka'), 3);
     for (const id of ['s_final_cannon', 's_knuckle_four', 's_night_parade', 'c_kasuga', 's_animal_paradise']) assert.equal(getDeckLimit(id), 1, `コスト 10 は制限: ${id}`);
     for (const id of ['x1_tsubumaru_hamuou']) assert.equal(getDeckLimit(id), 1, `制限カード: ${id}`);
