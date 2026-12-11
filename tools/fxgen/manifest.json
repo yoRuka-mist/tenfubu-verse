@@ -6,7 +6,7 @@
   "rows": 3,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 158916
+  "bytes": 175874
  },
  "IMPACT": {
   "file": "impact.webp",
@@ -15,7 +15,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 326028
+  "bytes": 336952
  },
  "FIRE": {
   "file": "fire.webp",
@@ -24,7 +24,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 454284
+  "bytes": 449690
  },
  "SHOT": {
   "file": "shot.webp",
@@ -42,7 +42,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 623812
+  "bytes": 625526
  },
  "WATER": {
   "file": "water.webp",
@@ -69,7 +69,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 379368
+  "bytes": 377692
  },
  "RAY": {
   "file": "ray.webp",
@@ -78,7 +78,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 364302
+  "bytes": 378144
  },
  "BLUE_FIRE": {
   "file": "blue_fire.webp",
@@ -87,7 +87,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 462160
+  "bytes": 458042
  },
  "BITE": {
   "file": "bite.webp",
@@ -96,7 +96,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 388968
+  "bytes": 404550
  },
  "CLAW": {
   "file": "claw.webp",
@@ -141,7 +141,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 269420
+  "bytes": 272454
  },
  "MOMIJI_FIST": {
   "file": "momiji_fist.webp",
@@ -159,7 +159,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 140446
+  "bytes": 146658
  },
  "GUNFIRE": {
   "file": "gunfire.webp",
@@ -177,7 +177,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 227494
+  "bytes": 237672
  },
  "SPEAR": {
   "file": "spear.webp",
@@ -249,7 +249,7 @@
   "rows": 4,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 647012
+  "bytes": 677416
  },
  "SOUNDWAVE": {
   "file": "soundwave.webp",
@@ -294,7 +294,7 @@
   "rows": 5,
   "frameSize": 320,
   "fps": 30,
-  "bytes": 491346
+  "bytes": 487378
  },
  "SNOWSTORM": {
   "file": "snowstorm.webp",
