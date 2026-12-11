@@ -103,6 +103,12 @@ export const RESTRICTED_CARDS: readonly string[] = [
     'x1_tsubumaru_hamuou',  // 〈ハム王〉つぶまる（ハムチャン 3 体。人の姿の超進化の疾走と重なる）
 ];
 
+// カードのタグ（Card.tags）の表示名。表に無いタグはそのまま出す
+export const TAG_LABELS: Readonly<Record<string, string>> = {
+    Knuckler: 'ナックラー',
+};
+export const tagLabel = (tag: string): string => TAG_LABELS[tag] ?? tag;
+
 export const DECK_SIZE = 40;
 export const MAX_COPIES = 3;
 export const MAX_RESTRICTED_COPIES = 1;

@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { renderEffectText } from '../components/EffectText';
 import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, matchesCardFilter, defIdOf, multiSelectEffectOf, type DeckList } from '../core/engine';
+import { tagLabel } from '../core/cardPool';
 import { canConfirmSelection, canSkipSelection, isSelectionFull, pickCpuTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
 import { getActiveDeck } from '../core/deckStorage';
 import { PROTOCOL_VERSION } from '../network/types';
@@ -9769,6 +9770,20 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     }}>
                                         {selectedCard.card.name}
                                     </div>
+
+                                    {/* タグ（ナックラー等。場で付いたタグも含む） */}
+                                    {(selectedCard.card.tags?.length ?? 0) > 0 && (
+                                        <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 4 * scale, marginBottom: (isMobile ? 4 : 6) * scale }}>
+                                            {(selectedCard.card.tags as string[]).map((tag: string) => (
+                                                <span key={tag} style={{
+                                                    fontSize: `${0.72 * scale}rem`, fontWeight: 700, color: '#ffd9a0', letterSpacing: '.04em',
+                                                    padding: `${1 * scale}px ${8 * scale}px`, borderRadius: 999,
+                                                    background: 'linear-gradient(180deg, rgba(160,60,30,.55), rgba(90,25,15,.55))',
+                                                    border: '1px solid rgba(255,180,110,.75)', boxShadow: '0 0 6px rgba(255,140,60,.35)'
+                                                }}>{tagLabel(tag)}</span>
+                                            ))}
+                                        </div>
+                                    )}
 
                                     {/* Stats Row: Cost + Attack/Health */}
                                     <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: (isMobile ? 10 : 15) * scale, marginBottom: (isMobile ? 6 : 10) * scale }}>

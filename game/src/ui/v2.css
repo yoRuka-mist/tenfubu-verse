@@ -318,6 +318,7 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-tag { font-size: .74rem; padding: .12rem .6rem; border-radius: 1rem; background: rgba(0,0,0,.5); border: 1px solid rgba(232,200,119,.45); color: #e9dfc8; display: flex; align-items: center; gap: .25rem; white-space: nowrap; }
 .v-tag.cls { border-color: color-mix(in srgb, var(--cc) 70%, #fff); color: color-mix(in srgb, var(--cc) 45%, #fff); }
 .v-tag.lim { border-color: #ff8b95; color: #ffb3ba; } .v-tag svg { width: .85rem; height: .85rem; }
+.v-tag.kw { border-color: #ffb46e; color: #ffd9a0; background: linear-gradient(180deg, rgba(160,60,30,.55), rgba(90,25,15,.55)); box-shadow: 0 0 6px rgba(255,140,60,.3); }
 .v-fx { flex: 1; min-height: 0; overflow: auto; font-size: .92rem; line-height: 1.55; font-weight: 500; white-space: pre-wrap; padding: .6rem .7rem; border-radius: .5rem; background: rgba(0,0,0,.42); border: 1px solid rgba(255,255,255,.08);
     line-break: strict; word-break: normal; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: #c8933a transparent; }
 .v-fx .kw { color: #ffd98a; font-weight: 700; }

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Card } from '../core/types';
 import { getDeckLimit, type DeckList } from '../core/engine';
-import { DECK_SIZE } from '../core/cardPool';
+import { DECK_SIZE, tagLabel } from '../core/cardPool';
 import { deleteDeck, saveDeckDraft, DECK_NAME_MAX } from '../core/deckStorage';
 import { renderEffectText } from '../components/EffectText';
 import { CLASS_INFO, assetUrl, isPhoneLayout, useV2Rem } from '../ui/classInfo';
@@ -284,6 +284,7 @@ export const DeckBuilderScreen: React.FC<{
                             {shownInPool && <span className={`v-tag${isClassCard(shown.id) ? ' cls' : ''}`}>{isClassCard(shown.id) ? info.name : '共通'}</span>}
                             <span className="v-tag"><Icon name={shown.type === 'FOLLOWER' ? 'follower' : 'spell'} />{shown.type === 'FOLLOWER' ? 'フォロワー' : 'スペル'}</span>
                             {shownInPool && isRestricted(shown.id) && <span className="v-tag lim"><Icon name="lock" />制限 {shownLimit} 枚</span>}
+                            {shown.tags?.map(tag => <span key={tag} className="v-tag kw">{tagLabel(tag)}</span>)}
                             {isExpansion(shown) && <span className="v-tag ex">拡張</span>}
                             {!shownInPool && <span className="v-tag">デッキに入らないカード</span>}
                         </div>
