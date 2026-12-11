@@ -3,7 +3,7 @@ import type { Card } from '../core/types';
 import { getDeckLimit, type DeckList } from '../core/engine';
 import { DECK_SIZE, tagLabel } from '../core/cardPool';
 import { deleteDeck, saveDeckDraft, DECK_NAME_MAX } from '../core/deckStorage';
-import { renderEffectText } from '../components/EffectText';
+import { renderEffectText, KeywordNotes } from '../components/EffectText';
 import { CLASS_INFO, assetUrl, isPhoneLayout, useV2Rem } from '../ui/classInfo';
 import { canAdd, cardById, countsFromList, fitDeckToRules, cardImage, isClassCard, isExpansion, isRestricted, poolFor, sortedEntries, summarize } from '../ui/deckUtil';
 import { Curve } from '../ui/Curve';
@@ -290,6 +290,7 @@ export const DeckBuilderScreen: React.FC<{
                         </div>
                         <div className="v-fx">
                             {renderEffectText(shown.description, keywordInline)}
+                            <KeywordNotes description={shown.description} />
                             {shown.flavorText && <span className="flavor">{shown.flavorText}</span>}
                         </div>
                         {(related.length > 0 || viewId) && (

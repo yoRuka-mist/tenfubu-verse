@@ -28,3 +28,22 @@ export function renderEffectText(
         );
     });
 }
+
+
+// 条件の言葉の短い説明（説明文に出てくる物だけを、説明文の下に並べる）。似た条件の違いが分かるように書く
+const KEYWORD_NOTES: { word: string; note: string }[] = [
+    { word: 'ネクロマンス', note: 'ネクロマンス N：自分の墓地を N 枚使って発動（墓地は N 枚減る）' },
+    { word: '残夢', note: '残夢 N：自分の墓地が N 枚以上なら発動（墓地は減らない）' },
+    { word: '連携', note: '連携 N：このカード以外の自分のフォロワーが N 体以上いれば発動' },
+];
+
+/** 説明文に出てくる条件の言葉の説明。無ければ null */
+export function KeywordNotes({ description, style, className }: { description?: string; style?: React.CSSProperties; className?: string }): React.ReactElement | null {
+    const notes = KEYWORD_NOTES.filter(k => description?.includes(k.word));
+    if (notes.length === 0) return null;
+    return (
+        <div className={className} style={{ display: 'flex', flexDirection: 'column', gap: '.15em', marginTop: '.5em', paddingTop: '.4em', borderTop: '1px dashed rgba(255,255,255,.18)', fontSize: '.82em', lineHeight: 1.35, color: '#a9b4c8', whiteSpace: 'normal', ...style }}>
+            {notes.map(k => <span key={k.word}>{k.note}</span>)}
+        </div>
+    );
+}

@@ -1,5 +1,5 @@
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
-import { renderEffectText } from '../components/EffectText';
+import { renderEffectText, KeywordNotes } from '../components/EffectText';
 import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, matchesCardFilter, defIdOf, multiSelectEffectOf, type DeckList } from '../core/engine';
 import { tagLabel } from '../core/cardPool';
 import { canConfirmSelection, canSkipSelection, isSelectionFull, pickCpuTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
@@ -9839,6 +9839,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         paddingTop: 4 * scale
                                     }}>
                                         {renderEffectText(selectedCard.card.description || '', renderDescriptionWithCardLinks)}
+                                        <KeywordNotes description={selectedCard.card.description} />
                                     </div>
                                 </div>
 
