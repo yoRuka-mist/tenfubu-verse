@@ -1,6 +1,7 @@
 import type { GameState, Player, Card, ClassType, BoardCard, GameAction, AbilityEffect, StampDefinition, StampId } from './types';
-import { CARD_POOL, RESTRICTED_CARDS, LIMITED_COPIES, CLASS_COPY_LIMITS, DECK_SIZE, MAX_COPIES, MAX_RESTRICTED_COPIES, RESTRICTED_COST } from './cardPool.ts';
+import { CARD_POOL, cardClassesOf, RESTRICTED_CARDS, LIMITED_COPIES, CLASS_COPY_LIMITS, DECK_SIZE, MAX_COPIES, MAX_RESTRICTED_COPIES, RESTRICTED_COST } from './cardPool.ts';
 import { X1_CARDS } from './cardsX1.ts';
+import { GENEI_CARDS } from './cardsGenei.ts';
 // Unused imports from abilities removed to clear lints
 
 export const INITIAL_HP = 20;
@@ -24,7 +25,8 @@ export const getStampImagePath = (stampId: StampId, playerClass: ClassType): str
     const stamp = STAMP_DEFINITIONS.find(s => s.id === stampId);
     if (!stamp) return '';
     // AJA -> azya, SENKA -> senka, YORUKA -> yoruka, TSUBUMARU -> tsubumaru
-    const classFolder = playerClass === 'AJA' ? 'azya' : playerClass.toLowerCase();
+    // TODO: 幻影の陣（GENEI）専用のスタンプ画像を用意する（それまでは盞華のスタンプ）
+    const classFolder = playerClass === 'AJA' ? 'azya' : playerClass === 'GENEI' ? 'senka' : playerClass.toLowerCase();
     return `/stamps/${classFolder}/${stamp.filename}`;
 };
 
@@ -1229,7 +1231,9 @@ export const MOCK_CARDS: Card[] = [
         ]
     },
     // ===== 拡張 1 弾『天下布舞 弐ノ舞 -ニュージェネシス-』（cardsX1.ts） =====
-    ...X1_CARDS
+    ...X1_CARDS,
+    // ===== 幻影の陣（GENEI）のカード（cardsGenei.ts） =====
+    ...GENEI_CARDS
 ];
 
 // 定義の ID（defId）と所属パックを入れる。デッキ・生成・召喚のカードは定義を写して作るので、defId はどこでも残る
@@ -1356,6 +1360,27 @@ export const TSUBUMARU_DECK_TEMPLATE: { cardId: string, count: number }[] = [
     { cardId: 'c_panda', count: 3 },               // パンダ
     { cardId: 'c_kasuga', count: 1 },              // かすが
     { cardId: 'c_tsubumaru_human', count: 3 },     // つぶまる（人の姿）
+];
+
+// 幻影の陣: シートの 30 枚（双疾風 3・まささん 3・ユウリ-NT 3・ユウリ 3・幻影の陣 1・かすが 1・Y 2・つぶまる 3・ゆうなぎ 3・死んだらごめん。2・迅雷 3・ツカサ 3）
+// ＋自分のリーダーを削る分を補うニュートラル 10 枚（回復と除去のルイ・ユー、軽い除去の Mono・ありす、軽いドローの青ツバキ）
+export const GENEI_DECK_TEMPLATE: { cardId: string, count: number }[] = [
+    { cardId: 'c_soushippu', count: 3 },           // 双疾風
+    { cardId: 'c_masasan', count: 3 },             // まささん
+    { cardId: 'c_yuri_nt', count: 3 },             // ユウリ-NT
+    { cardId: 'c_yuri', count: 3 },                // ユウリ（あじゃ・幻影の陣の両方）
+    { cardId: 's_genei_jin', count: 1 },           // 幻影の陣
+    { cardId: 'c_kasuga', count: 1 },              // かすが
+    { cardId: 'c_y', count: 2 },                   // Y
+    { cardId: 'c_tsubumaru', count: 3 },           // つぶまる
+    { cardId: 'c_yunagi', count: 3 },              // ゆうなぎ（あじゃ・幻影の陣の両方）
+    { cardId: 's_shindara', count: 2 },            // 死んだらごめん。
+    { cardId: 'c_jinrai', count: 3 },              // 迅雷（仮）
+    { cardId: 'c_tsukasa', count: 3 },             // ツカサ（仮）
+    { cardId: 'c_ruiyu', count: 2 },               // ルイ・ユー（2 枚まで）
+    { cardId: 'c_mono', count: 3 },                // Mono
+    { cardId: 'c_blue_tsubaki', count: 3 },        // 青ツバキ
+    { cardId: 'c_alice', count: 2 },               // ありす
 ];
 
 // Helper to get card definition by ID or Name
@@ -1495,6 +1520,81 @@ function applyEnterBoardEffects(state: GameState, player: Player, card: BoardCar
     }
 }
 
+// ===== 幻影の陣の仕組み: 1度だけ耐える・ダメージの上限・リーダー効果 =====
+// リーダー効果（Player.leaderEffects の id）の説明文。画面（リーダーの所の表示・観戦）もここから引く
+export const LEADER_EFFECT_TEXT: Readonly<Record<string, string>> = {
+    hamuchan_storm: '自分のハムチャンが場に出た時、それは疾走を得る',
+    guts_once: '自分のリーダーの体力が0になるとき、1度だけ体力1で耐える。',
+    damage_cap_3: '自分のリーダーがダメージを受けるとき、3以上のダメージはすべて3になる。',
+    follower_face_double: '自分のフォロワーが相手のリーダーにダメージを与えるとき、そのダメージを2倍にする。',
+    end_turn_self_damage: '自分のリーダーは、自分のターン終了時に1ダメージを受ける。',
+};
+// フォロワーの被ダメ上限（DAMAGE_CAP。ユウリ-NT の進化後）・リーダーのダメージ上限（damage_cap_3）
+export const FOLLOWER_DAMAGE_CAP = 3;
+export const LEADER_DAMAGE_CAP_VALUE = 3;
+
+export const hasLeaderEffect = (player: Player | undefined, effectId: string): boolean =>
+    !!player?.leaderEffects?.some(effect => effect.id === effectId);
+
+/** フォロワーが受けるダメージの量（被ダメ上限を入れた後）。バリア・無効化は呼ぶ側で見る */
+export function cappedFollowerDamage(card: BoardCard, damage: number): number {
+    return card.passiveAbilities?.includes('DAMAGE_CAP') ? Math.min(damage, FOLLOWER_DAMAGE_CAP) : damage;
+}
+
+/**
+ * フォロワーにダメージを与える（どのダメージもここを通す）。被ダメ上限を入れて体力を減らし、
+ * ダメージで体力が 0 以下になったら「1度だけ体力1で耐える」（GUTS_ONCE）を使って体力 1 で残す。破壊効果・必殺はここを通らないので耐えない。
+ * describe があれば、耐えたログより先にダメージのログを出す。実際のダメージ量を返す
+ */
+function applyFollowerDamage(card: BoardCard, damage: number, logs: string[], describe?: (dealt: number) => string): number {
+    const dealt = cappedFollowerDamage(card, damage);
+    card.currentHealth -= dealt;
+    if (describe) logs.push(describe(dealt));
+    if (dealt > 0 && card.currentHealth <= 0 && card.passiveAbilities?.includes('GUTS_ONCE')) {
+        card.currentHealth = 1;
+        card.passiveAbilities = card.passiveAbilities.filter(passive => passive !== 'GUTS_ONCE');
+        logs.push(`${card.name} は体力1で耐えた！`);
+    }
+    return dealt;
+}
+
+/**
+ * リーダーにダメージを与える（効果・攻撃・リーダー効果のどれもここを通す）。順番:
+ * 2倍（doubler = ダメージを与えるフォロワーの持ち主。相手のリーダーへの時だけ渡す）→ シールド → 上限（LEADER_DAMAGE_CAP のフォロワーで 1・リーダー効果で 3）
+ * → 体力を減らす → 1度だけ耐える（guts_once）→ 決着。target は state.players の物か、ATTACK の写し（呼ぶ側の持っている物）
+ */
+function dealLeaderDamage(state: GameState, target: Player, targetPid: string, damage: number, sourceName: string,
+    options: { doubler?: Player; prefix?: string; who?: string } = {}): void {
+    const prefix = options.prefix ?? '';
+    const who = options.who ?? `${target.name} のリーダー`;
+    let amount = damage;
+    if (options.doubler && options.doubler !== target && hasLeaderEffect(options.doubler, 'follower_face_double') && amount > 0) {
+        amount *= 2;
+        state.logs.push(`${prefix}${sourceName} のダメージはリーダー効果で2倍になった！（${amount}）`);
+    }
+    if (target.leaderDamageShield) {
+        target.leaderDamageShield = false;
+        state.logs.push(`${prefix}${sourceName} は ${who} に ${amount} ダメージを与えようとしたが、シールドにより無効化された！`);
+        return;
+    }
+    let actual = amount;
+    if (target.board.some(c => c?.passiveAbilities?.includes('LEADER_DAMAGE_CAP'))) actual = Math.min(actual, 1);
+    if (hasLeaderEffect(target, 'damage_cap_3')) actual = Math.min(actual, LEADER_DAMAGE_CAP_VALUE);
+    target.hp -= actual;
+    state.logs.push(actual < amount
+        ? `${prefix}${sourceName} は ${who} に ${amount} ダメージを与えようとしたが、${actual}ダメージに軽減された`
+        : `${prefix}${sourceName} は ${who} に ${actual} ダメージを与えました`);
+    if (actual > 0 && target.hp <= 0 && hasLeaderEffect(target, 'guts_once')) {
+        target.hp = 1;
+        target.leaderEffects = (target.leaderEffects ?? []).filter(effect => effect.id !== 'guts_once');
+        state.logs.push(`${target.name} のリーダーは体力1で耐えた！`);
+    }
+    if (target.hp <= 0 && !state.winnerId) {
+        state.winnerId = getOpponentId(targetPid);
+        state.logs.push(`${target.name} のリーダーが倒れた！`);
+    }
+}
+
 // パッシブ能力を日本語に変換
 function getPassiveJapaneseName(passive: string): string {
     const passiveNames: Record<string, string> = {
@@ -1508,13 +1608,15 @@ function getPassiveJapaneseName(passive: string): string {
         'DOUBLE_ATTACK': 'ダブル',
         'IMMUNE_TO_FOLLOWER_DAMAGE': '耐性',
         'GUTS_MY_TURN': '根性',
+        'GUTS_ONCE': '「体力が0になるとき、1度だけ体力1で耐える。」',
+        'DAMAGE_CAP': '「受けるダメージは最大で3」',
     };
     return passiveNames[passive] || passive;
 }
 
 // ===== デッキの決まり（Ver 2.0 デッキ構築） =====
 // ちょうど DECK_SIZE 枚、同じカードは MAX_COPIES 枚まで、制限カード（コスト 10 と RESTRICTED_CARDS）は 1 枚まで、LIMITED_COPIES は表の枚数まで。
-// 入れられるのは cardPool.ts の表に載っている自クラス専用と NEUTRAL のカードだけ。
+// 入れられるのは cardPool.ts の表に載っている自クラス専用（複数所属なら、そのどれか）と NEUTRAL のカードだけ。
 export type DeckList = { cardId: string; count: number }[];
 
 const DECK_TEMPLATES: Record<ClassType, DeckList> = {
@@ -1522,9 +1624,10 @@ const DECK_TEMPLATES: Record<ClassType, DeckList> = {
     AJA: AJA_DECK_TEMPLATE,
     YORUKA: YORUKA_DECK_TEMPLATE,
     TSUBUMARU: TSUBUMARU_DECK_TEMPLATE,
+    GENEI: GENEI_DECK_TEMPLATE,
 };
 
-const CLASS_LABELS: Record<ClassType, string> = { SENKA: 'せんか', AJA: 'あじゃ', YORUKA: 'yoRuka', TSUBUMARU: 'つぶまる' };
+const CLASS_LABELS: Record<ClassType, string> = { SENKA: 'せんか', AJA: 'あじゃ', YORUKA: 'yoRuka', TSUBUMARU: 'つぶまる', GENEI: '幻影の陣' };
 
 const isDeckClass = (cls: unknown): cls is ClassType =>
     typeof cls === 'string' && Object.prototype.hasOwnProperty.call(DECK_TEMPLATES, cls);
@@ -1566,13 +1669,13 @@ export function validateDeck(cls: ClassType, list: unknown): { ok: boolean; erro
         total += count;
         const def = findCardById(cardId);
         const label = `「${def?.name ?? cardId}」`;
-        const affiliation = Object.prototype.hasOwnProperty.call(CARD_POOL, cardId) ? CARD_POOL[cardId] : undefined;
+        const affiliation = cardClassesOf(cardId);
         if (!def) {
             errors.push(`${label}は存在しないカードです。`);
         } else if (!affiliation) {
             errors.push(`${label}はデッキに入れられないカードです。`);
-        } else if (affiliation !== 'NEUTRAL' && affiliation !== cls) {
-            errors.push(`${label}は${CLASS_LABELS[affiliation]}専用のカードです。`);
+        } else if (affiliation !== 'NEUTRAL' && !affiliation.includes(cls)) {
+            errors.push(`${label}は${affiliation.map(c => CLASS_LABELS[c]).join('・')}専用のカードです。`);
         } else {
             const limit = getDeckLimit(cardId, cls);
             if (count > limit) {
@@ -1817,8 +1920,7 @@ function processSingleEffect(
                         target.hasBarrier = false;
                         newState.logs.push(`${target.name} のバリアがダメージを無効化しました`);
                     } else {
-                        target.currentHealth -= damage;
-                        newState.logs.push(`${sourceCard.name} は ${target.name} に ${damage} ダメージを与えました`);
+                        applyFollowerDamage(target, damage, newState.logs, dealt => `${sourceCard.name} は ${target.name} に ${dealt} ダメージを与えました`);
 
                         if (target.currentHealth <= 0) {
                             target.currentHealth = Math.min(0, target.currentHealth);
@@ -1831,29 +1933,12 @@ function processSingleEffect(
                     }
                 }
             } else if (effect.targetType === 'OPPONENT') {
-                const opponent = newState.players[opponentId];
-
-                // Check for one-time leader damage shield first
-                if (opponent.leaderDamageShield) {
-                    opponent.leaderDamageShield = false;
-                    newState.logs.push(`${sourceCard.name} は相手リーダーに ${damage} ダメージを与えようとしたが、シールドにより無効化された！`);
-                } else {
-                    // Check if opponent has a follower with LEADER_DAMAGE_CAP on board
-                    const hasLeaderDamageCap = opponent.board.some(c => c?.passiveAbilities?.includes('LEADER_DAMAGE_CAP'));
-                    const actualDamage = hasLeaderDamageCap ? Math.min(damage, 1) : damage;
-                    opponent.hp -= actualDamage;
-                    if (hasLeaderDamageCap && damage > 1) {
-                        newState.logs.push(`${sourceCard.name} は相手リーダーに ${damage} ダメージを与えようとしたが、1ダメージに軽減された`);
-                    } else {
-                        newState.logs.push(`${sourceCard.name} は相手リーダーに ${actualDamage} ダメージを与えました`);
-                    }
-
-                    // CRITICAL FIX: Check for win condition after leader damage from card effects
-                    if (opponent.hp <= 0) {
-                        newState.winnerId = sourcePlayerId;
-                        newState.logs.push(`${opponent.name} のリーダーが倒れた！`);
-                    }
-                }
+                // フォロワーの効果（ファンファーレ・ラストワード等）で相手のリーダーに与えるダメージは「自分のフォロワーが与える」に入る（2倍の判定）
+                dealLeaderDamage(newState, newState.players[opponentId], opponentId, damage, sourceCard.name,
+                    { doubler: sourceCard.type === 'FOLLOWER' ? newState.players[sourcePlayerId] : undefined, who: '相手リーダー' });
+            } else if (effect.targetType === 'SELF') {
+                // 自分のリーダーへのダメージ（ユウリ-NT・まささん・迅雷）
+                dealLeaderDamage(newState, newState.players[sourcePlayerId], sourcePlayerId, damage, sourceCard.name);
             }
             break;
         }
@@ -1880,7 +1965,7 @@ function processSingleEffect(
                             c.hasBarrier = false;
                             newState.logs.push(`${c.name} のバリアが範囲ダメージを無効化した！`);
                         } else {
-                            c.currentHealth -= damage;
+                            applyFollowerDamage(c, damage, newState.logs);
                         }
                     }
                 });
@@ -2192,8 +2277,7 @@ function processSingleEffect(
                     target.hasBarrier = false;
                     newState.logs.push(`${target.name} のバリアがダメージを無効化しました`);
                 } else {
-                    target.currentHealth -= damage;
-                    newState.logs.push(`${sourceCard.name} は ${target.name} に ${damage} ダメージを与えました`);
+                    applyFollowerDamage(target, damage, newState.logs, dealt => `${sourceCard.name} は ${target.name} に ${dealt} ダメージを与えました`);
                 }
                 if (target.currentHealth <= 0) {
                     target.currentHealth = 0;
@@ -2262,8 +2346,7 @@ function processSingleEffect(
                     newState.logs.push(`${target.name} のバリアがダメージを無効化しました`);
                     return true; // バリアは消費されたが、対象は生存
                 } else {
-                    target.currentHealth -= damage;
-                    newState.logs.push(`${sourceCard.name} は ${target.name} に ${damage} ダメージを与えました`);
+                    applyFollowerDamage(target, damage, newState.logs, dealt => `${sourceCard.name} は ${target.name} に ${dealt} ダメージを与えました`);
                 }
                 if (target.currentHealth <= 0) {
                     target.currentHealth = 0;
@@ -2312,7 +2395,19 @@ function processSingleEffect(
                 opponent.maxHp = value;
                 if (opponent.hp > value) opponent.hp = value;
                 // newState.logs.push(`相手リーダーの最大HPが ${value} になった！`);
+            } else if (effect.targetType === 'SELF') {
+                const self = newState.players[sourcePlayerId];
+                self.maxHp = value;
+                if (self.hp > value) self.hp = value;
+                newState.logs.push(`${self.name} のリーダーの体力の最大値が ${value} になった`);
             }
+            break;
+        }
+        case 'SET_LEADER_HP': {
+            // リーダーの体力を N にする（最大値まで。回復ではないので「回復するたび」は動かない）
+            const target = newState.players[effect.targetType === 'OPPONENT' ? opponentId : sourcePlayerId];
+            target.hp = Math.min(target.maxHp, effect.value ?? target.hp);
+            newState.logs.push(`${target.name} のリーダーの体力が ${target.hp} になった`);
             break;
         }
         case 'SUMMON_CARD': {
@@ -2339,6 +2434,9 @@ function processSingleEffect(
                         passiveAbilities: template.passiveAbilities ? [...template.passiveAbilities] : [],
                         hadStealth: template.passiveAbilities?.includes('STEALTH') ?? false // 隠密持ちは守護無視効果を永続化
                     };
+                    // targetPassive: 出したフォロワーがその能力を得る（幻影の陣の「1度だけ耐える」）
+                    if (effect.targetPassive === 'BARRIER') newCard.hasBarrier = true;
+                    else if (effect.targetPassive && !newCard.passiveAbilities!.includes(effect.targetPassive)) newCard.passiveAbilities!.push(effect.targetPassive);
 
                     applyEnterBoardEffects(newState, player, newCard);
                     player.board.push(newCard);
@@ -2999,11 +3097,9 @@ function processSingleEffect(
                 if (!player.leaderEffects) player.leaderEffects = [];
                 // 重複チェック
                 if (!player.leaderEffects.find(e => e.id === effectId)) {
-                    let desc = '';
-                    if (effectId === 'hamuchan_storm') {
-                        desc = '自分のハムチャンが場に出た時、それは疾走を得る';
-                    }
-                    player.leaderEffects.push({ id: effectId, description: desc });
+                    const desc = LEADER_EFFECT_TEXT[effectId] ?? '';
+                    // 新しい配列にする（前の状態と配列を共有しているので、書き換えない）
+                    player.leaderEffects = [...player.leaderEffects, { id: effectId, description: desc }];
                     newState.logs.push(`${player.name} のリーダーは「${desc}」を得た！`);
 
                     // hamuchan_storm: 場に既にいるハムチャンにも疾走を付与
@@ -3050,8 +3146,7 @@ function processSingleEffect(
                         target.hasBarrier = false;
                         newState.logs.push(`${target.name} のバリアがダメージを無効化しました`);
                     } else {
-                        target.currentHealth -= damage;
-                        newState.logs.push(`${sourceCard.name} は ${target.name} に ${damage} ダメージを与えました`);
+                        applyFollowerDamage(target, damage, newState.logs, dealt => `${sourceCard.name} は ${target.name} に ${dealt} ダメージを与えました`);
                     }
                     if (target.currentHealth <= 0) {
                         target.currentHealth = 0;
@@ -3255,6 +3350,12 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             // コンボカウンターリセット（ターン終了時）
             currentPlayer.comboCount = 0;
+
+            // リーダー効果「自分のターン終了時に1ダメージを受ける」（幻影の陣）。倒れたらターンを渡さずに終わる
+            if (hasLeaderEffect(currentPlayer, 'end_turn_self_damage')) {
+                dealLeaderDamage(newState, currentPlayer, activePlayerId, 1, 'リーダー効果');
+                if (newState.winnerId) return newState;
+            }
 
             // Trigger END_OF_TURN effects
             const newPendingEffects = [...(newState.pendingEffects || [])];
@@ -4062,22 +4163,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 const targetName = "相手リーダー";
                 newState.logs.push(`　${attacker.name} は ${targetName} を攻撃！`);
 
-                // Check for one-time leader damage shield first
-                if (defPlayer.leaderDamageShield) {
-                    defPlayer.leaderDamageShield = false;
-                    newState.logs.push(`　${attacker.name} は ${targetName} に ${damage} ダメージを与えようとしたが、シールドにより無効化された！`);
-                } else {
-                    // Check if defender has a follower with LEADER_DAMAGE_CAP on board
-                    const hasLeaderDamageCap = defPlayer.board.some(c => c?.passiveAbilities?.includes('LEADER_DAMAGE_CAP'));
-                    const actualDamage = hasLeaderDamageCap ? Math.min(damage, 1) : damage;
-                    defPlayer.hp -= actualDamage;
-                    if (hasLeaderDamageCap && damage > 1) {
-                        newState.logs.push(`　${attacker.name} は ${targetName} に ${damage} ダメージを与えようとしたが、1ダメージに軽減された！`);
-                    } else {
-                        newState.logs.push(`　${attacker.name} は ${targetName} に ${actualDamage} ダメージを与えました！`);
-                    }
-                    if (defPlayer.hp <= 0) newState.winnerId = action.playerId;
-                }
+                // シールド・上限・2倍（攻撃したフォロワーの持ち主のリーダー効果）・1度だけ耐える・決着
+                dealLeaderDamage(newState, defPlayer, isAttackerP1 ? 'p2' : 'p1', damage, attacker.name, { doubler: attPlayer, prefix: '　', who: targetName });
             } else {
                 const defender = defPlayer.board[targetIndex];
                 if (!defender) {
@@ -4099,10 +4186,11 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     defender.hasBarrier = false;
                     newState.logs.push(`　${defender.name} のバリアがダメージを無効化しました！`);
                 } else {
+                    actualDamage = cappedFollowerDamage(defender, actualDamage);
                     newState.logs.push(`　${attacker.name} は ${defender.name} に ${actualDamage} ダメージを与えました`);
                 }
 
-                defender.currentHealth -= actualDamage;
+                applyFollowerDamage(defender, actualDamage, newState.logs);
 
                 // 必殺(BANE)チェック: 攻撃者が必殺を持っている場合、即死（効果による破壊扱い）
                 // 白ツバキの無効化やバリアを貫通する（ダメージが0でも発動）
@@ -4133,10 +4221,11 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     attacker.hasBarrier = false;
                     newState.logs.push(`　${attacker.name} のバリアが反撃ダメージを無効化しました！`);
                 } else if (counterDamage > 0) {
+                    counterDamage = cappedFollowerDamage(attacker, counterDamage);
                     newState.logs.push(`　${defender.name} は ${attacker.name} に ${counterDamage} ダメージを与え返しました`);
                 }
 
-                attacker.currentHealth -= counterDamage;
+                applyFollowerDamage(attacker, counterDamage, newState.logs);
 
                 // GUTS_MY_TURN: 自分のターン中、致死ダメージを受けた時に1で耐える（毎回発動）
                 const attOwnerId = isAttackerP1 ? 'p1' : 'p2';

@@ -79,6 +79,8 @@ type TrialResult = {
 };
 
 const CLASSES: ClassType[] = ['SENKA', 'AJA', 'YORUKA'];
+// --p1Class / --p2Class で指定できるクラス（既定の総当たりは CLASSES のまま）
+const ARG_CLASSES: ClassType[] = [...CLASSES, 'TSUBUMARU', 'GENEI'];
 const MAJOR_EVENT_KEYWORDS = ['盞華', '白ツバキ', '天下布舞・ファイナルキャノン', 'Y', 'あじゃ', '勝利'];
 const BURST_SEARCH_TOP_K = 6;
 const DEFAULT_WEIGHTS: Weights = {
@@ -133,8 +135,8 @@ function parseArgs(): Args {
     mode: (get('mode', 'selfplay') as Args['mode']),
     trials: Number(get('trials', '24')),
     gamesPerTrial: Number(get('gamesPerTrial', '2000')),
-    p1Class: p1 && CLASSES.includes(p1) ? p1 : undefined,
-    p2Class: p2 && CLASSES.includes(p2) ? p2 : undefined,
+    p1Class: p1 && ARG_CLASSES.includes(p1) ? p1 : undefined,
+    p2Class: p2 && ARG_CLASSES.includes(p2) ? p2 : undefined,
     weights: parseWeights(getOpt('weights')),
   };
 }

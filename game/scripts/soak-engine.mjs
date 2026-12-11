@@ -42,6 +42,11 @@ const X1_DECKS = {
         swap('TSUBUMARU', { c_ruiyu: 2, s_3cats: 3, c_y: 1 }, { x1_tsubumaru_oyabun: 3, x1_ikirin_totsugeki: 2, x1_tsubumaru_hamuou: 1 }), // 軍団型
         swap('TSUBUMARU', { s_3cats: 3, c_tsulion: 2 }, { x1_tsubumaru_osakini: 3, x1_panda_okawari: 1, x1_gorilla_drumming: 1 }), // 早退型
     ],
+    // 幻影の陣: 拡張のカードは NEUTRAL だけ入れられる
+    GENEI: [
+        swap('GENEI', { c_alice: 2, c_blue_tsubaki: 1 }, { x1_manary_ashiyu: 2, x1_alice_renkin: 1 }),
+        swap('GENEI', { c_mono: 2, c_ruiyu: 1 }, { x1_mono_jusou: 2, x1_kasuga_setchu: 1 }),
+    ],
 };
 for (const [cls, decks] of Object.entries(X1_DECKS)) {
     for (const deck of decks) assert.deepEqual(validateDeck(cls, deck), { ok: true, errors: [] }, `拡張入りのデッキが合格: ${cls}`);
@@ -50,8 +55,8 @@ for (const [cls, decks] of Object.entries(X1_DECKS)) {
 const deckFor = (cls, variant) => variant === 0 ? undefined : X1_DECKS[cls][variant - 1];
 const x1Ids = MOCK_CARDS.filter(c => c.pack === 'X1').map(c => c.id);
 
-// 4 クラスの総当たり（i % 4 と floor(i / 4) % 4 で 16 通りを順に回す）
-const classes = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU'];
+// 5 クラスの総当たり（i % 5 と floor(i / 5) % 5 で 25 通りを順に回す）
+const classes = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'];
 const total = Number(process.argv[2] ?? 400);
 assert.ok(Number.isSafeInteger(total) && total > 0);
 const stats = {
@@ -63,8 +68,12 @@ const stats = {
     x1Games: 0, onAttack: 0, onLeaderHeal: 0, allyCountHit: 0,
     // 山札切れ（ドローできずに負け）で決着した試合
     deckOuts: 0,
+    // 幻影の陣: 1 度だけ耐えた回数（フォロワー・リーダー）、2 倍になった回数
+    gutsOnce: 0, leaderGuts: 0, faceDouble: 0,
 };
 const x1Played = new Set();
+const geneiPlayed = new Set();
+const geneiIds = ['c_soushippu', 'c_masasan', 'c_yuri_nt', 'TOKEN_SHINANAIYO', 's_shindara', 's_genei_jin', 'c_jinrai', 'c_tsukasa'];
 // 決着した試合を数える（山札切れは理由も確かめる: 負けた側は本当に山札が 0 枚）
 function finish(state) {
     if (state.winReason === 'DECK_OUT') {
@@ -163,8 +172,12 @@ function play(seed, p1Class, p2Class, p1First, mirrored, variant = 0) {
         if (action.type === 'PLAY_CARD') {
             const card = before.hand.find(c => c.instanceId === action.payload.instanceId);
             if (card?.pack === 'X1' && !now.hand.some(c => c.instanceId === card.instanceId)) x1Played.add(card.defId);
+            if (geneiIds.includes(card?.defId) && !now.hand.some(c => c.instanceId === card.instanceId)) geneiPlayed.add(card.defId);
         }
         const newLogs = after.logs.slice(state.logs.length);
+        stats.gutsOnce += newLogs.filter(line => /^.+ は体力1で耐えた！$/.test(line)).length;
+        stats.leaderGuts += newLogs.filter(line => line.endsWith('のリーダーは体力1で耐えた！')).length;
+        stats.faceDouble += newLogs.filter(line => line.includes('リーダー効果で2倍になった')).length;
         stats.onAttack += newLogs.filter(line => line.includes('の攻撃時の効果！')).length;
         if (after.players.p1.board.concat(after.players.p2.board).some(c => c?.triggers?.some(t => t.trigger === 'ON_LEADER_HEAL')) &&
             newLogs.some(line => line.includes('HP回復しました'))) stats.onLeaderHeal++;
@@ -362,6 +375,9 @@ if (total >= 200) {
     const unplayed = x1Ids.filter(id => !x1Played.has(id));
     if (unplayed.length) failures.push({ cause: 'x1 cards never played: ' + unplayed.join(', ') });
     if (!stats.onAttack || !stats.onLeaderHeal || !stats.allyCountHit) failures.push({ cause: 'x1 mechanics were not exercised' });
+    const geneiUnplayed = geneiIds.filter(id => !geneiPlayed.has(id));
+    if (geneiUnplayed.length) failures.push({ cause: 'genei cards never played: ' + geneiUnplayed.join(', ') });
+    if (!stats.gutsOnce) failures.push({ cause: 'genei guts was not exercised' });
 }
-console.log(JSON.stringify({ games: total, classPairs: classPairs.size, ...stats, x1CardsPlayed: x1Played.size, stalls: failures.length, failures }, null, 2));
+console.log(JSON.stringify({ games: total, classPairs: classPairs.size, ...stats, x1CardsPlayed: x1Played.size, geneiCardsPlayed: geneiPlayed.size, stalls: failures.length, failures }, null, 2));
 if (failures.length) process.exitCode = 1;

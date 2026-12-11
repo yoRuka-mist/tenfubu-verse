@@ -1,4 +1,4 @@
-export type ClassType = 'SENKA' | 'AJA' | 'YORUKA' | 'TSUBUMARU';
+export type ClassType = 'SENKA' | 'AJA' | 'YORUKA' | 'TSUBUMARU' | 'GENEI';
 
 export type AIDifficulty = 'EASY' | 'NORMAL' | 'HARD';
 
@@ -15,7 +15,7 @@ export interface AudioSettings {
 export type CardType = 'FOLLOWER' | 'SPELL';
 
 // Card Abilities
-export type PassiveAbility = 'WARD' | 'STORM' | 'RUSH' | 'BANE' | 'DOUBLE_ATTACK' | 'COST_REDUCTION' | 'STEALTH' | 'IMMUNE_TO_FOLLOWER_DAMAGE' | 'IMMUNE_TO_DAMAGE_MY_TURN' | 'BARRIER' | 'AURA' | 'LEADER_DAMAGE_CAP' | 'GUTS_MY_TURN'; // 守護, 疾走, 突進, 必殺, ダブル, 節約, 隠密, 交戦ダメ無効, 自ターン無敵, バリア, オーラ, リーダーダメージ上限, 根性(自ターン)
+export type PassiveAbility = 'WARD' | 'STORM' | 'RUSH' | 'BANE' | 'DOUBLE_ATTACK' | 'COST_REDUCTION' | 'STEALTH' | 'IMMUNE_TO_FOLLOWER_DAMAGE' | 'IMMUNE_TO_DAMAGE_MY_TURN' | 'BARRIER' | 'AURA' | 'LEADER_DAMAGE_CAP' | 'GUTS_MY_TURN' | 'GUTS_ONCE' | 'DAMAGE_CAP'; // 守護, 疾走, 突進, 必殺, ダブル, 節約, 隠密, 交戦ダメ無効, 自ターン無敵, バリア, オーラ, リーダーダメージ上限, 根性(自ターン), 1度だけ体力1で耐える, 受けるダメージは最大3
 export type TriggerType = 'FANFARE' | 'LAST_WORD' | 'EVOLVE' | 'SUPER_EVOLVE' | 'END_OF_TURN' | 'START_OF_TURN' | 'ON_ATTACK' | 'ON_LEADER_HEAL'; // ファンファーレ, ラストワード, 進化時, 超進化時, ターン終了時, ターン開始時, 攻撃時, 自分のリーダーが回復するたび
 
 export type EffectType =
@@ -26,7 +26,7 @@ export type EffectType =
     | 'SUMMON' | 'SUMMON_CARD' | 'SUMMON_CARD_RUSH' | 'SUMMON_CARD_BUFFED' | 'SUMMON_CARD_FILL_BOARD'
     | 'GRANT_PASSIVE'
     | 'DAMAGE' | 'SELECT_DAMAGE' | 'RANDOM_DAMAGE' | 'AOE_DAMAGE' | 'SELECT_DAMAGE_ALL' | 'DAMAGE_LEADER' | 'RANDOM_DAMAGE_BY_TURN'
-    | 'SET_MAX_HP'
+    | 'SET_MAX_HP' | 'SET_LEADER_HP' // 最大体力を N に（targetType OPPONENT・SELF）、リーダーの体力を N に（幻影の陣）
     | 'HEAL_LEADER' | 'HEAL_FOLLOWER' | 'BUFF_STATS' | 'GENERATE_CARD' | 'COST_REDUCTION' | 'CUSTOM' | 'RANDOM_SET_HP'
     | 'REDUCE_HAND_COST' | 'GRANT_LEADER_DAMAGE_SHIELD' | 'VISUAL_BUFF_ONLY'
     | 'RETURN_TO_HAND_SELF' | 'PP_RESTORE' | 'DRAW_UNTIL' | 'REDUCE_ALL_HAND_COST' | 'TRANSFORM' | 'GRANT_LEADER_EFFECT' | 'COMBO_BUFF_SELF' | 'RANDOM_DAMAGE_BY_HAND' // つぶまるデッキ用: バウンス(自), PP回復, N枚までドロー, 全手札コスト減, 変化, リーダー効果付与, コンボバフ, 手札枚数分ランダムダメージ
@@ -37,7 +37,7 @@ export interface AbilityEffect {
     value?: number; // X value (damage, count, etc)
     value2?: number; // Y value (optional second param)
     targetType?: 'SELF' | 'OPPONENT' | 'ALL_FOLLOWERS' | 'ALL_OTHER_FOLLOWERS' | 'RANDOM_FOLLOWER' | 'RANDOM_ENEMY_FOLLOWER' | 'SELECT_FOLLOWER' | 'SELECT_ALLY_FOLLOWER' | 'SELECT_OTHER_ALLY_FOLLOWER'; // More specific usage
-    targetPassive?: PassiveAbility; // For GRANT_PASSIVE
+    targetPassive?: PassiveAbility; // For GRANT_PASSIVE。SUMMON_CARD に付けると出したフォロワーがこの能力を得る
     targetCardId?: string; // For SUMMON
     targetTag?: string; // For GRANT_TAG
     // 条件。出した時（効果を並べる時）に判定: minTurn・combo・maxCombo・allyCount（このカード以外の自分のフォロワーの数）

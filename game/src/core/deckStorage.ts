@@ -1,6 +1,6 @@
 import type { ClassType } from './types';
 import { getDefaultDeck, getDeckLimit, validateDeck, type DeckList } from './engine.ts';
-import { CARD_POOL, DECK_SIZE } from './cardPool.ts';
+import { DECK_SIZE, isCardAllowedInClass } from './cardPool.ts';
 
 // ===== デッキの保存（Ver 2.0 デッキ構築・localStorage） =====
 // クラスごとに名前付きのデッキを MAX_DECKS_PER_CLASS 個まで保存し、クラスごとに「使うデッキ」を 1 つ選べる。
@@ -191,8 +191,7 @@ export function validateDraft(cls: ClassType, list: unknown): { ok: boolean; err
     let total = 0;
     for (const [cardId, count] of counts) {
         total += count;
-        const affiliation = Object.prototype.hasOwnProperty.call(CARD_POOL, cardId) ? CARD_POOL[cardId] : undefined;
-        if (!affiliation || (affiliation !== 'NEUTRAL' && affiliation !== cls)) errors.push(`${cardId} はこのデッキに入れられません。`);
+        if (!isCardAllowedInClass(cardId, cls)) errors.push(`${cardId} はこのデッキに入れられません。`);
         else if (count > getDeckLimit(cardId, cls)) errors.push(`${cardId} は${getDeckLimit(cardId, cls)}枚までです。`);
     }
     if (total > DECK_SIZE) errors.push(`デッキは${DECK_SIZE}枚までです（今は${total}枚）。`);
@@ -262,7 +261,7 @@ export function saveDeckDraft(input: { id?: string; name: string; cls: ClassType
 
 // ===== 使うクラス（ホームの「使うデッキ」がどのクラスの物か） =====
 export const ACTIVE_CLASS_KEY = 'tenfubu.activeClass.v1';
-const DECK_CLASSES: readonly ClassType[] = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU'];
+const DECK_CLASSES: readonly ClassType[] = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'];
 
 /** 最後に選んだクラス（未設定・壊れていれば SENKA） */
 export function getActiveClass(): ClassType {

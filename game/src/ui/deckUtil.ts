@@ -1,6 +1,6 @@
 import type { Card, ClassType } from '../core/types';
 import { MOCK_CARDS, getDeckLimit, getDefaultDeck, type DeckList } from '../core/engine';
-import { CARD_POOL, DECK_SIZE } from '../core/cardPool';
+import { DECK_SIZE, isCardAllowedInClass, isClassOnlyCard } from '../core/cardPool';
 import { getActiveDeck, getActiveDeckId, listAllDecks } from '../core/deckStorage';
 import { resolveCardArt } from '../core/cardArt';
 
@@ -16,14 +16,14 @@ export const cardImage = (card: Card): string => resolveCardArt(card.imageUrl ||
 
 const byCostThenName = (a: Card, b: Card) => a.cost - b.cost || a.name.localeCompare(b.name, 'ja');
 
-/** そのクラスのデッキに入れられるカード（専用＋共通）。所属表にカードが増えれば自動で増える */
+/** そのクラスのデッキに入れられるカード（専用・複数所属＋共通）。所属表にカードが増えれば自動で増える */
 export function poolFor(cls: ClassType): Card[] {
     return MOCK_CARDS
-        .filter(card => Object.prototype.hasOwnProperty.call(CARD_POOL, card.id) && (CARD_POOL[card.id] === cls || CARD_POOL[card.id] === 'NEUTRAL'))
+        .filter(card => isCardAllowedInClass(card.id, cls))
         .sort(byCostThenName);
 }
 
-export const isClassCard = (cardId: string): boolean => CARD_POOL[cardId] !== undefined && CARD_POOL[cardId] !== 'NEUTRAL';
+export const isClassCard = (cardId: string): boolean => isClassOnlyCard(cardId);
 // 3 枚より少ない上限のカード（1 枚まで・2 枚まで）
 export const isRestricted = (cardId: string, cls?: ClassType): boolean => { const n = getDeckLimit(cardId, cls); return n > 0 && n < 3; };
 
@@ -102,8 +102,7 @@ export function fitDeckToRules(cls: ClassType, cards: DeckList): { cards: DeckLi
     let total = 0;
     const fitted: DeckList = [];
     for (const [cardId, count] of countsFromList(cards)) {
-        const affiliation = Object.prototype.hasOwnProperty.call(CARD_POOL, cardId) ? CARD_POOL[cardId] : undefined;
-        const allowed = affiliation === cls || affiliation === 'NEUTRAL' ? Math.min(count, getDeckLimit(cardId, cls), DECK_SIZE - total) : 0;
+        const allowed = isCardAllowedInClass(cardId, cls) ? Math.min(count, getDeckLimit(cardId, cls), DECK_SIZE - total) : 0;
         removed += count - allowed;
         total += allowed;
         if (allowed > 0) fitted.push({ cardId, count: allowed });

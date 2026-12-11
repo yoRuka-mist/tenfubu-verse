@@ -13,7 +13,7 @@ const bundle = await build({
 });
 const {
     validateDeck, getDeckLimit, getDefaultDeck, resolveDeckList, initializeGame, MOCK_CARDS, CARD_POOL,
-    SENKA_DECK_TEMPLATE, AJA_DECK_TEMPLATE, YORUKA_DECK_TEMPLATE, TSUBUMARU_DECK_TEMPLATE,
+    SENKA_DECK_TEMPLATE, AJA_DECK_TEMPLATE, YORUKA_DECK_TEMPLATE, TSUBUMARU_DECK_TEMPLATE, GENEI_DECK_TEMPLATE,
     listDecks, saveDeck, deleteDeck, getActiveDeck, getActiveDeckId, setActiveDeck,
     DECK_STORAGE_KEY, MAX_DECKS_PER_CLASS,
     countsFromList, deckSignature, fitDeckToRules, takeInvalidActiveDecks,
@@ -34,8 +34,8 @@ Object.defineProperty(globalThis, 'localStorage', {
 const quiet = console.log; const quietWarn = console.warn;
 console.log = () => {}; console.warn = () => {};
 try {
-    const CLASSES = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU'];
-    const TEMPLATES = { SENKA: SENKA_DECK_TEMPLATE, AJA: AJA_DECK_TEMPLATE, YORUKA: YORUKA_DECK_TEMPLATE, TSUBUMARU: TSUBUMARU_DECK_TEMPLATE };
+    const CLASSES = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'];
+    const TEMPLATES = { SENKA: SENKA_DECK_TEMPLATE, AJA: AJA_DECK_TEMPLATE, YORUKA: YORUKA_DECK_TEMPLATE, TSUBUMARU: TSUBUMARU_DECK_TEMPLATE, GENEI: GENEI_DECK_TEMPLATE };
     const total = list => list.reduce((sum, e) => sum + e.count, 0);
     const clone = list => list.map(e => ({ ...e }));
     const hasError = (result, word) => result.errors.some(message => message.includes(word));
