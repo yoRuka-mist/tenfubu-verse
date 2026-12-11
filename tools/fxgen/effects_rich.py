@@ -15,7 +15,7 @@ from fxlib import (Canvas, Noise, bands, blur, clamp01, ease_in, ease_out, ease_
                    sd_circle, sd_segment, sd_streaks, seg, smooth_cov, smoothstep, soft, tt, union_cov, sd_box,
                    sd_ngon_star)
 from effects import (Canvas_like, Sparks, crack_lines, draw_lines_progress, fx, glow_layer, ink_splat, radial_sparks,
-                     ring, smoke, starburst, FIRE_RAMP)
+                     ring, smoke, soft_ring, starburst, FIRE_RAMP)
 
 
 def crisp_mix(v, f, a, b, levels=4):
@@ -97,14 +97,13 @@ def fireball(seed, pal, n_frames, R_max=0.74, burst=True, smoke_cols=None, ember
         rimk = torch.clamp((-dx * 0.6 - dy * 0.8) / max(R, 1e-3), 0, 1)
         band = smooth_cov((q - edge).abs() * R - 0.025 * R, cv.px * 2) * rimk
         cv.add(ember_cols[0], band * cov, 0.35 * (1 - die) * a_all)
-        # 当たりの衝撃の輪（くっきり 2 段）
+        # 当たりの衝撃の輪（やわらかい光の帯。炎より目立たせない）
         if burst and 1 <= f <= 7:
             k = seg(f, 1, 7)
             Rr = 0.25 + 0.62 * ease_out_expo(k)
             w = 0.07 * (1 - k) + 0.008
-            rc = smooth_cov(ring(cv, 0, 0.04, Rr, w), cv.px)
-            cv.over(rim, rc, 1 - ease_in(k, 1.3))
-            glow_layer(cv, rc, glow, 0.03, 0.8 * (1 - k))
+            soft_ring(cv, 0, 0.04, Rr, w * 2.5, glow, 0.35 * (1 - k))
+            soft_ring(cv, 0, 0.04, Rr, w, rim, 0.55 * (1 - ease_in(k, 1.3)))
         cov = embers.cov(cv, f, shrink=0.4)
         if cov is not None:
             glow_layer(cv, cov, ember_cols[1], 0.012, 1.2)
@@ -305,8 +304,7 @@ def make_sumi():
         # 外へ走る墨の衝撃の輪
         if 1 <= f <= 7:
             k = seg(f, 1, 7)
-            rc = smooth_cov(ring(cv, 0, 0, 0.3 + 0.55 * ease_out_expo(k), 0.05 * (1 - k) + 0.006), cv.px)
-            cv.over('#b48cff', rc, 1 - ease_in(k, 1.3))
+            soft_ring(cv, 0, 0, 0.3 + 0.55 * ease_out_expo(k), 0.05 * (1 - k) + 0.006, '#b48cff', 0.6 * (1 - ease_in(k, 1.3)))
         c = drops.cov(cv, f, fade=0.8, shrink=0.5)
         if c is not None:
             cv.over('#0c0714', c)
@@ -398,8 +396,7 @@ def make_bite():
             cv.over('#e0102c', smooth_cov(d, cv.px), aa)
             cv.over('#ff8a9a', smooth_cov(d + 0.06, cv.px), aa)
             cv.over('#fff4f4', smooth_cov(d + 0.13, cv.px), aa)
-            rc = smooth_cov(ring(cv, 0, 0, 0.3 + 0.55 * ease_out_expo(k), 0.05 * (1 - k) + 0.006), cv.px)
-            cv.over('#ffd0d8', rc, aa)
+            soft_ring(cv, 0, 0, 0.3 + 0.55 * ease_out_expo(k), 0.05 * (1 - k) + 0.006, '#ffd0d8', 0.5 * aa)
         if a > 0:
             jaws(cv, gap, a, shake, squeeze, 0.8 if f == 3 else 0.0)
         # 噛み跡（牙の当たった所に赤い傷）
@@ -589,7 +586,7 @@ def make_sakura():
                 R = 0.2 + 0.55 * ease_out(k, 2) + 0.05 * j
                 from fxlib import arc_band
                 rd, th, s = arc_band(cv, 0, 0, R, a0, a0 + 1.6, 0.022, head=1.0, tail=0.0)
-                cov = smooth_cov(rd.abs() - th, cv.px)
+                cov = blur(smooth_cov(rd.abs() - th, cv.px), 0.012, cv)   # 縁をぼかして線に見せない
                 cv.add('#ffd0e4', cov, 0.55 * (1 - ease_in(k, 1.3)))
         # 当たり: 桜の形の閃光（くっきり 5 枚）→ 光が広がって消える
         if 2 <= f <= 10:
@@ -605,8 +602,7 @@ def make_sakura():
             cv.over('#ff9ec8', smooth_cov(fl, cv.px), aa)
             cv.over('#fff4fa', smooth_cov(fl + 0.03, cv.px), aa)
             cv.add('#fff0a8', glow_of(sd_circle(cv, 0, 0, 0.04), 0.06), aa)
-            rc = smooth_cov(ring(cv, 0, 0, 0.3 + 0.55 * ease_out_expo(k), 0.04 * (1 - k) + 0.006), cv.px)
-            cv.over('#ffe0ee', rc, aa)
+            soft_ring(cv, 0, 0, 0.3 + 0.55 * ease_out_expo(k), 0.04 * (1 - k) + 0.006, '#ffe0ee', 0.5 * aa)
         # 花びら（奥の小さい物から）
         a_all = 1 - ease_in(seg(f, n - 8, n - 1), 1.2)
         order = np.argsort(P['size'])
@@ -845,8 +841,7 @@ def make_snipe():
                 cv.over('#ffffff', smooth_cov(d + 0.03, cv.px))
             for j, dl in enumerate((0, 2)):
                 kk = ease_out(seg(f, SHOT + dl, SHOT + 10 + dl), 2.5)
-                rc = smooth_cov(ring(cv, 0, 0, 0.1 + 0.75 * kk, 0.05 * (1 - kk) + 0.005), cv.px)
-                cv.over('#cfeeff', rc, (1 - kk) * (1 - 0.35 * j))
+                soft_ring(cv, 0, 0, 0.1 + 0.75 * kk, 0.05 * (1 - kk) + 0.005, '#cfeeff', 0.55 * (1 - kk) * (1 - 0.35 * j))
             # 当たった穴の焼け
             hd = sd_circle(cv, 0, 0, 0.04)
             cv.add('#4ab8ff', glow_of(hd, 0.05), 1 - ease_in(k))
@@ -1171,8 +1166,7 @@ def make_slash():
             d = starburst(cv, -0.02, 0.02, 4, 0.015, 0.36 * (1 - ease_in(k)), 2801, rot=math.radians(10), jitter=0.0, sharp=4.0)
             cv.add('#7ac8ff', blur(smooth_cov(d, cv.px), 0.03, cv), 1.0 * (1 - k))
             cv.over('#ffffff', smooth_cov(d, cv.px), 1 - ease_in(k, 1.3))
-            rc = smooth_cov(ring(cv, -0.02, 0.02, 0.15 + 0.5 * ease_out_expo(k), 0.035 * (1 - k) + 0.004), cv.px)
-            cv.over('#cfeeff', rc, 0.9 * (1 - ease_in(k, 1.2)))
+            soft_ring(cv, -0.02, 0.02, 0.15 + 0.5 * ease_out_expo(k), 0.035 * (1 - k) + 0.004, '#cfeeff', 0.55 * (1 - ease_in(k, 1.2)))
     return frame
 
 

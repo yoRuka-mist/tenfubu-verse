@@ -134,6 +134,17 @@ def ring(cv: Canvas, cx, cy, R, width):
     return (rr - R).abs() - width * 0.5
 
 
+def soft_ring(cv: Canvas, cx, cy, R, width, color, alpha=1.0):
+    """衝撃の輪をやわらかい光の帯で足す（くっきりした線にしない）。
+    断面はぼかした山形: 外へは短く、内側（通った後）へは長く尾を引く。幅が細っても芯は 0.02 より細くしない"""
+    rr, _ = cv.polar(cx, cy)
+    s = width * 0.5 + 0.02
+    t = rr - R
+    band = torch.exp(-0.5 * (t / (s + s * 0.8 * (t <= 0).float())) ** 2)
+    halo = torch.exp(-0.5 * (t / (s * 3.0)) ** 2)
+    cv.add(color, band * 0.7 + halo * 0.25, alpha)
+
+
 def speed_lines(cv: Canvas, cx, cy, n, r_from, r_to, width, seed, color, alpha):
     """中心へ集まる集中線"""
     r = rng(seed)
@@ -242,8 +253,7 @@ def make_impact():
             k = ease_out(seg(f, 2, 12), 2.5)
             R = 0.15 + 0.72 * k
             w = 0.07 * (1 - k) + 0.006
-            cov = smooth_cov(ring(cv, 0, 0, R, w), cv.px)
-            cv.add('#ffe2a8', cov, 1 - ease_in(seg(f, 4, 12)))
+            soft_ring(cv, 0, 0, R, w, '#ffe2a8', 0.7 * (1 - ease_in(seg(f, 4, 12))))
         # 土煙（後半）
         if f >= 4:
             k = seg(f, 4, n - 1)
@@ -557,7 +567,7 @@ def make_thunder():
             cv.add('#5aa8ff', glow_of(sd_circle(cv, 0, 0.02, 0.05), 0.2) * (1 - ease_in(k, 0.8)) * 0.7)
             # 地面の輪
             R = 0.1 + 0.6 * ease_out(seg(f, 2, 12), 2.5)
-            cv.add('#9fd8ff', blur(smooth_cov(ring(cv, 0, 0.02, R, 0.05 * (1 - seg(f, 2, 12)) + 0.006), cv.px), 0.01, cv), 0.6 * (1 - seg(f, 3, 12)))
+            soft_ring(cv, 0, 0.02, R, 0.05 * (1 - seg(f, 2, 12)) + 0.006, '#9fd8ff', 0.5 * (1 - seg(f, 3, 12)))
         # 余韻: 当たった所を電気が這う（コマごとに違う線を点ける）
         if 6 <= f <= n - 3:
             a = 1 - ease_in(seg(f, 6, n - 2), 1.2)
@@ -633,7 +643,7 @@ def make_ray():
             cv.add('#ffffff', soft(disc, R * 0.6) * (1 - crisp) * a_o * 0.8)
             # 広がる輪
             Rr = 0.2 + 0.7 * ease_out(seg(f, BURST, BURST + 12), 2.5)
-            cv.add('#ffe49a', smooth_cov(ring(cv, 0, 0, Rr, 0.04 * (1 - seg(f, BURST, BURST + 12)) + 0.004), cv.px), 1 - seg(f, BURST + 3, BURST + 12))
+            soft_ring(cv, 0, 0, Rr, 0.04 * (1 - seg(f, BURST, BURST + 12)) + 0.004, '#ffe49a', 0.7 * (1 - seg(f, BURST + 3, BURST + 12)))
             # 漂うきらめき
             for (sx, sy, sz, ph) in stars:
                 tw_ = math.sin((f - BURST) / ph * math.pi * 2) * 0.5 + 0.5
@@ -829,7 +839,7 @@ def make_rapid_punch():
             cv.over('#ffc23a', smooth_cov(d + 0.025, cv.px), aa)
             cv.over('#fffbe8', smooth_cov(d + 0.06, cv.px), aa)
             R = s * (0.4 + 0.9 * ease_out(k, 2.5))
-            cv.add('#ffe0a0', smooth_cov(ring(cv, x, y, R, 0.03 * (1 - k) + 0.004), cv.px), aa * 0.5)
+            soft_ring(cv, x, y, R, 0.03 * (1 - k) + 0.004, '#ffe0a0', aa * 0.4)
         if f >= 13:
             k = seg(f, 13, n - 1)
             cv.add('#ff8a2a', glow_of(sd_circle(cv, 0, 0, 0.05), 0.15) * (1 - ease_in(k)) * 0.7)
@@ -937,7 +947,7 @@ def make_kick():
             glow_layer(cv, smooth_cov(d, cv.px), '#40a0ff', 0.05, aa)
             cv.over('#2f7cff', smooth_cov(d, cv.px), aa)
             cv.over('#ffffff', smooth_cov(d + 0.04, cv.px), aa)
-            cv.add('#dff4ff', smooth_cov(ring(cv, hx, hy, 0.1 + 0.4 * ease_out(k, 2.5), 0.03 * (1 - k) + 0.004), cv.px), aa)
+            soft_ring(cv, hx, hy, 0.1 + 0.4 * ease_out(k, 2.5), 0.03 * (1 - k) + 0.004, '#dff4ff', 0.6 * aa)
         cov = sparks.cov(cv, f)
         if cov is not None:
             glow_layer(cv, cov, '#40a0ff', 0.01, 1.0)
