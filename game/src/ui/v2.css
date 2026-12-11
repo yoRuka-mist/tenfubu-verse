@@ -582,6 +582,27 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
     .v-acct { font-size: 1.2rem; } .v-setbox .fine { font-size: 1rem; } .v-setbox .v-rowbtns .v-btn { height: 4.2rem; }
 }
 
+/* 押した所の光（ClickFx）: やわらかい金の輪が広がり、火花が飛んで、一瞬だけ光る（約 .42 秒） */
+.v-clickfx { position: fixed; inset: 0; pointer-events: none; z-index: 60; overflow: hidden; }
+.v-clk { position: absolute; width: 0; height: 0; }
+.v-clk b, .v-clk i { position: absolute; border-radius: 50%; pointer-events: none; }
+.v-clk .ring { left: -1.7rem; top: -1.7rem; width: 3.4rem; height: 3.4rem;
+    background: radial-gradient(circle, transparent 38%, rgba(255,236,175,.75) 55%, rgba(232,200,119,.35) 65%, transparent 74%);
+    animation: v-clk-ring .42s cubic-bezier(.2,.8,.3,1) forwards; }
+@keyframes v-clk-ring { from { transform: scale(.25); opacity: 1; } 55% { opacity: .75; } to { transform: scale(1.2); opacity: 0; } }
+.v-clk .flash { left: -1.2rem; top: -1.2rem; width: 2.4rem; height: 2.4rem;
+    background: radial-gradient(circle, #fffdf0, rgba(255,222,140,.7) 32%, transparent 70%);
+    animation: v-clk-flash .2s ease-out forwards; }
+@keyframes v-clk-flash { from { transform: scale(.5); opacity: 1; } to { transform: scale(1.25); opacity: 0; } }
+.v-clk i { left: -.4rem; top: -.09rem; width: .8rem; height: .18rem; border-radius: .1rem;
+    background: linear-gradient(90deg, rgba(255,214,120,0), #fff6d8); box-shadow: 0 0 .3rem rgba(255,200,90,.9);
+    animation: v-clk-spark .38s cubic-bezier(.15,.75,.3,1) forwards; }
+@keyframes v-clk-spark { from { transform: rotate(var(--a)) translateX(.4rem) scaleX(.6); opacity: 1; } 60% { opacity: 1; } to { transform: rotate(var(--a)) translateX(var(--d)) scaleX(.3); opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
     .v2 *, .v2 *::before, .v2 *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }
+    /* 押した所は小さな点が薄れるだけ */
+    .v-clk .ring, .v-clk i { display: none; }
+    .v-clk .flash { left: -.35rem; top: -.35rem; width: .7rem; height: .7rem; animation: v-clk-dot .3s ease-out forwards !important; animation-duration: .3s !important; }
+    @keyframes v-clk-dot { from { opacity: .9; } to { opacity: 0; } }
 }

@@ -13,6 +13,7 @@ import { activeDeckInfo, cardById, cardImage, deckSignature, summarize } from '.
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { Icon, type IconName } from '../ui/Icon';
 import { SupportButton } from '../ui/SupportButton';
+import { ClickFx } from '../ui/ClickFx';
 import { DeckSelectPanel, type BuilderTarget } from './DeckSelectPanel';
 import { DeckBuilderScreen } from './DeckBuilderScreen';
 import { RankingPanel } from './RankingPanel';
@@ -258,11 +259,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
     if (builder) {
         return (
-            <DeckBuilderScreen target={builder} homeCardId={homeCardId} onSetHomeCard={onSetHomeCard}
-                onClose={changed => {
-                    setBuilder(null);
-                    if (changed) setDeckVersion(value => value + 1);
-                }} />
+            <>
+                <DeckBuilderScreen target={builder} homeCardId={homeCardId} onSetHomeCard={onSetHomeCard}
+                    onClose={changed => {
+                        setBuilder(null);
+                        if (changed) setDeckVersion(value => value + 1);
+                    }} />
+                <ClickFx audioSettings={audioSettings} />
+            </>
         );
     }
 
@@ -283,6 +287,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <div className="v2" style={{ '--cc': classInfo.color } as React.CSSProperties}>
             <div className={`v-bg ${tab === 'home' ? 'soft' : 'dim'}`} style={{ backgroundImage: `url(${TITLE_BG})` }} />
             {deckNotice && <div key={deckNotice.key} className="v-toast" role="status">{deckNotice.text}</div>}
+            <ClickFx audioSettings={audioSettings} />
 
             <div className="v-tabbody v-fade" key={tab}>
                 {tab === 'home' && <>
