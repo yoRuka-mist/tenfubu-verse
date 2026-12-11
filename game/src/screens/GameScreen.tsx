@@ -11,6 +11,7 @@ import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { BattleIntro } from '../components/BattleIntro';
 import { BattleOutro, OutroPhase } from '../components/BattleOutro';
 import { TurnTimer } from '../components/TurnTimer';
+import { LeaderEffectMarks } from '../components/LeaderEffectMarks';
 import { useGameNetwork } from '../network/hooks';
 import { P2PAdapter } from '../network/P2PAdapter';
 import { battleReducer, getStateCheck, queueBattleAction, refreshQueuedAction, unsentOutbox, type BattleAction, type QueuedBattleAction, type StateCheck } from '../network/battleSync';
@@ -4307,6 +4308,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     // OPPONENT targets the enemy leader - play effect on leader
                     playEffectWithSync(effectType, targetPid, -1); // -1 indicates leader
                     triggerShake();
+                } else if (current.effect.targetType === 'SELF') {
+                    // 自分のリーダーへのダメージ（ユウリ-NT・まささん・迅雷）
+                    playEffectWithSync(effectType, current.sourcePlayerId, -1);
+                    triggerShake();
                 } else if (current.targetId) {
                     const vIdx = vBoard.findIndex(v => v?.instanceId === current.targetId);
                     if (vIdx !== -1) playEffectWithSync(effectType, targetPid, vIdx, current.targetId);
@@ -4348,10 +4353,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 const targetPid = current.sourcePlayerId; // HEAL_LEADER heals source
                 playEffectWithSync('HEAL', targetPid);
             } else if (isSetMaxHpEffect) {
-                // 天下布舞・ファイナルキャノン: RAY effect on opponent leader
-                const targetPid = current.sourcePlayerId === currentPlayerId ? opponentPlayerId : currentPlayerId;
-                playEffectWithSync('RAY', targetPid, -1); // -1 indicates leader
-                triggerShake();
+                // 天下布舞・ファイナルキャノン: RAY effect on opponent leader。自分のリーダー（双疾風の超進化）は回復の見た目
+                if (current.effect.targetType === 'SELF') {
+                    playEffectWithSync('HEAL', current.sourcePlayerId);
+                } else {
+                    const targetPid = current.sourcePlayerId === currentPlayerId ? opponentPlayerId : currentPlayerId;
+                    playEffectWithSync('RAY', targetPid, -1); // -1 indicates leader
+                    triggerShake();
+                }
             }
 
             // case C: Buff Effects (BUFF_STATS)
@@ -6773,8 +6782,41 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 };
 
                 // Score a card for playing (higher = better)
+                // ===== 幻影の陣: 自分のリーダーを削る手・リーダー効果・耐え =====
+                const effectsOfTriggers = (card: any, triggers: string[]): any[] => (card.triggers || [])
+                    .filter((t: any) => triggers.includes(t.trigger)).flatMap((t: any) => t.effects || []);
+                const hasLeaderEffectAi = (p: any, id: string): boolean => (p?.leaderEffects || []).some((e: any) => e.id === id);
+                // その手で自分のリーダーが受けるダメージ（DAMAGE の SELF・まだ無い「ターン終了時に 1」）
+                const selfDamageOf = (effects: any[], p: any): number => effects.reduce((sum: number, e: any) =>
+                    sum + (e.type === 'DAMAGE' && e.targetType === 'SELF' ? (e.value || 0)
+                        : e.type === 'GRANT_LEADER_EFFECT' && e.conditions?.effectId === 'end_turn_self_damage' && !hasLeaderEffectAi(p, 'end_turn_self_damage') ? 1 : 0), 0);
+                // 耐え（guts_once）が無いのに、自分のダメージで倒れる手は打たない
+                const isSelfLethal = (card: any, triggers: string[], p: any): boolean => {
+                    const damage = selfDamageOf(effectsOfTriggers(card, triggers), p);
+                    return damage > 0 && p.hp <= damage && !hasLeaderEffectAi(p, 'guts_once');
+                };
+                // 幻影の陣の効果の点数（出す・進化の両方）。自分へのダメージは体力が少ないほど重く見る
+                const geneiEffectScore = (effects: any[], state: any): number => {
+                    const ai = state.players[opponentPlayerId];
+                    const aiBoard = ai.board.filter((c: any) => c !== null);
+                    let score = -selfDamageOf(effects, ai) * (ai.hp <= 10 ? 12 : 4);
+                    for (const e of effects) {
+                        if (e.type === 'GRANT_PASSIVE' && e.targetPassive === 'GUTS_ONCE' && e.targetType === 'ALL_FOLLOWERS') score += 12 * aiBoard.length;
+                        if (e.type === 'GRANT_PASSIVE' && e.targetPassive === 'DAMAGE_CAP') score += 20;
+                        if (e.type === 'SET_LEADER_HP' && (e.targetType ?? 'SELF') === 'SELF') score += ((e.value || 0) - ai.hp) * 6;
+                        if (e.type === 'GRANT_LEADER_EFFECT' && !hasLeaderEffectAi(ai, e.conditions?.effectId)) {
+                            const id = e.conditions?.effectId;
+                            if (id === 'guts_once') score += ai.hp <= 8 ? 40 : 10;
+                            if (id === 'damage_cap_3') score += 25;
+                            if (id === 'follower_face_double') score += 15 + 10 * aiBoard.filter((c: any) => c.canAttack).length;
+                        }
+                    }
+                    return score;
+                };
+
                 const scoreCardForPlaying = (card: any, state: any): number => {
                     let score = card.cost * 10; // Base score from cost
+                    score += geneiEffectScore(effectsOfTriggers(card, ['FANFARE']), state);
                     const enemyBoard = state.players[currentPlayerId].board.filter((c: any) => c !== null);
                     const aiBoard = state.players[opponentPlayerId].board.filter((c: any) => c !== null);
                     const playerHp = state.players[currentPlayerId].hp;
@@ -6838,7 +6880,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         const count = eff.value || 1;
                                         score += 40 * count + (enemyThreat > 10 ? 20 : 0);
                                     }
-                                    if (['DAMAGE', 'SELECT_DAMAGE'].includes(eff.type)) {
+                                    if (['DAMAGE', 'SELECT_DAMAGE'].includes(eff.type) && eff.targetType !== 'SELF') { // 自分のリーダーへのダメージは除去ではない
                                         score += 35;
                                     }
                                     if (eff.type === 'AOE_DAMAGE') {
@@ -6916,10 +6958,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 const fanfareEffectsOf = (card: any): any[] => (card.triggers || [])
                     .filter((t: any) => t.trigger === 'FANFARE').flatMap((t: any) => t.effects || []);
                 const isAllySelect = (e: any) => e.targetType === 'SELECT_ALLY_FOLLOWER' || e.targetType === 'SELECT_OTHER_ALLY_FOLLOWER';
-                // 味方がいないと何もしないスペル（ドロー以外の効果が全部味方を選ぶ）は、味方がいない時に出さない
+                // 味方全体に能力を付けるだけの効果（死ぬなよ～！）も、味方がいなければ空振り
+                const isAllyOnlyEffect = (e: any) => isAllySelect(e) || (e.type === 'GRANT_PASSIVE' && e.targetType === 'ALL_FOLLOWERS');
+                // 味方がいないと何もしないスペル（ドロー以外の効果が全部味方を選ぶ・味方全体に付ける）は、味方がいない時に出さない
                 const needsAllyOnly = (card: any): boolean => {
                     const effects = fanfareEffectsOf(card);
-                    return card.type === 'SPELL' && effects.some(isAllySelect) && effects.every((e: any) => isAllySelect(e) || e.type === 'DRAW');
+                    return card.type === 'SPELL' && effects.some(isAllyOnlyEffect) && effects.every((e: any) => isAllyOnlyEffect(e) || e.type === 'DRAW');
                 };
                 // 味方の対象: 手札に戻すなら出し直して得をする安いファンファーレ持ち、強化・守護・ナックラー化なら一番大きい味方
                 const pickAllyTarget = (card: any, state: any): string | undefined => {
@@ -6944,13 +6988,15 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     const triggers = card.triggers || [];
                     const trigType = useSuperEvolve ? 'SUPER_EVOLVE' : 'EVOLVE';
                     let hasEvolveEffect = false;
+                    // 幻影の陣（自分へのダメージ・最大体力 10・リーダー効果・被ダメ上限）。超進化は進化時の効果も出る
+                    score += geneiEffectScore(effectsOfTriggers(card, useSuperEvolve ? ['EVOLVE', 'SUPER_EVOLVE'] : ['EVOLVE']), state);
 
                     for (const trig of triggers) {
                         if (trig.trigger === trigType) {
                             hasEvolveEffect = true;
                             for (const eff of trig.effects || []) {
                                 // Damage/Destroy effects are valuable when enemy has board
-                                if (['DESTROY', 'RANDOM_DESTROY', 'DAMAGE', 'SELECT_DAMAGE', 'AOE_DAMAGE'].includes(eff.type)) {
+                                if (['DESTROY', 'RANDOM_DESTROY', 'DAMAGE', 'SELECT_DAMAGE', 'AOE_DAMAGE'].includes(eff.type) && eff.targetType !== 'SELF') {
                                     score += enemyBoard.length > 0 ? 80 : 5; // Much higher if enemy has board
                                 }
                                 // Summon effects are always good
@@ -7041,7 +7087,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             for (const trig of triggers) {
                                 if (trig.trigger === (useSuperEvolve ? 'SUPER_EVOLVE' : 'EVOLVE')) {
                                     for (const eff of trig.effects || []) {
-                                        if (['DESTROY', 'RANDOM_DESTROY', 'DAMAGE', 'AOE_DAMAGE'].includes(eff.type)) {
+                                        if (['DESTROY', 'RANDOM_DESTROY', 'DAMAGE', 'AOE_DAMAGE'].includes(eff.type) && eff.targetType !== 'SELF') {
                                             return true;
                                         }
                                     }
@@ -7220,7 +7266,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         .map((c, i) => ({ ...c, originalIndex: i }))
                         .filter(c => c.cost <= aiPp)
                         .filter(c => !(c.type === 'FOLLOWER' && boardIsFull)) // Don't play followers if board is full
-                        .filter(c => !(needsAllyOnly(c) && aiBoard.length === 0)); // 味方がいないと空振りするスペルは出さない
+                        .filter(c => !(needsAllyOnly(c) && aiBoard.length === 0)) // 味方がいないと空振りするスペルは出さない
+                        .filter(c => !isSelfLethal(c, ['FANFARE'], state.players[opponentPlayerId])); // 自分のダメージで倒れる手は出さない
 
                     if (playable.length === 0) break;
 
@@ -7354,7 +7401,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     if ((canEvolveCheck || canSuperEvolveCheck) && aiPlayer.board.length > 0) {
                         const candidates = aiPlayer.board
                             .map((c, i) => ({ c, i }))
-                            .filter(({ c }) => c && c.type === 'FOLLOWER' && !c.hasEvolved);
+                            .filter(({ c }) => c && c.type === 'FOLLOWER' && !c.hasEvolved)
+                            // 自分のリーダーが倒れる進化（まささんの超進化の 5 ダメージ）はしない
+                            .filter(({ c }) => !isSelfLethal(c, canSuperEvolveCheck ? ['EVOLVE', 'SUPER_EVOLVE'] : ['EVOLVE'], aiPlayer));
 
                         if (candidates.length > 0) {
                             // EASY: Random or last card. NORMAL/HARD: Best card based on effects
@@ -9969,6 +10018,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             boxShadow: '0 4px 6px rgba(0,0,0,0.4)',
                             opacity: leaderUiFadeIn ? 1 : 0, transition: 'opacity 0.3s ease-in'
                         }}><span data-fx-hp-number="" style={{ display: 'inline-block' }}>{shownLeaderHp(opponentPlayerId)}</span></div>
+                        {/* リーダー効果の印（幻影の陣など）: 体力の反対側 */}
+                        <LeaderEffectMarks effects={opponent.leaderEffects} scale={scale}
+                            style={{ bottom: 12 * scale, left: '50%', marginLeft: 115 * scale, opacity: leaderUiFadeIn ? 1 : 0 }} />
 
                         {/* Opponent EP - Circular Frame */}
                         <div style={{
@@ -11201,6 +11253,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             boxShadow: '0 4px 6px rgba(0,0,0,0.4)', zIndex: 10,
                             opacity: leaderUiFadeIn ? 1 : 0, transition: 'opacity 0.3s ease-in'
                         }}><span data-fx-hp-number="" style={{ display: 'inline-block' }}>{shownLeaderHp(currentPlayerId)}</span></div>
+                        {/* リーダー効果の印（幻影の陣など）: 体力の反対側 */}
+                        <LeaderEffectMarks effects={player.leaderEffects} scale={scale}
+                            style={{ top: 12 * scale, left: '50%', marginLeft: 115 * scale, opacity: leaderUiFadeIn ? 1 : 0 }} />
 
                         {/* Player EP - Circular Frame */}
                         <div onMouseDown={(e) => handleEvolveMouseDown(e, false)} onTouchStart={(e) => handleEvolveMouseDown(e, false)} style={{

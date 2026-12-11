@@ -71,6 +71,9 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
     const isWard = abilities.includes('WARD');
     const isAura = abilities.includes('AURA');
     const isStealth = abilities.includes('STEALTH');
+    // 幻影の陣: 1度だけ体力1で耐える（GUTS_ONCE）・受けるダメージは最大で3（DAMAGE_CAP）。場では右上の印で見分ける
+    const hasGutsOnce = abilities.includes('GUTS_ONCE');
+    const hasDamageCap = abilities.includes('DAMAGE_CAP');
     // hasBarrier: true if hasBarrier property is true, OR if passiveAbilities includes BARRIER and hasBarrier is not explicitly false
     // This ensures consistency when either property is set
     const hasBarrier = (card as any).hasBarrier === true ||
@@ -371,6 +374,36 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
                             <span style={{ zIndex: 11, color: isHealthBuffed ? '#faf089' : isDamaged ? '#fc8181' : 'white', fontWeight: 'bold', fontSize: `${1.2 * scale}rem`, textShadow: '0 2px 2px black' }}>{health}</span>
                         </div>
                     </>
+                )}
+
+                {/* 2c'. 幻影の陣の印（右上）: 耐 = 1度だけ体力1で耐える、≤3 = 受けるダメージは最大で3 */}
+                {isOnBoard && card.type === 'FOLLOWER' && (hasGutsOnce || hasDamageCap) && !suppressPassives && (
+                    <div style={{
+                        position: 'absolute', top: 3 * scale, right: 3 * scale, zIndex: 12,
+                        display: 'flex', flexDirection: 'column', gap: 3 * scale, pointerEvents: 'none'
+                    }}>
+                        {hasGutsOnce && (
+                            <div title="体力が0になるとき、1度だけ体力1で耐える" className="card-guts-mark" style={{
+                                width: 24 * scale, height: 24 * scale, borderRadius: '50%',
+                                background: 'radial-gradient(circle at 35% 30%, #fbb6ce, #d53f8c 70%)',
+                                border: `${Math.max(1, 1.5 * scale)}px solid #fff5f7`,
+                                color: '#fff', fontSize: `${0.75 * scale}rem`, fontWeight: 900,
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                textShadow: '0 1px 2px rgba(0,0,0,0.7)',
+                                boxShadow: '0 0 8px rgba(237, 100, 166, 0.8), 0 2px 3px rgba(0,0,0,0.6)'
+                            }}>耐</div>
+                        )}
+                        {hasDamageCap && (
+                            <div title="受けるダメージは最大で3" style={{
+                                width: 24 * scale, height: 24 * scale, borderRadius: 5 * scale,
+                                background: 'linear-gradient(160deg, #e2e8f0, #718096)',
+                                border: `${Math.max(1, 1.5 * scale)}px solid #fff`,
+                                color: '#1a202c', fontSize: `${0.7 * scale}rem`, fontWeight: 900,
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                boxShadow: '0 0 6px rgba(160, 174, 192, 0.8), 0 2px 3px rgba(0,0,0,0.6)'
+                            }}>≤3</div>
+                        )}
+                    </div>
                 )}
 
                 {/* 2d. Effects (Outside clipping container) */}
