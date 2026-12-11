@@ -11,9 +11,9 @@ import type { TournamentRequest } from '../App';
 import { CLASS_INFO, CLASS_ORDER, TITLE_BG, assetUrl, useV2Rem } from '../ui/classInfo';
 import { activeDeckInfo, cardById, cardImage, deckSignature, summarize } from '../ui/deckUtil';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
-import { Curve } from '../ui/Curve';
 import { Icon, type IconName } from '../ui/Icon';
 import { SupportButton } from '../ui/SupportButton';
+import { ClickFx } from '../ui/ClickFx';
 import { DeckSelectPanel, type BuilderTarget } from './DeckSelectPanel';
 import { DeckBuilderScreen } from './DeckBuilderScreen';
 import { RankingPanel } from './RankingPanel';
@@ -259,11 +259,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
     if (builder) {
         return (
-            <DeckBuilderScreen target={builder} homeCardId={homeCardId} onSetHomeCard={onSetHomeCard}
-                onClose={changed => {
-                    setBuilder(null);
-                    if (changed) setDeckVersion(value => value + 1);
-                }} />
+            <>
+                <DeckBuilderScreen target={builder} homeCardId={homeCardId} onSetHomeCard={onSetHomeCard}
+                    onClose={changed => {
+                        setBuilder(null);
+                        if (changed) setDeckVersion(value => value + 1);
+                    }} />
+                <ClickFx audioSettings={audioSettings} />
+            </>
         );
     }
 
@@ -284,6 +287,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <div className="v2" style={{ '--cc': classInfo.color } as React.CSSProperties}>
             <div className={`v-bg ${tab === 'home' ? 'soft' : 'dim'}`} style={{ backgroundImage: `url(${TITLE_BG})` }} />
             {deckNotice && <div key={deckNotice.key} className="v-toast" role="status">{deckNotice.text}</div>}
+            <ClickFx audioSettings={audioSettings} />
 
             <div className="v-tabbody v-fade" key={tab}>
                 {tab === 'home' && <>
@@ -295,13 +299,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
                     <HomeCard key={homeCardId || randomCardId} cardId={homeCardId || randomCardId} />
 
-                    <section className={`v-deckplate v-panel gem v-rise${swapKey ? ' swap' : ''}`} style={{ animationDelay: '.05s' }}>
+                    {/* 使うデッキ: ルームマッチの左に小さく置く（コストの棒グラフはデッキ・カードの方で見る） */}
+                    <section className={`v-deckplate v-panel gem v-rise${swapKey ? ' swap' : ''}`} style={{ animationDelay: '.2s' }}>
                         <div className="cap t">使うデッキ</div>
                         <div className="leader" key={`l${swapKey}`} style={{ backgroundImage: `url(${classInfo.leader})` }} />
                         <div className="info" key={`i${swapKey}`}>
-                            <div className="cls"><i />{classInfo.name}</div>
+                            <div className="row"><div className="cls"><i />{classInfo.name}</div><div className="cnt t">{deckSummary.count}<small>/{DECK_SIZE}</small></div></div>
                             <div className="dn t">{deck.name}</div>
-                            <div className="row"><div className="cnt t">{deckSummary.count}<small>/{DECK_SIZE}</small></div><Curve curve={deckSummary.curve} /></div>
                         </div>
                         <button type="button" className="v-btn v-sheen" onClick={() => { setBrowseClass(activeClass); openOverlay({ kind: 'deck' }); }}><Icon name="swap" />デッキを変える</button>
                     </section>

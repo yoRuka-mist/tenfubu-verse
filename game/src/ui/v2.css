@@ -119,8 +119,10 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-support { --c: #e0669a; height: 2.2rem; padding: 0 .9rem; font-size: .85rem; border-radius: 1.2rem; }
 .v-support.in-settings { align-self: flex-start; margin-top: auto; }
 
+/* 出る動き: transform で動かす。translate で動かすと、板の中央寄せ（translate: -50% …）を動く間だけ上書きして、
+   右下にずれて出てから中央へ跳ぶ（.v-pop・.v-sheet・.v-wait・.v-detail が中央寄せに translate を使う） */
 .v-rise { animation: v-rise .34s var(--ease) backwards; }
-@keyframes v-rise { from { opacity: 0; translate: 0 .9rem; } to { opacity: 1; translate: 0 0; } }
+@keyframes v-rise { from { opacity: 0; transform: translateY(.9rem); } to { opacity: 1; transform: none; } }
 .v-fade { animation: v-fade .26s ease backwards; }
 @keyframes v-fade { from { opacity: 0; } to { opacity: 1; } }
 .v-leave { animation: v-leave .2s ease forwards; pointer-events: none; }
@@ -154,24 +156,27 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-who .rk b { color: #8df0a8; font-size: 1.05rem; }
 .v-topright { position: absolute; right: 1.5rem; top: 1.5rem; display: flex; gap: .7rem; align-items: center; z-index: 2; }
 
-.v-homecard { position: absolute; left: 8rem; top: 6.6rem; width: 14rem; height: 19.6rem; perspective: 70rem; z-index: 1; }
+/* 飾りのカード: 画面の左を大きく使う。回って手前に来た辺がプレイヤー名・下のメニューに掛からないよう、遠近は浅め */
+.v-homecard { position: absolute; left: 6rem; top: 7rem; width: 28.6rem; height: 40rem; perspective: 110rem; z-index: 1; }
 .v-homecard .spin { position: absolute; inset: 0; transform-style: preserve-3d; cursor: grab; }
 .v-homecard .spin.drag { cursor: grabbing; }
-.v-homecard .side { position: absolute; inset: 0; border-radius: .8rem; backface-visibility: hidden; background: #2d3748 center/cover no-repeat; border: .16rem solid #d9b25a; box-shadow: 0 .7rem 2rem rgba(0,0,0,.6); }
+.v-homecard .side { position: absolute; inset: 0; border-radius: 1.3rem; backface-visibility: hidden; background: #2d3748 center/cover no-repeat; border: .22rem solid #d9b25a; box-shadow: 0 1rem 3rem rgba(0,0,0,.6); }
 .v-homecard .side.back { transform: rotateY(180deg); border-color: #b794f4; }
 
-.v-deckplate { position: absolute; left: 1.5rem; bottom: 6.7rem; width: 27rem; padding: 1rem; display: grid; grid-template-columns: 8.5rem 1fr; gap: .9rem; z-index: 2; }
-.v-deckplate .cap { grid-column: 1 / -1; display: flex; align-items: center; gap: .5rem; font-size: 1.05rem; color: var(--gold); margin-bottom: -.2rem; }
+/* 使うデッキ: ルームマッチ（.v-modes の一番下）の左に、同じ高さで小さく置く */
+.v-deckplate { position: absolute; right: calc(1.5rem + 33rem + .9rem); bottom: 6.7rem; width: 21rem; padding: .7rem .8rem .8rem; display: grid; grid-template-columns: 5.4rem 1fr; grid-template-rows: auto 1fr auto; column-gap: .7rem; row-gap: .35rem; z-index: 2;
+    grid-template-areas: "cap cap" "leader info" "leader btn"; }
+.v-deckplate .cap { grid-area: cap; display: flex; align-items: center; gap: .5rem; font-size: .85rem; color: var(--gold); }
 .v-deckplate .cap::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, #e8c877, transparent); }
-.v-deckplate .leader { aspect-ratio: 1; border-radius: .6rem; border: .14rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); background-size: 190%; background-position: 50% 8%; box-shadow: 0 0 1rem color-mix(in srgb, var(--cc) 55%, transparent); animation: v-breathe 5s ease-in-out infinite; }
-.v-deckplate .info { min-width: 0; }
-.v-deckplate .cls { font-size: .85rem; color: color-mix(in srgb, var(--cc) 55%, #fff); display: flex; align-items: center; gap: .4rem; }
-.v-deckplate .cls i { width: .6rem; height: .6rem; rotate: 45deg; background: var(--cc); display: inline-block; }
-.v-deckplate .dn { font-size: 1.45rem; line-height: 1.2; margin: .1rem 0 .3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.v-deckplate .row { display: flex; align-items: flex-end; gap: .8rem; }
-.v-deckplate .cnt { font-size: 1.6rem; color: #ffe9a8; } .v-deckplate .cnt small { font-size: .9rem; color: var(--dim); }
-.v-deckplate > .v-btn { grid-column: 1 / -1; height: 2.9rem; font-size: 1.05rem; --c: #c9a24d; }
-.v-deckplate > .v-btn svg { width: 1.3rem; height: 1.3rem; }
+.v-deckplate .leader { grid-area: leader; align-self: stretch; aspect-ratio: 1; border-radius: .5rem; border: .12rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); background-size: 190%; background-position: 50% 8%; box-shadow: 0 0 .8rem color-mix(in srgb, var(--cc) 55%, transparent); animation: v-breathe 5s ease-in-out infinite; }
+.v-deckplate .info { grid-area: info; min-width: 0; }
+.v-deckplate .row { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.v-deckplate .cls { font-size: .75rem; color: color-mix(in srgb, var(--cc) 55%, #fff); display: flex; align-items: center; gap: .35rem; white-space: nowrap; }
+.v-deckplate .cls i { width: .5rem; height: .5rem; rotate: 45deg; background: var(--cc); display: inline-block; }
+.v-deckplate .dn { font-size: 1.15rem; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v-deckplate .cnt { font-size: 1rem; color: #ffe9a8; white-space: nowrap; } .v-deckplate .cnt small { font-size: .7rem; color: var(--dim); }
+.v-deckplate > .v-btn { grid-area: btn; height: 2.4rem; font-size: .9rem; --c: #c9a24d; }
+.v-deckplate > .v-btn svg { width: 1.1rem; height: 1.1rem; }
 .v-deckplate.swap .leader, .v-deckplate.swap .info { animation: v-swapin .4s var(--ease); }
 @keyframes v-swapin { from { opacity: 0; translate: -.8rem 0; } to { opacity: 1; translate: 0 0; } }
 
@@ -479,9 +484,9 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
     .v-who .nm { font-size: 1.3rem; } .v-who .rk { font-size: 1.05rem; } .v-who .rk b { font-size: 1.2rem; }
     .v-topright { right: auto; left: 20.5rem; top: 1.2rem; }
     .v-homecard { display: none; }
-    .v-deckplate { left: 1rem; bottom: 5.2rem; width: 32rem; padding: .8rem; grid-template-columns: 9.5rem 1fr; gap: .8rem; }
+    .v-deckplate { right: auto; left: 1rem; bottom: 5.2rem; width: 32rem; padding: .8rem; grid-template-columns: 9.5rem 1fr; column-gap: .8rem; row-gap: .5rem; }
     .v-deckplate .cap { font-size: 1.2rem; } .v-deckplate .cls { font-size: 1.1rem; } .v-deckplate .dn { font-size: 1.7rem; }
-    .v-deckplate .cnt { font-size: 1.8rem; } .v-deckplate .cnt small { font-size: 1.1rem; }
+    .v-deckplate .cnt { font-size: 1.5rem; } .v-deckplate .cnt small { font-size: 1rem; }
     .v-deckplate > .v-btn { height: 4.4rem; font-size: 1.4rem; } .v-deckplate > .v-btn svg { width: 1.7rem; height: 1.7rem; }
     .v-modes { right: 1rem; bottom: 5.2rem; width: 47rem; gap: .6rem; }
     .v-mode { padding: .5rem .7rem .6rem; display: grid; grid-template-columns: 13.5rem 1fr; align-items: center; gap: .6rem; }
@@ -578,6 +583,27 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
     .v-acct { font-size: 1.2rem; } .v-setbox .fine { font-size: 1rem; } .v-setbox .v-rowbtns .v-btn { height: 4.2rem; }
 }
 
+/* 押した所の光（ClickFx）: やわらかい金の輪が広がり、火花が飛んで、一瞬だけ光る（約 .42 秒） */
+.v-clickfx { position: fixed; inset: 0; pointer-events: none; z-index: 60; overflow: hidden; }
+.v-clk { position: absolute; width: 0; height: 0; }
+.v-clk b, .v-clk i { position: absolute; border-radius: 50%; pointer-events: none; }
+.v-clk .ring { left: -1.7rem; top: -1.7rem; width: 3.4rem; height: 3.4rem;
+    background: radial-gradient(circle, transparent 38%, rgba(255,236,175,.75) 55%, rgba(232,200,119,.35) 65%, transparent 74%);
+    animation: v-clk-ring .42s cubic-bezier(.2,.8,.3,1) forwards; }
+@keyframes v-clk-ring { from { transform: scale(.25); opacity: 1; } 55% { opacity: .75; } to { transform: scale(1.2); opacity: 0; } }
+.v-clk .flash { left: -1.2rem; top: -1.2rem; width: 2.4rem; height: 2.4rem;
+    background: radial-gradient(circle, #fffdf0, rgba(255,222,140,.7) 32%, transparent 70%);
+    animation: v-clk-flash .2s ease-out forwards; }
+@keyframes v-clk-flash { from { transform: scale(.5); opacity: 1; } to { transform: scale(1.25); opacity: 0; } }
+.v-clk i { left: -.4rem; top: -.09rem; width: .8rem; height: .18rem; border-radius: .1rem;
+    background: linear-gradient(90deg, rgba(255,214,120,0), #fff6d8); box-shadow: 0 0 .3rem rgba(255,200,90,.9);
+    animation: v-clk-spark .38s cubic-bezier(.15,.75,.3,1) forwards; }
+@keyframes v-clk-spark { from { transform: rotate(var(--a)) translateX(.4rem) scaleX(.6); opacity: 1; } 60% { opacity: 1; } to { transform: rotate(var(--a)) translateX(var(--d)) scaleX(.3); opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
     .v2 *, .v2 *::before, .v2 *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }
+    /* 押した所は小さな点が薄れるだけ */
+    .v-clk .ring, .v-clk i { display: none; }
+    .v-clk .flash { left: -.35rem; top: -.35rem; width: .7rem; height: .7rem; animation: v-clk-dot .3s ease-out forwards !important; animation-duration: .3s !important; }
+    @keyframes v-clk-dot { from { opacity: .9; } to { opacity: 0; } }
 }
