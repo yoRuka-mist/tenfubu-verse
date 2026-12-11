@@ -11,7 +11,6 @@ import type { TournamentRequest } from '../App';
 import { CLASS_INFO, CLASS_ORDER, TITLE_BG, assetUrl, useV2Rem } from '../ui/classInfo';
 import { activeDeckInfo, cardById, cardImage, deckSignature, summarize } from '../ui/deckUtil';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
-import { Curve } from '../ui/Curve';
 import { Icon, type IconName } from '../ui/Icon';
 import { SupportButton } from '../ui/SupportButton';
 import { DeckSelectPanel, type BuilderTarget } from './DeckSelectPanel';
@@ -295,13 +294,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
                     <HomeCard key={homeCardId || randomCardId} cardId={homeCardId || randomCardId} />
 
-                    <section className={`v-deckplate v-panel gem v-rise${swapKey ? ' swap' : ''}`} style={{ animationDelay: '.05s' }}>
+                    {/* 使うデッキ: ルームマッチの左に小さく置く（コストの棒グラフはデッキ・カードの方で見る） */}
+                    <section className={`v-deckplate v-panel gem v-rise${swapKey ? ' swap' : ''}`} style={{ animationDelay: '.2s' }}>
                         <div className="cap t">使うデッキ</div>
                         <div className="leader" key={`l${swapKey}`} style={{ backgroundImage: `url(${classInfo.leader})` }} />
                         <div className="info" key={`i${swapKey}`}>
-                            <div className="cls"><i />{classInfo.name}</div>
+                            <div className="row"><div className="cls"><i />{classInfo.name}</div><div className="cnt t">{deckSummary.count}<small>/{DECK_SIZE}</small></div></div>
                             <div className="dn t">{deck.name}</div>
-                            <div className="row"><div className="cnt t">{deckSummary.count}<small>/{DECK_SIZE}</small></div><Curve curve={deckSummary.curve} /></div>
                         </div>
                         <button type="button" className="v-btn v-sheen" onClick={() => { setBrowseClass(activeClass); openOverlay({ kind: 'deck' }); }}><Icon name="swap" />デッキを変える</button>
                     </section>
