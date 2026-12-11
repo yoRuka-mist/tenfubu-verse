@@ -59,7 +59,7 @@ export const CARD_POOL: Readonly<Record<string, CardAffiliation>> = {
     c_sara: 'NEUTRAL',              // sara（制限）
     c_blue_tsubaki: 'NEUTRAL',      // 青ツバキ
     c_alice: 'NEUTRAL',             // ありす
-    s_keishou: 'NEUTRAL',           // 継承される力（どの既定デッキにも無い。制限にはしない）
+    s_keishou: 'YORUKA',            // 継承される力（yoRuka のデッキ専用・12-11 決定。制限にはしない）
 
     // ===== 拡張 1 弾『天下布舞 弐ノ舞 -ニュージェネシス-』 =====
     x1_yuki_momiji: 'SENKA',            // 〈紅葉拳〉ユキ

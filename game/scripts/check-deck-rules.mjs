@@ -46,10 +46,10 @@ try {
         assert.ok(!(id in CARD_POOL), `生成されるだけのカードは表に無い: ${id}`);
     }
     for (const c of MOCK_CARDS) if (c.id.startsWith('TOKEN_')) assert.ok(!(c.id in CARD_POOL), `トークンは表に無い: ${c.id}`);
-    // 12-09 の決定: 大和・曲音は出さない、イラックマは TSUBUMARU 専用、継承される力は NEUTRAL、使われていない古い守護版は消した
+    // 12-09 の決定: 大和・曲音は出さない、イラックマは TSUBUMARU 専用、使われていない古い守護版は消した
     for (const id of ['c_yamato', 'c_kyokune']) assert.ok(!(id in CARD_POOL), `人物像と絵が決まるまで出さない: ${id}`);
     assert.equal(CARD_POOL.c_irakuma, 'TSUBUMARU');
-    assert.equal(CARD_POOL.s_keishou, 'NEUTRAL');
+    assert.equal(CARD_POOL.s_keishou, 'YORUKA', '12-11 の決定: 継承される力は yoRuka のデッキ専用');
     for (const id of ['c_yunagi_ward', 'c_nayuta_ward']) assert.ok(!MOCK_CARDS.some(c => c.id === id), `古い守護版は消した: ${id}`);
     // 所属パック: 既存は BASE、拡張 1 弾（x1_）は 30 枚で全部 X1・全部デッキに入れられる。所属は設計書 5.2 の配分（各クラス 6・NEUTRAL 6）
     const x1 = MOCK_CARDS.filter(c => c.pack === 'X1');
