@@ -13,14 +13,16 @@ const LEADER_IMG: Record<ClassType, string> = {
     SENKA: getAssetUrl('/leaders/senka_leader.png'),
     AJA: getAssetUrl('/leaders/azya_leader.png'),
     YORUKA: getAssetUrl('/leaders/yoRuka_leader.png'),
-    TSUBUMARU: getAssetUrl('/leaders/tsubumaru_leader.png')
+    TSUBUMARU: getAssetUrl('/leaders/tsubumaru_leader.png'),
+    GENEI: getAssetUrl('/cards/genei/leader_soushippu.png')
 };
 
 const CLASS_COLOR: Record<ClassType, string> = {
     SENKA: '#e94560',
     AJA: '#45a2e9',
     YORUKA: '#a855f7',
-    TSUBUMARU: '#4ade80'
+    TSUBUMARU: '#4ade80',
+    GENEI: '#2ab3b8'
 };
 
 // 表の座標（1120x470 の中。画面の大きさには --s で合わせる）

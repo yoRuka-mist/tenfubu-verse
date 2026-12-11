@@ -43,12 +43,14 @@ const azyaLeaderImg = getAssetUrl('/leaders/azya_leader.png');
 const senkaLeaderImg = getAssetUrl('/leaders/senka_leader.png');
 const yorukaLeaderImg = getAssetUrl('/leaders/yoRuka_leader.png');
 const tsubumaruLeaderImg = getAssetUrl('/leaders/tsubumaru_leader.png');
+const geneiLeaderImg = getAssetUrl('/cards/genei/leader_soushippu.png'); // 幻影の陣（双疾風・今は仮の絵）
 
 // Sleeve Images (Card Back)
 const azyaSleeve = getAssetUrl('/sleeves/azya_sleeve.png');
 const senkaSleeve = getAssetUrl('/sleeves/senka_sleeve.png');
 const yorukaSleeve = getAssetUrl('/sleeves/yoruka_sleeve.png');
 const tsubumaruSleeve = getAssetUrl('/sleeves/senka_sleeve.png'); // TODO: つぶまる専用スリーブ画像を用意する
+const geneiSleeve = getAssetUrl('/sleeves/senka_sleeve.png'); // TODO: 幻影の陣専用スリーブ画像を用意する
 
 // 連撃（RANDOM_DAMAGE_BY_TURN）の 1 発の間隔: 少ない発数は 300ms のまま、多い時は全体を約 4 秒に収める（最短 120ms）
 const rapidDamageInterval = (count: number) => Math.max(120, Math.min(300, Math.floor(4000 / Math.max(1, count))));
@@ -57,13 +59,14 @@ const rapidDamageInterval = (count: number) => Math.max(120, Math.min(300, Math.
 const EVOLVE_NOTICE_DELAY = TURN_BANNER_MS - 100;
 
 const isClassType = (value: unknown): value is ClassType =>
-    value === 'SENKA' || value === 'AJA' || value === 'YORUKA' || value === 'TSUBUMARU';
+    value === 'SENKA' || value === 'AJA' || value === 'YORUKA' || value === 'TSUBUMARU' || value === 'GENEI';
 
 // Helper to get leader image by class
 const getLeaderImg = (cls: ClassType): string => {
     if (cls === 'YORUKA') return yorukaLeaderImg;
     if (cls === 'AJA') return azyaLeaderImg;
     if (cls === 'TSUBUMARU') return tsubumaruLeaderImg;
+    if (cls === 'GENEI') return geneiLeaderImg;
     return senkaLeaderImg;
 };
 
@@ -72,6 +75,7 @@ const getSleeveImg = (cls: ClassType): string => {
     if (cls === 'YORUKA') return yorukaSleeve;
     if (cls === 'AJA') return azyaSleeve;
     if (cls === 'TSUBUMARU') return tsubumaruSleeve;
+    if (cls === 'GENEI') return geneiSleeve;
     return senkaSleeve;
 };
 
@@ -1764,6 +1768,9 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
         } else if (playerClass === 'TSUBUMARU') {
             // つぶまる: 専用画像がないのでリーダー画像で代用
             return tsubumaruLeaderImg;
+        } else if (playerClass === 'GENEI') {
+            // 幻影の陣: 専用画像がないのでリーダー画像で代用
+            return geneiLeaderImg;
         } else {
             // YORUKA
             return isVictory ? yorukaWinImg : yorukaLoseImg;
@@ -2301,11 +2308,13 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                                 color: selectedRematchClass === 'SENKA' ? '#e74c3c'
                                     : selectedRematchClass === 'AJA' ? '#3498db'
                                     : selectedRematchClass === 'TSUBUMARU' ? '#48bb78'
+                                    : selectedRematchClass === 'GENEI' ? '#2ab3b8'
                                     : '#9b59b6'
                             }}>
                                 {selectedRematchClass === 'SENKA' ? 'せんか'
                                     : selectedRematchClass === 'AJA' ? 'あじゃ'
                                     : selectedRematchClass === 'TSUBUMARU' ? 'つぶまる'
+                                    : selectedRematchClass === 'GENEI' ? '幻影の陣'
                                     : 'Y'}
                             </span>
                             <button
@@ -2430,6 +2439,14 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                                 <DeckSelectButton
                                     deckType="TSUBUMARU"
                                     label="つぶまる"
+                                    onSelect={handleClassChange}
+                                    getStyle={getDeckButtonStyle}
+                                    scale={scale}
+                                />
+                                {/* 幻影の陣 */}
+                                <DeckSelectButton
+                                    deckType="GENEI"
+                                    label="幻影の陣"
                                     onSelect={handleClassChange}
                                     getStyle={getDeckButtonStyle}
                                     scale={scale}
@@ -2710,7 +2727,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // For online play, use propOpponentClass if provided
     // CPUは自分のクラスと重複しない3クラス（SENKA, AJA, YORUKA）からランダム選択
     const opponentClass: ClassType = propOpponentClass || (() => {
-        const allClasses: ClassType[] = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU'];
+        const allClasses: ClassType[] = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'];
         const availableClasses = allClasses.filter(c => c !== playerClass);
         return availableClasses[Math.floor(Math.random() * availableClasses.length)];
     })();

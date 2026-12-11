@@ -9,7 +9,7 @@ export const RANK_COLORS: Record<RankType, string> = {
     BRONZE: '#cd7f32', SILVER: '#c0c0c0', GOLD: '#ffd700', PLATINUM: '#e5e4e2', DIAMOND: '#b9f2ff', MASTER: '#ff4500',
 };
 
-const NO_RANKING: Record<ClassType, RankingEntry[]> = { SENKA: [], AJA: [], YORUKA: [], TSUBUMARU: [] };
+const NO_RANKING: Record<ClassType, RankingEntry[]> = { SENKA: [], AJA: [], YORUKA: [], TSUBUMARU: [], GENEI: [] };
 
 /** ランキングのタブ: クラスごとの順位 ＋ 自分のランク・戦績 ＋ 表示名の変更（前のプロフィール） */
 export const RankingPanel: React.FC<{

@@ -15,8 +15,8 @@ export interface BgmTrack {
 
 export const BGM_CATALOG: readonly BgmTrack[] = [
     { file: 'tenfubu.mp3', title: 'tenfubu', use: 'TITLE', contentId: false, classes: 'ALL' },
-    // 夜霞・つぶまるは専用の組が無く、これまで閃華の組が流れていたのでそのまま
-    { file: 'ouka.mp3', title: 'ouka', use: 'BATTLE', contentId: true, classes: ['SENKA', 'YORUKA', 'TSUBUMARU'] },
+    // 夜霞・つぶまる・幻影の陣は専用の組が無く、閃華の組を流す
+    { file: 'ouka.mp3', title: 'ouka', use: 'BATTLE', contentId: true, classes: ['SENKA', 'YORUKA', 'TSUBUMARU', 'GENEI'] },
     { file: 'Green Misty Mountains.mp3', title: 'Green Misty Mountains', use: 'BATTLE', contentId: true, classes: ['AJA'] },
     { file: 'Jade Moon.mp3', title: 'Jade Moon', use: 'BATTLE', contentId: true, classes: 'ALL' },
     { file: 'amaama.mp3', title: 'amaama', use: 'BATTLE', contentId: true, classes: 'ALL' },

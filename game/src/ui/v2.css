@@ -419,7 +419,7 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-me .v-input { width: 20rem; height: 2.8rem; text-align: left; }
 .v-me .v-btn { height: 2.6rem; padding: 0 1rem; font-size: .95rem; --c: #8f7fd0; }
 .v-me .err { color: #ff8b95; font-size: .85rem; }
-.v-rankcols { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: .9rem; }
+.v-rankcols { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: .9rem; }
 .v-rankcol { --cc: #888; padding: .8rem .8rem .7rem; display: flex; flex-direction: column; gap: .5rem; min-height: 0; min-width: 0; }
 .v-rankcol .hd { display: flex; align-items: center; gap: .7rem; flex: none; }
 .v-rankcol .hd .face { width: 3.2rem; height: 3.2rem; border-radius: 50%; border: .12rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); background-size: 250%; background-position: 50% 14%; flex: none; box-shadow: 0 0 .8rem color-mix(in srgb, var(--cc) 50%, transparent); }

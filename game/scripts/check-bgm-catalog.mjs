@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { BGM_CATALOG, battleBgmPool, isBgmAllowed, pickBgm, titleBgm } from '../src/audio/bgmCatalog.ts';
 
-const classes = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU'];
+const classes = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'];
 const bgmDir = fileURLToPath(new URL('../public/bgm/', import.meta.url));
 
 // 一覧の曲は全部ファイルがあり、重複しない

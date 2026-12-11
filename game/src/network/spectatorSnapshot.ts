@@ -142,7 +142,7 @@ export const MAX_SPECTATOR_BOARD = 5;
 const MAX_GRAVEYARD = 60;
 const MAX_NUMBER = 9999;
 const MAX_TEXT = 40;
-export const SPECTATOR_CLASSES: readonly string[] = ['SENKA', 'YORUKA', 'AJA', 'TSUBUMARU'] satisfies Player['class'][];
+export const SPECTATOR_CLASSES: readonly string[] = ['SENKA', 'YORUKA', 'AJA', 'TSUBUMARU', 'GENEI'] satisfies Player['class'][];
 const MAX_LEADER_EFFECTS = 8;
 const REASONS = ['normal', 'surrender', 'disconnect', 'deckout'];
 
