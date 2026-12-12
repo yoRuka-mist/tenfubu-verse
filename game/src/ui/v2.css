@@ -107,10 +107,24 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-card.max img { filter: brightness(.6) saturate(.75); }
 .v-card.nope { animation: v-nope .32s ease; }
 @keyframes v-nope { 0%, 100% { translate: 0 0; } 20% { translate: -.3rem 0; } 45% { translate: .28rem 0; } 70% { translate: -.16rem 0; } 88% { translate: .08rem 0; } }
-.v-card .have { position: absolute; right: .2rem; top: .2rem; display: flex; gap: .12rem; padding: .16rem .2rem; border-radius: .25rem; background: rgba(0,0,0,.7); }
+.v-card .have { position: absolute; left: 50%; translate: -50% 0; top: .2rem; display: flex; gap: .12rem; padding: .16rem .2rem; border-radius: .25rem; background: rgba(0,0,0,.7); }
 .v-card .have i { width: .42rem; height: .62rem; border-radius: .08rem; background: #3a3440; transition: background .2s, box-shadow .2s; }
 .v-card .have i.f { background: linear-gradient(160deg, #ffe9a8, #c8933a); box-shadow: 0 0 .25rem rgba(255,214,120,.8); }
-.v-card .lk { position: absolute; right: .2rem; top: 1.25rem; width: 1.2rem; height: 1.2rem; display: grid; place-items: center; border-radius: 50%; background: #7a1424; border: 1px solid #ffb3ba; color: #fff; }
+/* 1 枚抜く。0 枚になった後も少しの間は押せる形で残し、続けて押した分がカード本体に当たって「入れる」にならないようにする */
+.v-card .out {
+    position: absolute; right: 0; top: 0; width: 2.1rem; height: 2.1rem; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer;
+    opacity: 0; visibility: hidden; transition: opacity .18s var(--ease), visibility 0s .5s;
+}
+.v-card .out.on { opacity: 1; visibility: visible; transition: opacity .18s var(--ease), visibility 0s; }
+.v-card .out svg {
+    width: 1.6rem; height: 1.6rem; padding: .32rem; box-sizing: border-box; border-radius: 50%; color: #fff; border: .08rem solid #ffd9dd;
+    background: radial-gradient(circle at 35% 28%, #f08a96, #b3273a 55%, #5c0d19); box-shadow: 0 .1rem .3rem rgba(0,0,0,.7);
+    scale: .5; transition: scale .18s var(--ease), filter .15s;
+}
+.v-card .out.on svg { scale: 1; }
+.v-card .out.on:hover svg { scale: 1.12; filter: brightness(1.2); }
+.v-card .out.on:active svg { scale: .9; }
+.v-card .lk { position: absolute; right: .4rem; top: 2.1rem; width: 1.2rem; height: 1.2rem; display: grid; place-items: center; border-radius: 50%; background: #7a1424; border: 1px solid #ffb3ba; color: #fff; }
 .v-card .lk svg { width: .7rem; height: .7rem; }
 .v-card .ex { position: absolute; left: 0; top: 2.1rem; font-size: .6rem; padding: .05rem .4rem .05rem .25rem; background: linear-gradient(90deg, #5b2fa8, #2a1458); border: 1px solid #b794f4; border-left: 0; border-radius: 0 .6rem .6rem 0; color: #e9dcff; }
 .v-tag.ex { border-color: #b794f4; color: #e9dcff; }
@@ -475,7 +489,7 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
     .v-card .nm { font-size: .95rem; padding-bottom: .2rem; }
     .v-card .v-cost { width: 2rem; height: 2rem; font-size: 1.25rem; }
     .v-card .v-stat { width: 1.7rem; height: 1.7rem; font-size: 1.05rem; bottom: 1.6rem; }
-    .v-card .have i { width: .5rem; height: .75rem; } .v-card .lk { top: 1.5rem; width: 1.5rem; height: 1.5rem; } .v-card .lk svg { width: .9rem; height: .9rem; }
+    .v-card .have i { width: .5rem; height: .75rem; } .v-card .out { width: 2.7rem; height: 2.7rem; } .v-card .out svg { width: 2.1rem; height: 2.1rem; padding: .42rem; } .v-card .lk { top: 2.7rem; width: 1.5rem; height: 1.5rem; } .v-card .lk svg { width: .9rem; height: .9rem; }
     .v-card .spell { font-size: .8rem; bottom: 1.7rem; }
     .v-card .ex { font-size: .85rem; top: 2.4rem; }
     .v-support { height: 2.8rem; font-size: 1.1rem; }

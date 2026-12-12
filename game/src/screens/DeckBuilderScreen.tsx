@@ -213,6 +213,14 @@ export const DeckBuilderScreen: React.FC<{
         },
     });
 
+    // カードの右上の「－」。カード本体のクリック（1 枚入れる）には渡さない
+    const onMinus = (event: React.MouseEvent, card: Card) => {
+        event.stopPropagation();
+        if (press.current.fired) { press.current.fired = false; return; } // 長押しは説明を開くだけ
+        select(card.id);
+        remove(card.id);
+    };
+
     const toggleCost = (cost: number) => setCostFilter(previous => {
         const next = new Set(previous);
         if (!next.delete(cost)) next.add(cost);
@@ -360,6 +368,7 @@ export const DeckBuilderScreen: React.FC<{
                                         <div className="v-cost">{card.cost}</div>
                                         {isExpansion(card) && <div className="ex">拡張</div>}
                                         <div className="have">{pips(limit, have, false)}</div>
+                                        <button type="button" className={`out${have > 0 ? ' on' : ''}`} aria-label={`${card.name}を 1 枚抜く`} onClick={event => onMinus(event, card)}><Icon name="minus" /></button>
                                         {limit === 1 && <div className="lk"><Icon name="lock" /></div>}
                                         {card.type === 'FOLLOWER'
                                             ? <><div className="v-stat atk">{card.attack}</div><div className="v-stat hp">{card.health}</div></>
