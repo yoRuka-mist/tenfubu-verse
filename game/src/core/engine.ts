@@ -1372,8 +1372,8 @@ export const GENEI_DECK_TEMPLATE: { cardId: string, count: number }[] = [
     { cardId: 'c_tsubumaru', count: 3 },           // つぶまる
     { cardId: 'c_yunagi', count: 3 },              // ゆうなぎ（あじゃ・幻影の陣の両方）
     { cardId: 's_shindara', count: 2 },            // 死んだらごめん。
-    { cardId: 'c_jinrai', count: 3 },              // 迅雷（仮）
-    { cardId: 'c_tsukasa', count: 3 },             // ツカサ（仮）
+    { cardId: 'c_jinrai', count: 3 },              // 迅雷
+    { cardId: 'c_tsukasa', count: 3 },             // ツカサ
     { cardId: 'c_ruiyu', count: 2 },               // ルイ・ユー（2 枚まで）
     { cardId: 'c_mono', count: 3 },                // Mono
     { cardId: 'c_blue_tsubaki', count: 3 },        // 青ツバキ
@@ -1934,7 +1934,7 @@ function processSingleEffect(
                 dealLeaderDamage(newState, newState.players[opponentId], opponentId, damage, sourceCard.name,
                     { doubler: sourceCard.type === 'FOLLOWER' ? newState.players[sourcePlayerId] : undefined, who: '相手リーダー' });
             } else if (effect.targetType === 'SELF') {
-                // 自分のリーダーへのダメージ（ユウリ-NT・まささん・迅雷）
+                // 自分のリーダーへのダメージ（ユウリ-NT・まささん・ツカサ）
                 dealLeaderDamage(newState, newState.players[sourcePlayerId], sourcePlayerId, damage, sourceCard.name);
             }
             break;

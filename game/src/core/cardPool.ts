@@ -53,8 +53,8 @@ export const CARD_POOL: Readonly<Record<string, CardAffiliation>> = {
     c_yuri_nt: 'GENEI',             // ユウリ-NT
     s_shindara: 'GENEI',            // 死んだらごめん。
     s_genei_jin: 'GENEI',           // 幻影の陣（コスト 10 なので制限カード）
-    c_jinrai: 'GENEI',              // 迅雷（仮）
-    c_tsukasa: 'GENEI',             // ツカサ（仮）
+    c_jinrai: 'GENEI',              // 迅雷
+    c_tsukasa: 'GENEI',             // ツカサ
     // --- NEUTRAL（既定デッキの 2 クラス以上に入っている） ---
     s_3cats: 'NEUTRAL',             // 茶トラ
     c_ruiyu: 'NEUTRAL',             // ルイ・ユー

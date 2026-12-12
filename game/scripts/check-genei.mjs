@@ -89,8 +89,8 @@ try {
     assert.deepEqual(stat('c_soushippu'), [6, 4, 2]);
     assert.deepEqual(stat('c_masasan'), [8, 4, 4]);
     assert.deepEqual(stat('c_yuri_nt'), [4, 3, 4]);
-    assert.deepEqual(stat('c_jinrai'), [3, 3, 2]);
-    assert.deepEqual(stat('c_tsukasa'), [2, 1, 3]);
+    assert.deepEqual(stat('c_jinrai'), [2, 1, 3]);
+    assert.deepEqual(stat('c_tsukasa'), [3, 3, 2]);
     assert.equal(getCardDefinition('TOKEN_SHINANAIYO').cost, 0);
     assert.equal(getCardDefinition('s_shindara').cost, 1);
     assert.equal(getCardDefinition('s_genei_jin').cost, 10);
@@ -265,12 +265,12 @@ try {
     s = play(s, h.instanceId);
     assert.equal(s.players.p1.hand.length, handBefore, '1 枚ドロー（出した分と引いた分で同じ）');
     assert.ok(effects(s).includes('guts_once'));
-    h = handCard('c_jinrai'); s.players.p1.hand = [h];
+    h = handCard('c_tsukasa'); s.players.p1.hand = [h];
     s = play(s, h.instanceId);
     assert.equal(s.winnerId, undefined, '自分の効果のダメージで 0 になっても耐える');
     assert.equal(s.players.p1.hp, 1);
     assert.ok(!effects(s).includes('guts_once'), '1 度だけ');
-    h = handCard('c_jinrai'); s.players.p1.hand = [h];
+    h = handCard('c_tsukasa'); s.players.p1.hand = [h];
     s = play(s, h.instanceId);
     assert.equal(s.winnerId, 'p2', '2 回目は倒れる（自分のダメージで負ける）');
     // 相手の攻撃でも耐える・シールドが先
@@ -310,16 +310,25 @@ try {
     s = gameReducer(s, { type: 'END_TURN', playerId: 'p1' });
     assert.equal(s.winnerId, undefined); assert.equal(s.players.p1.hp, 1);
 
-    // ===== 8. 迅雷・ツカサ（仮） =====
-    h = handCard('c_jinrai');
-    s = play(setup({ hand: [h] }), h.instanceId);
+    // ===== 8. ツカサの疾走・自傷・進化ダメージ、迅雷の守護・回復 =====
+    for (const [id, name, fx] of [['tsukasa', 'ツカサ', 'RAY'], ['jinrai', '迅雷', 'THUNDER']]) {
+        const card = getCardDefinition('c_' + id);
+        assert.equal(card.name, name);
+        assert.equal(card.attackEffectType, fx);
+        assert.equal(card.imageUrl, '/cards/genei/' + id + '.png');
+        assert.equal(card.evolvedImageUrl, '/cards/genei/' + id + '_2.png');
+    }
+    h = handCard('c_tsukasa');
+    s = play(setup({ hand: [h], pp: 3 }), h.instanceId);
+    assert.equal(s.players.p1.pp, 0);
     assert.equal(s.players.p1.hp, 18);
     s = attack(s, h.instanceId);
     assert.equal(s.players.p2.hp, 17, '疾走で出たターンにリーダーを攻撃できる');
-    s = evolve(setup({ mine: [boardCard('c_jinrai', 'm1')], theirs: [boardCard('c_masasan', 'e1')] }), 'm1', false, 'e1');
+    s = evolve(setup({ mine: [boardCard('c_tsukasa', 'm1')], theirs: [boardCard('c_masasan', 'e1')] }), 'm1', false, 'e1');
     assert.equal(theirs(s, 'e1').currentHealth, getCardDefinition('c_masasan').health - 3, '進化時: 3 ダメージ');
-    h = handCard('c_tsukasa');
-    s = play(setup({ hand: [h], hp: 10 }), h.instanceId);
+    h = handCard('c_jinrai');
+    s = play(setup({ hand: [h], hp: 10, pp: 2 }), h.instanceId);
+    assert.equal(s.players.p1.pp, 0);
     assert.equal(s.players.p1.hp, 12);
     assert.ok(mine(s, h.instanceId).passiveAbilities.includes('WARD'));
     s = evolve(s, h.instanceId);

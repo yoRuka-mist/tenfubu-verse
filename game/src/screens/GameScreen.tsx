@@ -4310,7 +4310,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     playEffectWithSync(effectType, targetPid, -1); // -1 indicates leader
                     triggerShake();
                 } else if (current.effect.targetType === 'SELF') {
-                    // 自分のリーダーへのダメージ（ユウリ-NT・まささん・迅雷）
+                    // 自分のリーダーへのダメージ（ユウリ-NT・まささん・ツカサ）
                     playEffectWithSync(effectType, current.sourcePlayerId, -1);
                     triggerShake();
                 } else if (current.targetId) {

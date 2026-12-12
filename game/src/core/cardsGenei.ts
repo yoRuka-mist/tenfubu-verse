@@ -102,28 +102,26 @@ export const GENEI_CARDS: Card[] = [
             ]
         }]
     },
-    // 【仮】迅雷: ユーザー未承認。後で差し替える（数値・効果はこの定義だけで決まる）
     {
-        id: 'c_jinrai', name: '迅雷', cost: 3, type: 'FOLLOWER', attack: 3, health: 2,
-        description: '[疾走]\nファンファーレ：自分のリーダーに2ダメージ。\n進化時：相手のフォロワー1体に3ダメージ。',
-        ...art('jinrai'),
-        passiveAbilities: ['STORM'],
-        attackEffectType: 'THUNDER',
-        triggers: [
-            { trigger: 'FANFARE', effects: [{ type: 'DAMAGE', value: 2, targetType: 'SELF' }] },
-            { trigger: 'EVOLVE', effects: [{ type: 'DAMAGE', value: 3, targetType: 'SELECT_FOLLOWER' }] }
-        ]
-    },
-    // 【仮】ツカサ: ユーザー未承認。後で差し替える（数値・効果はこの定義だけで決まる）
-    {
-        id: 'c_tsukasa', name: 'ツカサ', cost: 2, type: 'FOLLOWER', attack: 1, health: 3,
+        id: 'c_jinrai', name: '迅雷', cost: 2, type: 'FOLLOWER', attack: 1, health: 3,
         description: '[守護]\nファンファーレ：自分のリーダーを2回復。\n進化時：自分のリーダーを2回復。',
-        ...art('tsukasa'),
+        ...art('jinrai'),
         passiveAbilities: ['WARD'],
-        attackEffectType: 'RAY',
+        attackEffectType: 'THUNDER',
         triggers: [
             { trigger: 'FANFARE', effects: [{ type: 'HEAL_LEADER', value: 2 }] },
             { trigger: 'EVOLVE', effects: [{ type: 'HEAL_LEADER', value: 2 }] }
+        ]
+    },
+    {
+        id: 'c_tsukasa', name: 'ツカサ', cost: 3, type: 'FOLLOWER', attack: 3, health: 2,
+        description: '[疾走]\nファンファーレ：自分のリーダーに2ダメージ。\n進化時：相手のフォロワー1体に3ダメージ。',
+        ...art('tsukasa'),
+        passiveAbilities: ['STORM'],
+        attackEffectType: 'RAY',
+        triggers: [
+            { trigger: 'FANFARE', effects: [{ type: 'DAMAGE', value: 2, targetType: 'SELF' }] },
+            { trigger: 'EVOLVE', effects: [{ type: 'DAMAGE', value: 3, targetType: 'SELECT_FOLLOWER' }] }
         ]
     },
 ];
