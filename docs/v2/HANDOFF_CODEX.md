@@ -58,10 +58,10 @@ node scripts/soak-engine.mjs 400
 
 ### ツカサ・迅雷（通常・進化後を反映済み）
 
-三面図は D:/Dev/assets/天下布舞 素材/幻影の陣デッキ/ の ツカサ_三面図.png と 迅雷_三面図.png。[制作記録](art/genei/prompts.md) に候補と仕上げの指示を保存。ツカサの通常・進化後はともにユーザー承認済み。迅雷の進化後は見直し中。両者の効果は仮のまま。
+三面図は D:/Dev/assets/天下布舞 素材/幻影の陣デッキ/ の ツカサ_三面図.png と 迅雷_三面図.png。[制作記録](art/genei/prompts.md) に候補と仕上げの指示を保存。ツカサの通常・進化後はともにユーザー承認済み。迅雷の進化後は白狐が前足で頬を押す A 案で正式決定。両者の効果は仮のまま。
 
 - ツカサは両方とも正式採用。現行の絵を維持する。[通常 B](../../game/public/cards/genei/tsukasa.png) の白い宇宙施設での片手の回転斬りから、[進化後](../../game/public/cards/genei/tsukasa_2.png) は両手の横薙ぎに寄った。
-- 迅雷は [通常 A の修正版](../../game/public/cards/genei/jinrai.png)。元の A は袴の膨らみが左右に離れ、脚の向きが不自然に見えた。帯の下で正面に膝をそろえた正座に修正。白狐が袖を引き、[進化後](../../game/public/cards/genei/jinrai_2.png) では頬を押しても SNS に夢中。進化後の前足の修正（5468044d）は不採用。ad464b14 で修正前に戻した。[前足を曲げる案 A](art/genei/jinrai_evo_A.png) と [頬を寄せる案 B](art/genei/jinrai_evo_B.png) は選考用。元の [選考用 A](art/genei/jinrai_A.png) は比較用に保存。
+- 迅雷は [通常 A の修正版](../../game/public/cards/genei/jinrai.png)。元の A は袴の膨らみが左右に離れ、脚の向きが不自然に見えた。帯の下で正面に膝をそろえた正座に修正。白狐が袖を引き、[進化後](../../game/public/cards/genei/jinrai_2.png) では頬を押しても SNS に夢中。進化後の前足の修正（5468044d）は不採用。ad464b14 で修正前に戻した。その後、白狐を頬のそばに寄せた [A 案](art/genei/jinrai_evo_A.png) を採用し、進化後に反映済み。元の [選考用 A](art/genei/jinrai_A.png) は比較用に保存。
 - 4 枚ともノイズ除去済みの 1024 × 1024 RGB PNG。React の Card を静的に描画し、normal・art-only・mobile-hand で通常と進化後の参照先を確認。ブラウザ対戦での目視は未実施。
 
 ### その他の幻影の陣の絵
