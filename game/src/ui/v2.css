@@ -77,15 +77,14 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-btn.pressed { animation: v-press .3s var(--ease); }
 @keyframes v-press { 0% { transform: translateY(.14rem) scale(.96); filter: brightness(1.5); } 100% { transform: none; filter: none; } }
 
-/* コストの玉・攻撃・体力 */
+/* コスト・攻撃・体力: 対戦中のカード（components/Card.tsx）と同じ緑の丸・青い三角・赤いハート。片方を変えたらもう片方も変える */
 .v-cost {
-    display: grid; place-items: center; border-radius: 50%; color: #fff; font-weight: 800; flex: none;
-    background: radial-gradient(circle at 35% 28%, #b8f5c4, #2fa75a 45%, #0d5a2c 100%);
-    border: .09rem solid #e8f8c8; box-shadow: 0 0 0 1px rgba(0,0,0,.7), 0 .12rem .25rem rgba(0,0,0,.7); text-shadow: 0 1px 2px #063;
+    display: grid; place-items: center; border-radius: 50%; color: #fff; font-weight: 900; flex: none; box-sizing: border-box;
+    background: #48bb78; border: .12rem solid #fff; box-shadow: 0 .12rem .25rem rgba(0,0,0,.5), inset 0 .12rem .3rem rgba(255,255,255,.3);
 }
-.v-stat { display: grid; place-items: center; color: #fff; font-weight: 800; text-shadow: 0 1px 2px #000; }
-.v-stat.atk { background: radial-gradient(circle at 35% 28%, #a9d4ff, #2b73d9 50%, #0b2f73); border-radius: 50%; border: .08rem solid #dbeeff; }
-.v-stat.hp { background: radial-gradient(circle at 35% 28%, #ffb1b1, #d83a4c 50%, #6d0f1c); border-radius: 50% 50% 50% 50% / 42% 42% 58% 58%; border: .08rem solid #ffe0e0; }
+.v-stat { display: grid; place-items: center; flex: none; color: #fff; font-weight: 800; text-shadow: 0 .12rem .12rem #000; background: center / 100% 100% no-repeat; filter: drop-shadow(0 .12rem .12rem rgba(0,0,0,.8)); }
+.v-stat.atk { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%2363b3ed'/%3E%3Cstop offset='1' stop-color='%234299e1'/%3E%3C/linearGradient%3E%3Cpath d='M12 2 22 22H2z' fill='url(%23g)' stroke='white' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.v-stat.hp { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%23f56565'/%3E%3Cstop offset='1' stop-color='%23c53030'/%3E%3C/linearGradient%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z' fill='url(%23g)' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E"); }
 
 /* カード（縦 3:4） */
 .v-card {
@@ -100,8 +99,8 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
     background: linear-gradient(180deg, transparent, rgba(6,5,10,.92) 55%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .v-card .v-cost { position: absolute; left: .2rem; top: .2rem; width: 1.7rem; height: 1.7rem; font-size: 1.05rem; }
-.v-card .v-stat { position: absolute; bottom: 1.5rem; width: 1.45rem; height: 1.45rem; font-size: .9rem; }
-.v-card .v-stat.atk { left: .2rem; } .v-card .v-stat.hp { right: .2rem; }
+.v-card .v-stat { position: absolute; bottom: 1.45rem; width: 2rem; height: 2rem; font-size: 1rem; }
+.v-card .v-stat.atk { left: .05rem; } .v-card .v-stat.hp { right: .05rem; }
 .v-card .spell { position: absolute; left: .25rem; bottom: 1.5rem; font-size: .62rem; padding: .08rem .35rem; border-radius: .3rem; background: rgba(60,30,110,.9); border: 1px solid #b794f4; color: #e9dcff; }
 .v-card.sel { transform: translateY(-.3rem) scale(1.04); box-shadow: 0 0 0 .14rem #fff1c2, 0 0 1.3rem rgba(255,214,120,.85); z-index: 2; }
 .v-card.max img { filter: brightness(.6) saturate(.75); }
@@ -325,13 +324,15 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 /* 左: 説明 */
 .v-detail { padding: .9rem; gap: .6rem; }
 .v-detail .art { position: relative; aspect-ratio: 1 / .92; border-radius: .6rem; overflow: hidden; border: .125rem solid color-mix(in srgb, var(--cc) 55%, #fff1c2); flex: none; background: #0e0c14; }
-.v-detail .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; animation: v-fade .25s ease; }
+.v-detail .art img { cursor: zoom-in; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; animation: v-fade .25s ease; }
 .v-detail .art .v-cost { position: absolute; left: .4rem; top: .4rem; width: 2.8rem; height: 2.8rem; font-size: 1.7rem; }
-.v-detail .art .v-stat { position: absolute; bottom: .4rem; width: 2.5rem; height: 2.5rem; font-size: 1.5rem; } .v-detail .art .atk { left: .4rem; } .v-detail .art .hp { right: .4rem; }
+.v-detail .art .v-stat { position: absolute; bottom: .3rem; width: 3.2rem; height: 3.2rem; font-size: 1.6rem; pointer-events: none; } .v-detail .art .atk { left: .25rem; } .v-detail .art .hp { right: .25rem; }
 .v-detail .evo { position: absolute; right: .4rem; top: .4rem; display: flex; border-radius: 1rem; overflow: hidden; border: 1px solid var(--gold); font-size: .72rem; }
 .v-detail .evo button { padding: .2rem .6rem; background: rgba(0,0,0,.7); color: #e9dfc8; border: 0; border-radius: 0; cursor: pointer; transition: background .2s, color .2s; } .v-detail .evo button.on { background: #c8933a; color: #1a1206; }
 .v-detail .pin { position: absolute; left: 50%; bottom: .4rem; translate: -50% 0; height: 1.9rem; padding: 0 .7rem; font-size: .72rem; border-radius: 1rem; --c: #c9a24d; }
 .v-detail .pin svg { width: 1rem; height: 1rem; }
+.v-detail .art .big { position: absolute; right: .4rem; top: 2.35rem; height: 1.9rem; padding: 0 .7rem; font-size: .72rem; border-radius: 1rem; --c: #c9a24d; }
+.v-detail .art .big svg { width: 1rem; height: 1rem; }
 .v-detail h2 { margin: 0; font-size: 1.5rem; font-weight: 400; line-height: 1.2; overflow-wrap: anywhere; }
 .v-tags { display: flex; gap: .4rem; flex-wrap: wrap; flex: none; }
 .v-tag { font-size: .74rem; padding: .12rem .6rem; border-radius: 1rem; background: rgba(0,0,0,.5); border: 1px solid rgba(232,200,119,.45); color: #e9dfc8; display: flex; align-items: center; gap: .25rem; white-space: nowrap; }
@@ -354,6 +355,34 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-pips i { width: 1.5rem; height: 2rem; border-radius: .22rem; border: .1rem solid rgba(232,200,119,.5); background: rgba(0,0,0,.5); transition: background .2s, box-shadow .2s; }
 .v-pips i.f { background: linear-gradient(160deg, #ffe9a8, #c8933a); box-shadow: 0 0 .5rem rgba(255,214,120,.7); border-color: #fff1c2; }
 .v-pips i.x { border-style: dashed; opacity: .35; }
+
+/* 絵を大きく見る画面: 左に絵を画面の高さいっぱい、右に名前・数値・能力 */
+.v-viewer { --pad: 1rem; position: absolute; inset: 0; z-index: 10; display: flex; gap: 1.8rem; padding: var(--pad); box-sizing: border-box; background: #0b0910; overflow: hidden; }
+.v-viewer .bg { position: absolute; inset: -3rem; background: center / cover no-repeat; filter: blur(1.8rem) brightness(.3) saturate(.8); animation: v-fade .35s ease backwards; }
+.v-viewer .stage { position: relative; flex: none; width: min(calc(100vh - var(--pad) * 2), 58vw); width: min(calc(100dvh - var(--pad) * 2), 58vw); align-self: center; aspect-ratio: 1; touch-action: pan-y; }
+.v-viewer .pic { position: absolute; inset: 0; border-radius: .7rem; overflow: hidden; border: .16rem solid transparent; box-shadow: 0 .6rem 2.4rem rgba(0,0,0,.75);
+    background: linear-gradient(#0e0c14, #0e0c14) padding-box, var(--gold-rim) border-box; animation: v-turn .3s var(--ease) backwards; }
+@keyframes v-turn { from { opacity: 0; transform: translateX(var(--from)) scale(.985); } to { opacity: 1; transform: none; } }
+.v-viewer .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; }
+.v-viewer .pic .evolved { opacity: 0; transition: opacity .3s ease; background: #0e0c14; } .v-viewer .pic .evolved.on { opacity: 1; }
+.v-viewer .turn { position: absolute; top: 50%; margin-top: -2rem; width: 2.8rem; height: 4rem; padding: 0; --c: #888; } .v-viewer .turn svg { width: 1.6rem; height: 1.6rem; }
+.v-viewer .turn.prev { left: .6rem; } .v-viewer .turn.next { right: .6rem; } .v-viewer .turn.next svg { rotate: 180deg; }
+.v-viewer .turn:disabled { opacity: .35; }
+.v-viewer .evo { position: absolute; left: 50%; bottom: .8rem; translate: -50% 0; display: flex; border-radius: 1.4rem; overflow: hidden; border: .1rem solid var(--gold); font-size: .95rem; box-shadow: 0 .2rem .8rem rgba(0,0,0,.6); }
+.v-viewer .evo button { padding: .45rem 1.4rem; background: rgba(0,0,0,.75); color: #e9dfc8; border: 0; cursor: pointer; transition: background .2s, color .2s; white-space: nowrap; } .v-viewer .evo button.on { background: #c8933a; color: #1a1206; }
+.v-viewer .side { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1rem; padding: 1.6rem 1rem 1.2rem 0; }
+.v-viewer .side h2 { margin: 0; padding-right: 4.4rem; font-size: 2.7rem; font-weight: 400; line-height: 1.2; overflow-wrap: anywhere; }
+.v-viewer .shut { position: absolute; right: 0; top: 0; width: 2.9rem; height: 2.9rem; padding: 0; --c: #888; z-index: 1; }
+.v-viewer .stats { display: flex; align-items: center; gap: .7rem; flex: none; }
+.v-viewer .stats .v-cost { width: 3.3rem; height: 3.3rem; font-size: 2rem; } .v-viewer .stats .v-stat { width: 4rem; height: 4rem; font-size: 2rem; }
+.v-viewer .stats .v-tags { margin-left: .5rem; flex: 1; min-width: 0; }
+.v-viewer .v-fx { flex: 0 1 auto; font-size: 1.15rem; line-height: 1.6; background: rgba(0,0,0,.5); }
+.v-viewer .rel { display: flex; gap: .6rem; flex: none; overflow-x: auto; scrollbar-width: none; }
+.v-viewer .rel button { flex: none; width: 7.5rem; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: .5rem; overflow: hidden; border: .1rem solid rgba(232,200,119,.5); background: rgba(0,0,0,.6); color: #e9dfc8; font-size: .8rem; cursor: pointer; transition: border-color .2s, filter .2s; }
+.v-viewer .rel button:hover { border-color: #fff1c2; filter: brightness(1.12); }
+.v-viewer .rel button img { width: 100%; height: 6.4rem; object-fit: cover; object-position: 50% 20%; }
+.v-viewer .rel button span { width: 100%; box-sizing: border-box; padding: .25rem .3rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .v-viewer .rel button svg { width: 1.5rem; height: 1.5rem; }
+.v-viewer .pin { align-self: flex-start; flex: none; height: 2.4rem; padding: 0 1.1rem; font-size: .9rem; border-radius: 1.2rem; margin-top: auto; --c: #c9a24d; }
 
 /* 中: 一覧 */
 .v-pool { padding: .8rem .9rem; gap: .7rem; }
@@ -488,7 +517,7 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
     .v-ver { display: none; }
     .v-card .nm { font-size: .95rem; padding-bottom: .2rem; }
     .v-card .v-cost { width: 2rem; height: 2rem; font-size: 1.25rem; }
-    .v-card .v-stat { width: 1.7rem; height: 1.7rem; font-size: 1.05rem; bottom: 1.6rem; }
+    .v-card .v-stat { width: 2.3rem; height: 2.3rem; font-size: 1.15rem; bottom: 1.55rem; }
     .v-card .have i { width: .5rem; height: .75rem; } .v-card .out { width: 2.7rem; height: 2.7rem; } .v-card .out svg { width: 2.1rem; height: 2.1rem; padding: .42rem; } .v-card .lk { top: 2.7rem; width: 1.5rem; height: 1.5rem; } .v-card .lk svg { width: .9rem; height: .9rem; }
     .v-card .spell { font-size: .8rem; bottom: 1.7rem; }
     .v-card .ex { font-size: .85rem; top: 2.4rem; }
@@ -569,7 +598,18 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
     .v-rel button { height: 2.8rem; font-size: 1.05rem; } .v-rel button img { width: 2.3rem; height: 2.3rem; }
     .v-qty .v-btn { height: 4.6rem; font-size: 1.3rem; } .v-qty .cl { display: flex; }
     .v-pips i { width: 2rem; height: 2.7rem; }
-    .v-detail .art .v-cost { width: 3.4rem; height: 3.4rem; font-size: 2rem; } .v-detail .art .v-stat { width: 3rem; height: 3rem; font-size: 1.8rem; }
+    .v-detail .art .v-cost { width: 3.4rem; height: 3.4rem; font-size: 2rem; } .v-detail .art .v-stat { width: 3.8rem; height: 3.8rem; font-size: 1.9rem; }
+    .v-detail .art .big { height: 2.8rem; top: 3rem; font-size: 1.05rem; } .v-detail .art .big svg { width: 1.3rem; height: 1.3rem; }
+
+    .v-viewer { --pad: .6rem; gap: 1rem; }
+    .v-viewer .turn { width: 3.4rem; height: 4.8rem; } .v-viewer .turn svg { width: 2rem; height: 2rem; }
+    .v-viewer .evo { font-size: 1.15rem; }
+    .v-viewer .side { padding: .4rem .4rem .4rem 0; gap: .5rem; }
+    .v-viewer .side h2 { font-size: 2.2rem; } .v-viewer .shut { width: 3.5rem; height: 3.5rem; }
+    .v-viewer .stats .v-cost { width: 3rem; height: 3rem; font-size: 1.8rem; } .v-viewer .stats .v-stat { width: 3.5rem; height: 3.5rem; font-size: 1.8rem; }
+    .v-viewer .v-fx { font-size: 1.3rem; }
+    .v-viewer .rel button { width: 6.4rem; font-size: .95rem; } .v-viewer .rel button img { height: 4.6rem; }
+    .v-viewer .pin { height: 3rem; font-size: 1.1rem; }
 
     .v-wait { width: 54rem; top: 54%; padding: .9rem 1.4rem 1rem; gap: .5rem 1.2rem; }
     .v-wait.room { top: 50%; gap: .4rem 1.2rem; }

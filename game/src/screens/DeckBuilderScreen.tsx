@@ -3,6 +3,7 @@ import type { Card } from '../core/types';
 import { getDeckLimit, type DeckList } from '../core/engine';
 import { DECK_SIZE, tagLabel } from '../core/cardPool';
 import { deleteDeck, saveDeckDraft, DECK_NAME_MAX } from '../core/deckStorage';
+import { CardViewer } from '../components/CardViewer';
 import { renderEffectText, KeywordNotes } from '../components/EffectText';
 import { CLASS_INFO, assetUrl, isPhoneLayout, useV2Rem } from '../ui/classInfo';
 import { canAdd, cardById, countsFromList, fitDeckToRules, cardImage, isClassCard, isExpansion, isRestricted, poolFor, sortedEntries, summarize } from '../ui/deckUtil';
@@ -57,6 +58,8 @@ export const DeckBuilderScreen: React.FC<{
     const [viewId, setViewId] = useState<string | null>(null); // 関連カード（デッキには入れられない）を見ている時
     const [evolved, setEvolved] = useState(false);
     const [detailOpen, setDetailOpen] = useState(false); // スマホ: 説明の重ね
+
+    const [viewing, setViewing] = useState(false); // 絵を大きく見る画面
 
     const [costFilter, setCostFilter] = useState<ReadonlySet<number>>(new Set());
     const [types, setTypes] = useState({ follower: true, spell: true });
@@ -201,7 +204,6 @@ export const DeckBuilderScreen: React.FC<{
         onPointerLeave: () => clearTimeout(press.current.timer),
         onMouseEnter: () => { if (!press.current.touch) select(card.id); },
         onClick: () => {
-            if (press.current.fired) { press.current.fired = false; return; }
             select(card.id);
             add(card.id);
         },
@@ -216,7 +218,6 @@ export const DeckBuilderScreen: React.FC<{
     // カードの右上の「－」。カード本体のクリック（1 枚入れる）には渡さない
     const onMinus = (event: React.MouseEvent, card: Card) => {
         event.stopPropagation();
-        if (press.current.fired) { press.current.fired = false; return; } // 長押しは説明を開くだけ
         select(card.id);
         remove(card.id);
     };
@@ -236,8 +237,33 @@ export const DeckBuilderScreen: React.FC<{
     const related = (shown?.relatedCards ?? []).map(cardById).filter((card): card is Card => !!card);
     const evolvedUrl = shown?.type === 'FOLLOWER' ? shown.evolvedImageUrl : undefined;
 
+    // 左の説明と、大きく見る画面で同じ物を出す
+    const tagChips = shown && <>
+        {shownInPool && <span className={`v-tag${isClassCard(shown.id) ? ' cls' : ''}`}>{isClassCard(shown.id) ? info.name : '共通'}</span>}
+        <span className="v-tag"><Icon name={shown.type === 'FOLLOWER' ? 'follower' : 'spell'} />{shown.type === 'FOLLOWER' ? 'フォロワー' : 'スペル'}</span>
+        {shownInPool && isRestricted(shown.id, cls) && <span className="v-tag lim"><Icon name="lock" />制限 {shownLimit} 枚</span>}
+        {shown.tags?.map(tag => <span key={tag} className="v-tag kw">{tagLabel(tag)}</span>)}
+        {isExpansion(shown) && <span className="v-tag ex">拡張</span>}
+        {!shownInPool && <span className="v-tag">デッキに入らないカード</span>}
+    </>;
+    const effectText = shown && <>
+        {renderEffectText(shown.description, keywordInline)}
+        <KeywordNotes description={shown.description} />
+        {shown.flavorText && <span className="flavor">{shown.flavorText}</span>}
+    </>;
+    const pinButton = shown && onSetHomeCard && (
+        <button type="button" className={`v-btn pin${homeCardId === shown.id ? ' lit' : ''}`} onClick={() => { onSetHomeCard(shown.id); say('ホームに飾りました'); }}>
+            <Icon name="home" />{homeCardId === shown.id ? '飾っています' : 'ホームに飾る'}
+        </button>
+    );
+    // めくる順番は、今一覧に出ているカード。選んだカードが絞り込みで隠れている時はプール全部
+    const viewerIds = (visible.some(card => card.id === selId) ? visible : pool).map(card => card.id);
+
     return (
-        <div className="v2" style={{ '--cc': info.color } as React.CSSProperties} onContextMenu={event => event.preventDefault()}>
+        <div className="v2" style={{ '--cc': info.color } as React.CSSProperties} onContextMenu={event => event.preventDefault()}
+            // 長押しで説明を開いた後、指を離した時のクリックは捨てる（開いたばかりの説明の絵や後ろの幕に当たって、拡大や「とじる」になるのを防ぐ）
+            onPointerDownCapture={() => { press.current.fired = false; }}
+            onClickCapture={event => { if (press.current.fired) { press.current.fired = false; event.stopPropagation(); } }}>
             <div className="v-bg plain" />
             <header className="v-btop">
                 <button type="button" className="v-btn back" onClick={leave}><Icon name="back" />もどる</button>
@@ -269,7 +295,7 @@ export const DeckBuilderScreen: React.FC<{
                 <section className="v-detail v-panel">
                     {shown && <>
                         <div className="art">
-                            <img key={`${shown.id}${evolved}`} src={assetUrl(evolved && evolvedUrl ? resolveCardArt(evolvedUrl) : cardImage(shown))} alt="" draggable={false} />
+                            <img key={`${shown.id}${evolved}`} onClick={() => setViewing(true)} src={assetUrl(evolved && evolvedUrl ? resolveCardArt(evolvedUrl) : cardImage(shown))} alt="" draggable={false} />
                             <div className="v-cost">{shown.cost}</div>
                             {evolvedUrl && (
                                 <div className="evo">
@@ -281,26 +307,12 @@ export const DeckBuilderScreen: React.FC<{
                                 <div className="v-stat atk">{shown.attack}</div>
                                 <div className="v-stat hp">{shown.health}</div>
                             </>}
-                            {onSetHomeCard && (
-                                <button type="button" className={`v-btn pin${homeCardId === shown.id ? ' lit' : ''}`} onClick={() => { onSetHomeCard(shown.id); say('ホームに飾りました'); }}>
-                                    <Icon name="home" />{homeCardId === shown.id ? '飾っています' : 'ホームに飾る'}
-                                </button>
-                            )}
+                            <button type="button" className="v-btn big" onClick={() => setViewing(true)}><Icon name="expand" />拡大</button>
+                            {pinButton}
                         </div>
                         <h2 className="t">{shown.name}</h2>
-                        <div className="v-tags">
-                            {shownInPool && <span className={`v-tag${isClassCard(shown.id) ? ' cls' : ''}`}>{isClassCard(shown.id) ? info.name : '共通'}</span>}
-                            <span className="v-tag"><Icon name={shown.type === 'FOLLOWER' ? 'follower' : 'spell'} />{shown.type === 'FOLLOWER' ? 'フォロワー' : 'スペル'}</span>
-                            {shownInPool && isRestricted(shown.id, cls) && <span className="v-tag lim"><Icon name="lock" />制限 {shownLimit} 枚</span>}
-                            {shown.tags?.map(tag => <span key={tag} className="v-tag kw">{tagLabel(tag)}</span>)}
-                            {isExpansion(shown) && <span className="v-tag ex">拡張</span>}
-                            {!shownInPool && <span className="v-tag">デッキに入らないカード</span>}
-                        </div>
-                        <div className="v-fx">
-                            {renderEffectText(shown.description, keywordInline)}
-                            <KeywordNotes description={shown.description} />
-                            {shown.flavorText && <span className="flavor">{shown.flavorText}</span>}
-                        </div>
+                        <div className="v-tags">{tagChips}</div>
+                        <div className="v-fx">{effectText}</div>
                         {(related.length > 0 || viewId) && (
                             <div className="v-rel">
                                 {viewId && <button type="button" className="backto" onClick={() => { setViewId(null); setEvolved(false); }}><Icon name="back" />{cardById(selId)?.name}</button>}
@@ -412,6 +424,13 @@ export const DeckBuilderScreen: React.FC<{
             </div>
 
             {detailOpen && <div className="v-veil v-fade" onClick={() => { setDetailOpen(false); setViewId(null); }} />}
+
+            {viewing && shown && (
+                <CardViewer card={shown} ids={viewerIds} baseId={selId} evolved={evolved} onEvolved={setEvolved}
+                    onMove={id => { setSelId(id); setViewId(null); }}
+                    onRelated={id => { setViewId(id); setEvolved(false); }}
+                    onClose={() => setViewing(false)} tags={tagChips} text={effectText} pin={pinButton} />
+            )}
 
             {menuOpen && <>
                 <div style={{ position: 'absolute', inset: 0, zIndex: 11 }} onClick={() => setMenuOpen(false)} />
