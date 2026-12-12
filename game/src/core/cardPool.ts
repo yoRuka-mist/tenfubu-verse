@@ -3,7 +3,7 @@ import type { ClassType } from './types';
 // ===== デッキに入れられるカードの所属表（Ver 2.0 デッキ構築） =====
 // ここに載っているカードだけがデッキに入れられる。載っていないカード（トークン・他のカードから生成されるだけのカード）は入れられない。
 // 所属: そのクラス専用 / NEUTRAL（どのクラスでも入れられる）/ クラスの配列（そのどれかのデッキに入れられる。ユウリ・ゆうなぎ）。
-// 分類は設計書 docs/v2/CARD_DESIGN_v2.md 1 章（12-09 決定）。拡張 1 弾（x1_*）は設計書 5.2 の所属。
+// 分類は設計書 docs/v2/CARD_DESIGN_v2.md 1 章（12-09 決定）。
 // 所属を見る時は表を直接比べず、cardClassesOf・isCardAllowedInClass を使う。
 export type CardAffiliation = ClassType | 'NEUTRAL' | readonly ClassType[];
 
@@ -70,38 +70,6 @@ export const CARD_POOL: Readonly<Record<string, CardAffiliation>> = {
     c_alice: 'NEUTRAL',             // ありす
     s_keishou: 'YORUKA',            // 継承される力（yoRuka のデッキ専用・12-11 決定。制限にはしない）
 
-    // ===== 拡張 1 弾『天下布舞 弐ノ舞 -ニュージェネシス-』 =====
-    x1_yuki_momiji: 'SENKA',            // 〈紅葉拳〉ユキ
-    x1_shieko_kitsune: 'SENKA',         // 〈狐面〉しゑこ
-    x1_white_tsubaki_shihan: 'SENKA',   // 〈師範〉白ツバキ
-    x1_potechi_sogeki: 'SENKA',         // 〈狙撃手〉ぽてち
-    x1_senka_kensei: 'SENKA',           // 〈拳聖〉盞華
-    x1_senka_gourei: 'SENKA',           // 〈号令〉盞華
-    x1_urara_banshaku: 'AJA',           // 〈晩酌〉ウララ
-    x1_azya_mamore: 'AJA',              // お前たち、俺を守れ
-    x1_yunagi_hosaku: 'AJA',            // 〈豊作〉ゆうなぎ
-    x1_barura_chushin: 'AJA',           // 〈忠臣〉バルラ
-    x1_ruiyu_hanamizake: 'AJA',         // 〈花見酒〉ルイ・ユー
-    x1_azya_shikikan: 'AJA',            // 〈指揮官〉あじゃ
-    x1_setsuna_kagebashiri: 'YORUKA',   // 〈影走り〉刹那
-    x1_haruka_kagenui: 'YORUKA',        // 影縫い
-    x1_y_suminagashi: 'YORUKA',         // 〈墨流し〉Y
-    x1_yuka_gekka: 'YORUKA',            // 〈月下〉悠霞
-    x1_haruka_genei: 'YORUKA',          // 〈幻影〉遙
-    x1_yoruka_sumizome: 'YORUKA',       // 〈墨染〉yoRuka
-    x1_tsubumaru_osakini: 'TSUBUMARU',  // お先に失礼します
-    x1_tsubumaru_oyabun: 'TSUBUMARU',   // 〈親分〉つぶまる
-    x1_panda_okawari: 'TSUBUMARU',      // 〈おかわり〉パンダ
-    x1_ikirin_totsugeki: 'TSUBUMARU',   // 〈突撃隊長〉イキリン
-    x1_gorilla_drumming: 'TSUBUMARU',   // 〈ドラミング〉ゴリラ・ゴリラ・ゴリラ
-    x1_tsubumaru_hamuou: 'TSUBUMARU',   // 〈ハム王〉つぶまる（制限）
-    x1_manary_ashiyu: 'NEUTRAL',        // 〈足湯〉まなりー
-    x1_tsubumaru_yofukashi: 'NEUTRAL',  // 〈夜更かし〉つぶまる
-    x1_alice_renkin: 'NEUTRAL',         // 〈錬金術師〉ありす
-    x1_bucchi_bucchiin: 'NEUTRAL',      // 〈ぶっち院〉ぶっちー
-    x1_mono_jusou: 'NEUTRAL',           // 〈重装〉Mono
-    x1_kasuga_setchu: 'NEUTRAL',        // 〈雪中〉かすが
-
     // デッキに入れられない（表に載せない）: TOKEN_* 全部、c_manary（ぶっちーが出す）、c_cyoriena（ルイ・ユーが出す）、
     // s_resignation_proxy（つぶまるが生成）、s_yucho_of_the_abyss・s_thats_mine（あじゃが生成）、
     // c_yamato（大和）・c_kyokune（曲音）は人物像と絵が決まるまで出さない（12-09 決定）
@@ -128,9 +96,7 @@ export const isClassOnlyCard = (cardId: string): boolean => {
 };
 
 // 制限カード（デッキに 1 枚まで）。コスト 10 のカードは自動で制限カードになるので、ここにはそれ以外を足す。
-export const RESTRICTED_CARDS: readonly string[] = [
-    'x1_tsubumaru_hamuou',  // 〈ハム王〉つぶまる（ハムチャン 3 体。人の姿の超進化の疾走と重なる）
-];
+export const RESTRICTED_CARDS: readonly string[] = [];
 
 // カードのタグ（Card.tags）の表示名。表に無いタグはそのまま出す
 export const TAG_LABELS: Readonly<Record<string, string>> = {

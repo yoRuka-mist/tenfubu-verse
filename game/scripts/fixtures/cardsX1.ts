@@ -1,9 +1,9 @@
-import type { Card } from './types';
+import type { Card } from '../../src/core/types';
 
+// 不採用。効果の回帰テスト専用。ゲームには登録しない。
 // ===== 拡張 1 弾『天下布舞 弐ノ舞 -ニュージェネシス-』の 30 枚（設計書 docs/v2/CARD_DESIGN_v2.md 5 章） =====
 // 表示名は『〈二つ名〉名前』。人物（character）は元のカードと同じなので、人物に効く効果（あじゃのコスト -2 等）は二つ名版にも効く。
 // 元の盞華の常在効果のような「そのカードだけの能力」は元のカード（defId）でしか出ない。
-// 絵は game/public/cards/x1/<ID>.png（フォロワーは進化後 <ID>_2.png も）。絵が無い間は baseCardId のカードの絵を出す（cardArt.ts）。
 const art = (id: string, follower = true): Pick<Card, 'imageUrl' | 'evolvedImageUrl'> => follower
     ? { imageUrl: `/cards/x1/${id}.png`, evolvedImageUrl: `/cards/x1/${id}_2.png` }
     : { imageUrl: `/cards/x1/${id}.png` };

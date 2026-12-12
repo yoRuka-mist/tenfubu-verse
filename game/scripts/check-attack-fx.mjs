@@ -78,7 +78,8 @@ for (const card of MOCK_CARDS) {
 }
 // しまってある「おすすめ」の行（と有効にした行）も、そのまま通る形か（カード ID とエフェクト ID）
 const suggested = [...readFileSync(root('src/fx/cardFxOverrides.ts'), 'utf8').matchAll(/^\s*(?:\/\/\s*)?([A-Za-z0-9_]+): '([A-Z_]+)',/gm)];
-assert.ok(suggested.length >= 40, `おすすめの行が少ない: ${suggested.length}`);
+// X1 を除いた既存の割り当ては 38 件。
+assert.ok(suggested.length >= 38, `おすすめの行が少ない: ${suggested.length}`);
 for (const [, cardId, fx] of suggested) {
     assert.ok(cardIds.has(cardId), `おすすめのカードが無い: ${cardId}`);
     assert.ok(isAttackFxId(fx), `おすすめのエフェクトが一覧に無い: ${cardId} → ${fx}`);

@@ -51,17 +51,17 @@ try {
     assert.equal(CARD_POOL.c_irakuma, 'TSUBUMARU');
     assert.equal(CARD_POOL.s_keishou, 'YORUKA', '12-11 の決定: 継承される力は yoRuka のデッキ専用');
     for (const id of ['c_yunagi_ward', 'c_nayuta_ward']) assert.ok(!MOCK_CARDS.some(c => c.id === id), `古い守護版は消した: ${id}`);
-    // 所属パック: 既存は BASE、拡張 1 弾（x1_）は 30 枚で全部 X1・全部デッキに入れられる。所属は設計書 5.2 の配分（各クラス 6・NEUTRAL 6）
-    const x1 = MOCK_CARDS.filter(c => c.pack === 'X1');
-    assert.equal(x1.length, 30, '拡張は 30 枚');
+    // 旧拡張案はデッキ構築にもゲーム本体にも登録しない。
     for (const c of MOCK_CARDS) {
-        assert.equal(c.pack, c.id.startsWith('x1_') ? 'X1' : 'BASE', `所属パック: ${c.id}`);
-        assert.equal(c.defId, c.id, `defId: ${c.id}`);
+        assert.equal(c.pack, 'BASE', c.id);
+        assert.ok(!c.id.startsWith('x1_'), c.id);
+        assert.equal(c.defId, c.id, c.id);
     }
-    for (const c of x1) assert.ok(c.id in CARD_POOL, `拡張カードは表にある: ${c.id}`);
-    const x1Counts = {};
-    for (const c of x1) x1Counts[CARD_POOL[c.id]] = (x1Counts[CARD_POOL[c.id]] ?? 0) + 1;
-    assert.deepEqual(x1Counts, { SENKA: 6, AJA: 6, YORUKA: 6, TSUBUMARU: 6, NEUTRAL: 6 });
+    assert.ok(!Object.keys(CARD_POOL).some(id => id.startsWith('x1_')));
+    for (const id of ['c_jinrai', 'c_tsukasa']) {
+        assert.equal(CARD_POOL[id], 'GENEI');
+        assert.equal(GENEI_DECK_TEMPLATE.find(e => e.cardId === id).count, 3);
+    }
 
     // --- getDeckLimit ---
     assert.equal(getDeckLimit('c_y'), 2, 'Y はふつう 2 枚まで');
@@ -69,10 +69,9 @@ try {
     for (const cls of ['SENKA', 'AJA', 'TSUBUMARU']) assert.equal(getDeckLimit('c_y', cls), 2, `Y は ${cls} では 2 枚`);
     assert.equal(getDeckLimit('c_yoruka'), 3);
     for (const id of ['s_final_cannon', 's_knuckle_four', 's_night_parade', 'c_kasuga', 's_animal_paradise']) assert.equal(getDeckLimit(id), 1, `コスト 10 は制限: ${id}`);
-    for (const id of ['x1_tsubumaru_hamuou']) assert.equal(getDeckLimit(id), 1, `制限カード: ${id}`);
+    assert.equal(getDeckLimit('x1_tsubumaru_hamuou'), 0);
     for (const id of ['c_sara', 'c_ruiyu']) assert.equal(getDeckLimit(id), 2, `2 枚まで: ${id}`);
-    assert.equal(getDeckLimit('x1_ruiyu_hanamizake'), 3, '〈花見酒〉ルイ・ユーは別のカードなので 3 枚');
-    for (const id of ['s_keishou', 'x1_senka_gourei', 'x1_azya_shikikan', 'x1_yoruka_sumizome', 'x1_yuki_momiji']) assert.equal(getDeckLimit(id), 3, `制限にしない: ${id}`);
+    for (const id of ['s_keishou', 'c_jinrai', 'c_tsukasa']) assert.equal(getDeckLimit(id), 3, `制限にしない: ${id}`);
     assert.equal(getDeckLimit('c_yamato'), 0, '大和は入れられない');
     assert.equal(getDeckLimit('TOKEN_RICE'), 0, 'トークンは 0');
     assert.equal(getDeckLimit('c_manary'), 0, '生成専用は 0');
@@ -122,22 +121,20 @@ try {
     r = validateDeck('YORUKA', list); assert.equal(r.ok, true, 'sara 2 枚は合格: ' + r.errors.join());
     list = base(); list.find(e => e.cardId === 'c_mono').count = 1; list.find(e => e.cardId === 'c_y').count -= 1; list.find(e => e.cardId === 'c_sara').count = 3;
     r = validateDeck('YORUKA', list); assert.equal(r.ok, false); assert.ok(hasError(r, 'sara'), r.errors.join());
-    // 他クラス専用の拡張カード・イラックマ
-    list = base(); list.find(e => e.cardId === 'c_mono').count = 1; list.push({ cardId: 'x1_senka_kensei', count: 1 });
-    r = validateDeck('YORUKA', list); assert.equal(r.ok, false); assert.ok(hasError(r, '〈拳聖〉盞華'), r.errors.join());
+    // イラックマ
     list = base(); list.find(e => e.cardId === 'c_mono').count = 1; list.push({ cardId: 'c_irakuma', count: 1 });
     assert.equal(validateDeck('YORUKA', list).ok, false, 'イラックマは TSUBUMARU 専用');
-    // 〈ハム王〉つぶまるは制限（TSUBUMARU に 2 枚は不合格・1 枚は合格）
-    const tsubu = () => clone(TSUBUMARU_DECK_TEMPLATE).map(e => e.cardId === 'c_tsubumaru' ? { ...e, count: 1 } : e);
-    list = tsubu(); list.push({ cardId: 'x1_tsubumaru_hamuou', count: 2 });
-    r = validateDeck('TSUBUMARU', list); assert.equal(r.ok, false); assert.ok(hasError(r, '〈ハム王〉つぶまる'), r.errors.join());
-    list = tsubu(); list.push({ cardId: 'x1_tsubumaru_hamuou', count: 1 }, { cardId: 'c_irakuma', count: 1 });
-    assert.deepEqual(validateDeck('TSUBUMARU', list), { ok: true, errors: [] }, '〈ハム王〉1 枚とイラックマは TSUBUMARU に入る');
-    // 同じ人物でも二つ名版は別のカード（ユキ 3＋〈紅葉拳〉ユキ 3 は OK）
-    list = clone(SENKA_DECK_TEMPLATE).filter(e => e.cardId !== 'c_potechi'); list.push({ cardId: 'x1_yuki_momiji', count: 3 });
-    assert.deepEqual(validateDeck('SENKA', list), { ok: true, errors: [] }, '元と二つ名版を 3 枚ずつ');
-    // 共通カードは入る（2 枚の Mono を NEUTRAL の〈重装〉Mono 2 枚に替える）
-    list = base(); list.find(e => e.cardId === 'c_mono').count = 0; list.push({ cardId: 'x1_mono_jusou', count: 2 });
+    // 旧拡張入りデッキは既定で対戦し、編集時は旧カードだけを外す。
+    const oldX1 = base().filter(e => e.cardId !== 'c_mono');
+    oldX1.push({ cardId: 'x1_mono_jusou', count: 2 });
+    assert.equal(validateDeck('YORUKA', oldX1).ok, false);
+    assert.deepEqual(resolveDeckList('YORUKA', oldX1), YORUKA_DECK_TEMPLATE);
+    const repaired = fitDeckToRules('YORUKA', oldX1);
+    assert.equal(repaired.removed, 2);
+    assert.equal(total(repaired.cards), 38);
+    assert.ok(!repaired.cards.some(e => e.cardId.startsWith('x1_')));
+    // 共通カードを入れ替える
+    list = base(); list.find(e => e.cardId === 'c_mono').count = 0; list.push({ cardId: 'c_valkyrie', count: 2 });
     r = validateDeck('YORUKA', list); assert.equal(r.ok, false, '0 枚の行は不正');
     list = list.filter(e => e.count > 0);
     assert.deepEqual(validateDeck('YORUKA', list), { ok: true, errors: [] }, '共通カードは入る');
@@ -171,6 +168,16 @@ try {
     // 他クラスのリストは既定に戻る
     const otherCls = initializeGame('A', 'SENKA', 'B', 'SENKA', 777, true, { p1: good });
     assert.deepEqual(deckIds(otherCls, 'p1'), namesOf(SENKA_DECK_TEMPLATE));
+
+    // 旧 X1 を含む保存デッキは消さずに要修正で残し、対戦だけ既定に戻す。
+    memory.set(DECK_STORAGE_KEY, JSON.stringify({
+        decks: [{ id: 'legacy', cls: 'YORUKA', name: '旧拡張入り', cards: oldX1, updatedAt: 1 }],
+        active: { YORUKA: 'legacy' },
+    }));
+    assert.equal(listAllDecks('YORUKA')[0].complete, false);
+    assert.deepEqual(getActiveDeck('YORUKA'), YORUKA_DECK_TEMPLATE);
+    assert.deepEqual(takeInvalidActiveDecks(), [{ cls: 'YORUKA', name: '旧拡張入り' }]);
+    assert.deepEqual(listAllDecks('YORUKA')[0].cards, oldX1);
 
     // --- 保存と読み込み ---
     memory.clear();

@@ -9,13 +9,20 @@ import { build } from 'esbuild';
 
 const bundle = await build({
     stdin: {
-        contents: "export * from './src/core/engine.ts'; export * from './src/core/cardPool.ts'; export { getCardArtFallback, resolveCardArt, markCardArtFailed } from './src/core/cardArt.ts';",
+        contents: "export { X1_CARDS } from './scripts/fixtures/cardsX1.ts'; export * from './src/core/engine.ts'; export * from './src/core/cardPool.ts'; export { getCardArtFallback, resolveCardArt, markCardArtFailed } from './src/core/cardArt.ts';",
         resolveDir: fileURLToPath(new URL('..', import.meta.url)),
     },
     bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
 });
-const { gameReducer, getCardDefinition, initializeGame, MOCK_CARDS, getCardArtFallback, resolveCardArt, markCardArtFailed } = await import(
+const { X1_CARDS, gameReducer, getCardDefinition, initializeGame, MOCK_CARDS, getCardArtFallback, resolveCardArt, markCardArtFailed } = await import(
     'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
+
+// ゲーム本体から外した旧案を、このテストのプロセス内だけで効果検証に使う。
+assert.ok(!MOCK_CARDS.some(c => c.pack === 'X1' || c.id.startsWith('x1_')));
+for (const c of X1_CARDS) {
+    assert.equal(getCardDefinition(c.id), undefined);
+    MOCK_CARDS.push({ ...c, defId: c.id });
+}
 
 const quiet = console.log; console.log = () => {};
 let serial = 0;

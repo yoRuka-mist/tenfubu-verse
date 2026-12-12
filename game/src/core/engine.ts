@@ -1,6 +1,5 @@
 import type { GameState, Player, Card, ClassType, BoardCard, GameAction, AbilityEffect, StampDefinition, StampId } from './types';
 import { CARD_POOL, cardClassesOf, RESTRICTED_CARDS, LIMITED_COPIES, CLASS_COPY_LIMITS, DECK_SIZE, MAX_COPIES, MAX_RESTRICTED_COPIES, RESTRICTED_COST } from './cardPool.ts';
-import { X1_CARDS } from './cardsX1.ts';
 import { GENEI_CARDS } from './cardsGenei.ts';
 // Unused imports from abilities removed to clear lints
 
@@ -1230,8 +1229,6 @@ export const MOCK_CARDS: Card[] = [
             }
         ]
     },
-    // ===== 拡張 1 弾『天下布舞 弐ノ舞 -ニュージェネシス-』（cardsX1.ts） =====
-    ...X1_CARDS,
     // ===== 幻影の陣（GENEI）のカード（cardsGenei.ts） =====
     ...GENEI_CARDS
 ];

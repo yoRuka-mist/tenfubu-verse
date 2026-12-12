@@ -409,35 +409,35 @@ console.log(`Snapshot JSON (UTF-8): empty boards ${measure(initialPlayer, initia
     const longest = [...pool].sort((a, b) => b.name.length - a.name.length);
     const worst = bytes(fullState(longest.slice(0, 9), Array(30).fill('ロ'.repeat(120))), true);
     assert.ok(worst <= 8 * 1024, `worst case ${worst} bytes (logs are trimmed to the budget)`);
-    // 拡張カード入りの最悪例: 手札・盤面・墓地を名前のいちばん長い拡張カードで埋め、墓地は 60 枚、ログ 30 行すべて 120 字
+    // 墓地を含む最大負荷の例: 手札・盤面・墓地を名前のいちばん長いカードで埋め、墓地は 60 枚、ログ 30 行すべて 120 字
     const { MOCK_CARDS } = await import('../src/core/engine.ts');
     const { sanitizeSpectatorSnapshot: sanitize, MAX_SPECTATOR_GRAVEYARD } = await import('../src/network/spectatorSnapshot.ts');
-    const x1 = MOCK_CARDS.filter(card => card.pack === 'X1').sort((a, b) => b.name.length - a.name.length);
-    const x1Followers = x1.filter(card => card.type === 'FOLLOWER');
-    const x1Side = id => ({
+    const stress = [...MOCK_CARDS].sort((a, b) => b.name.length - a.name.length);
+    const stressFollowers = stress.filter(card => card.type === 'FOLLOWER');
+    const stressSide = id => ({
         ...game.players[id],
-        hand: Array.from({ length: 9 }, (_, i) => ({ ...x1[i % 3], instanceId: `${id}_xh_${i}` })),
-        board: x1Followers.slice(0, 5).map((card, i) => toBoard({ ...card, passiveAbilities: ['WARD', 'STORM', 'BARRIER', 'STEALTH', 'AURA'], instanceId: `${id}_xb_${i}` })),
-        graveyard: Array.from({ length: 60 }, (_, i) => ({ ...x1[i % 3], instanceId: `${id}_xg_${i}` })),
+        hand: Array.from({ length: 9 }, (_, i) => ({ ...stress[i % 3], instanceId: `${id}_xh_${i}` })),
+        board: stressFollowers.slice(0, 5).map((card, i) => toBoard({ ...card, passiveAbilities: ['WARD', 'STORM', 'BARRIER', 'STEALTH', 'AURA'], instanceId: `${id}_xb_${i}` })),
+        graveyard: Array.from({ length: 60 }, (_, i) => ({ ...stress[i % 3], instanceId: `${id}_xg_${i}` })),
         leaderEffects: [{ id: 'hamuchan_storm', description: '' }]
     });
-    const x1State = { ...game, turnCount: 30, players: { p1: x1Side('p1'), p2: x1Side('p2') }, logs: Array(30).fill('ロ'.repeat(120)) };
-    const x1Snap = createSpectatorSnapshot(x1State, 1, 'normal', true, { handsVisible: true });
-    const x1Bytes = Buffer.byteLength(JSON.stringify(x1Snap), 'utf8');
-    assert.ok(x1Bytes <= 8 * 1024, `expansion worst case ${x1Bytes} bytes`);
-    assert.ok(x1Snap.logs.length > 0, 'logs are trimmed, not dropped entirely');
+    const stressState = { ...game, turnCount: 30, players: { p1: stressSide('p1'), p2: stressSide('p2') }, logs: Array(30).fill('ロ'.repeat(120)) };
+    const stressSnap = createSpectatorSnapshot(stressState, 1, 'normal', true, { handsVisible: true });
+    const stressBytes = Buffer.byteLength(JSON.stringify(stressSnap), 'utf8');
+    assert.ok(stressBytes <= 8 * 1024, `large graveyard ${stressBytes} bytes`);
+    assert.ok(stressSnap.logs.length > 0, 'logs are trimmed, not dropped entirely');
     // 墓地は枚数と新しい方の名前だけ。受け手は枚数を保つ
-    assert.equal(x1Snap.players.p1.graveyard.length, MAX_SPECTATOR_GRAVEYARD);
-    assert.equal(x1Snap.players.p1.graveyardCount, 60);
-    const x1Clean = sanitize(JSON.parse(JSON.stringify(x1Snap)));
-    assert.equal(x1Clean.players.p1.graveyardCount, 60);
-    assert.deepEqual(x1Clean.players.p1.graveyard, x1State.players.p1.graveyard.slice(-MAX_SPECTATOR_GRAVEYARD).map(card => card.name));
+    assert.equal(stressSnap.players.p1.graveyard.length, MAX_SPECTATOR_GRAVEYARD);
+    assert.equal(stressSnap.players.p1.graveyardCount, 60);
+    const stressClean = sanitize(JSON.parse(JSON.stringify(stressSnap)));
+    assert.equal(stressClean.players.p1.graveyardCount, 60);
+    assert.deepEqual(stressClean.players.p1.graveyard, stressState.players.p1.graveyard.slice(-MAX_SPECTATOR_GRAVEYARD).map(card => card.name));
     const { spectatorView } = await import('../src/network/spectatorView.ts');
-    assert.equal(spectatorView(x1Clean).players.p1.graveyard.length, 60, 'the spectator screen still shows 60 in the graveyard');
+    assert.equal(spectatorView(stressClean).players.p1.graveyard.length, 60, 'the spectator screen still shows 60 in the graveyard');
     // ふつうの試合ではログは削らない
     assert.equal(createSpectatorSnapshot(typical, 1, 'normal', true, { handsVisible: true }).logs.length, 30);
     console.log(`PASS: full snapshot v2 ${fullBytes} bytes with hands shown, ${bytes(typical, false)} bytes hidden (limit 8192); ` +
-        `worst case (longest names, 120-char logs) ${worst} bytes; expansion worst case ${x1Bytes} bytes (${x1Snap.logs.length} logs kept)`);
+        `worst case (longest names, 120-char logs) ${worst} bytes; large graveyard ${stressBytes} bytes (${stressSnap.logs.length} logs kept)`);
 }
 
 // ===== 観戦の版の確かめ: 古い版（版の印なし）は中継に入れない =====

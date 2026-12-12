@@ -23,7 +23,7 @@ for (const [id, change] of Object.entries(patch)) if (id !== '_decks') {
     Object.assign(card, change);
 }
 
-// ===== デッキ（既定の 5 つ＋拡張入りの型 2 つずつ。型は soak-engine.mjs と同じ） =====
+// ===== デッキ（既定の 5 つ。現在は base と all が同じ） =====
 const swap = (cls, out, add) => {
     const list = E.getDefaultDeck(cls).map(e => ({ ...e }));
     for (const [id, n] of Object.entries(out)) list.find(e => e.cardId === id).count -= n;
@@ -34,18 +34,6 @@ const DECKS = {
     '盞華': ['SENKA', E.getDefaultDeck('SENKA')], 'あじゃ': ['AJA', E.getDefaultDeck('AJA')], 'yoRuka': ['YORUKA', E.getDefaultDeck('YORUKA')],
     'つぶまる': ['TSUBUMARU', E.getDefaultDeck('TSUBUMARU')], '幻影の陣': ['GENEI', E.getDefaultDeck('GENEI')],
 };
-if (SET === 'all') Object.assign(DECKS, {
-    '盞華・拳撃': ['SENKA', swap('SENKA', { c_potechi: 3, c_sia: 2, c_bucchi: 1, c_valkyrie: 1 }, { x1_yuki_momiji: 3, x1_shieko_kitsune: 2, x1_senka_kensei: 1, x1_kasuga_setchu: 1 })],
-    '盞華・総力': ['SENKA', swap('SENKA', { c_sia: 2, c_blue_tsubaki: 2, c_bucchi: 2, c_ruiyu: 1 }, { x1_white_tsubaki_shihan: 3, x1_potechi_sogeki: 2, x1_senka_gourei: 1, x1_bucchi_bucchiin: 1 })],
-    'あじゃ・宴': ['AJA', swap('AJA', { c_alice: 3, s_3cats: 2, c_amandava: 2, c_y: 1 }, { x1_urara_banshaku: 3, x1_yunagi_hosaku: 2, x1_ruiyu_hanamizake: 2, x1_manary_ashiyu: 1 })],
-    'あじゃ・親衛隊': ['AJA', swap('AJA', { c_alice: 1, s_3cats: 2, c_amandava: 1, c_ruiyu: 1 }, { x1_azya_mamore: 1, x1_barura_chushin: 2, x1_azya_shikikan: 1, x1_tsubumaru_yofukashi: 1 })],
-    'yoRuka・残夢': ['YORUKA', swap('YORUKA', { c_yoruka: 2, s_night_parade: 1, c_nayuta: 3, c_alice: 1 }, { x1_y_suminagashi: 3, x1_haruka_kagenui: 2, x1_yoruka_sumizome: 1, x1_alice_renkin: 1 })],
-    'yoRuka・影討ち': ['YORUKA', swap('YORUKA', { c_tsubumaru: 2, s_3cats: 3, c_mono: 1 }, { x1_setsuna_kagebashiri: 3, x1_yuka_gekka: 1, x1_haruka_genei: 1, x1_mono_jusou: 1 })],
-    'つぶまる・軍団': ['TSUBUMARU', swap('TSUBUMARU', { c_ruiyu: 2, s_3cats: 3, c_y: 1 }, { x1_tsubumaru_oyabun: 3, x1_ikirin_totsugeki: 2, x1_tsubumaru_hamuou: 1 })],
-    'つぶまる・早退': ['TSUBUMARU', swap('TSUBUMARU', { s_3cats: 3, c_tsulion: 2 }, { x1_tsubumaru_osakini: 3, x1_panda_okawari: 1, x1_gorilla_drumming: 1 })],
-    '幻影の陣・拡張A': ['GENEI', swap('GENEI', { c_alice: 2, c_blue_tsubaki: 1 }, { x1_manary_ashiyu: 2, x1_alice_renkin: 1 })],
-    '幻影の陣・拡張B': ['GENEI', swap('GENEI', { c_mono: 2, c_ruiyu: 1 }, { x1_mono_jusou: 2, x1_kasuga_setchu: 1 })],
-});
 for (const [name, change] of Object.entries(patch._decks ?? {})) DECKS[name] = [DECKS[name][0], swap(DECKS[name][0], change.out, change.add)];
 for (const [name, [cls, list]] of Object.entries(DECKS)) { const v = E.validateDeck(cls, list); if (!v.ok) throw new Error(name + ': ' + v.errors.join(' / ')); }
 
