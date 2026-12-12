@@ -411,7 +411,7 @@ function App() {
     const titleBgmInitialized = useRef(false);
 
     useEffect(() => {
-        // Create audio element once (タイトル曲は Content ID なし。配信モードで許されない曲なら流さない)
+        // タイトル・ホームの曲。配信モードを切り替えたら、流してよい曲で作り直す
         const track = titleBgm(audioSettings.streamingMode);
         if (!track) return;
         const audio = new Audio(encodeURI(getAssetUrl(bgmPath(track))));
@@ -423,8 +423,9 @@ function App() {
         return () => {
             audio.pause();
             audio.src = '';
+            titleBgmRef.current = null;
         };
-    }, []);
+    }, [audioSettings.streamingMode]);
 
     // Update BGM volume when audio settings change
     useEffect(() => {
@@ -438,7 +439,7 @@ function App() {
         } else if (audio.paused && (currentScreen === 'TITLE' || currentScreen === 'LOBBY' || currentScreen === 'MATCHMAKING' || currentScreen === 'TOURNAMENT')) {
             audio.play().catch(() => {});
         }
-    }, [audioSettings.bgm, audioSettings.bgmEnabled, currentScreen]);
+    }, [audioSettings.bgm, audioSettings.bgmEnabled, audioSettings.streamingMode, currentScreen]);
 
     // Control BGM based on current screen
     useEffect(() => {

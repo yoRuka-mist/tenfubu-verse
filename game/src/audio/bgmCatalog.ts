@@ -14,6 +14,8 @@ export interface BgmTrack {
 }
 
 export const BGM_CATALOG: readonly BgmTrack[] = [
+    // タイトル・ホームの曲は、流してよい物のうち上にある方。月に舞え（Remix ver）は Content ID の登録を確かめるまで true とし、配信モードの間だけ前の曲を流す
+    { file: 'tsuki_ni_mae_remix.mp3', title: '月に舞え（Remix ver）', use: 'TITLE', contentId: true, classes: 'ALL' },
     { file: 'tenfubu.mp3', title: 'tenfubu', use: 'TITLE', contentId: false, classes: 'ALL' },
     // 夜霞・つぶまる・幻影の陣は専用の組が無く、閃華の組を流す
     { file: 'ouka.mp3', title: 'ouka', use: 'BATTLE', contentId: true, classes: ['SENKA', 'YORUKA', 'TSUBUMARU', 'GENEI'] },

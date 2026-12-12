@@ -49,8 +49,8 @@ assert.equal(pickBgm(pool.slice(0, 1), pool[0].file, 0.3).file, pool[0].file);
 // 前回の曲が絞り込みで消えていても選べる
 assert.ok(pickBgm(pool, 'ouka.mp3', 0.999999));
 
-// タイトル曲は配信モードでも流れる
-assert.equal(titleBgm(false)?.file, 'tenfubu.mp3');
+// タイトル曲は配信モードでも流れる（Content ID の曲は元の曲に替わる）
+assert.equal(titleBgm(false)?.file, 'tsuki_ni_mae_remix.mp3');
 assert.equal(titleBgm(true)?.file, 'tenfubu.mp3');
 
 for (const c of classes) {
