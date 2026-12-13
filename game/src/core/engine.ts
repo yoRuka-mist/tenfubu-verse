@@ -1455,9 +1455,10 @@ export function isValidSelection(state: GameState, playerId: string, effect: Abi
     return targetIds.every(id => candidates.includes(id));
 }
 
-/** 操作で選んだ対象（順番つき）。旧形式の targetId だけなら 1 要素の配列。形が正しいかは isValidSelection が見る */
-export function chosenTargetIds(payload: { targetId?: string; targetIds?: unknown }): unknown {
-    if (payload.targetIds !== undefined) return payload.targetIds;
+/** 操作で選んだ対象（順番つき）。旧形式の targetId だけなら 1 要素の配列。形が正しいかは isValidSelection が見る。
+ * PeerJS は送らなかった targetIds（undefined）を null に変えて届けるので、null も「送っていない」として扱う */
+export function chosenTargetIds(payload: { targetId?: string | null; targetIds?: unknown }): unknown {
+    if (payload.targetIds != null) return payload.targetIds;
     return payload.targetId ? [payload.targetId] : [];
 }
 
