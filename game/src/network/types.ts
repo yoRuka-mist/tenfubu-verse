@@ -1,9 +1,14 @@
 import { GameAction, GameState, ClassType } from '../core/types';
 import type { StateCheck } from './battleSync';
+import type { DeckList } from '../core/engine';
+
+// 対戦の通信の版。HANDSHAKE で送り合い、相手が古い（proto が無い・小さい）時は対戦を始めない。
+// 2: Ver 2.0 デッキ構築（ゲストが使うデッキを HANDSHAKE・REMATCH_REQUEST で送る）
+export const PROTOCOL_VERSION = 2;
 
 // Protocol Types
 export type NetworkMessage =
-    | { type: 'HANDSHAKE'; payload: { name: string; class: ClassType; timer?: boolean } }
+    | { type: 'HANDSHAKE'; payload: { name: string; class: ClassType; timer?: boolean; proto?: number; deck?: DeckList } }
     | { type: 'ROOM_ACCEPT' }
     | { type: 'ROOM_REJECT'; reason: 'full' | 'invalid' }
     | { type: 'MATCH_FULL' }
@@ -16,8 +21,9 @@ export type NetworkMessage =
     | { type: 'INIT_GAME'; payload: GameState }
     | { type: 'EVOLVE_ANIM'; payload: { playerId: string; followerIndex: number; useSep: boolean; targetId?: string; instanceId?: string } }
     | { type: 'PLAY_CARD_ANIM'; payload: { playerId: string; cardIndex: number; card: any; targetBoardIndex?: number } }
-    | { type: 'EFFECT'; payload: { effectType: string; targetPlayerId: string; targetIndex: number; targetInstanceId?: string; isBuff?: boolean; atkBuff?: number; hpBuff?: number } }
-    | { type: 'REMATCH_REQUEST'; playerClass?: ClassType }
+    // fx: 新しい種類の攻撃エフェクト（src/fx/attackFx.ts）。古い版は読まずに effectType（今までの種類）を出す
+    | { type: 'EFFECT'; payload: { effectType: string; fx?: string; targetPlayerId: string; targetIndex: number; targetInstanceId?: string; isBuff?: boolean; atkBuff?: number; hpBuff?: number } }
+    | { type: 'REMATCH_REQUEST'; playerClass?: ClassType; deck?: DeckList }
     | { type: 'REMATCH_ACCEPT'; playerClass?: ClassType }
     | { type: 'GAME_RESULT'; winnerId: string; sequence: number }
     | { type: 'SPECTATE_COUNT'; count: number }

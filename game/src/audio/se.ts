@@ -11,7 +11,6 @@ export const SE_GAIN: Record<string, number> = {
     'button.mp3': 0.7,
     'card_pick.mp3': 0.8,
     'card_return.mp3': 0.7,
-    'hand_open.mp3': 0.7,
     'timer_tick.mp3': 0.9,
     'pp_gain.mp3': 0.8,
     'damage_pop.mp3': 0.8,
@@ -118,7 +117,14 @@ export function preloadSe(names: readonly string[]): void {
     for (const name of names) void loadSe(name);
 }
 
-function start(c: AudioContext, file: string, buffer: AudioBuffer, volume: number, rate: number): void {
+// 攻撃など、表示時間が決まっている音だけ末尾を絞る。短い素材は最後までそのまま。
+export function seEnvelope(limitMs: number | undefined, duration: number) {
+    if (!limitMs || duration <= limitMs / 1000) return;
+    const end = limitMs / 1000;
+    return { start: end - Math.min(0.22, end * 0.4), end };
+}
+
+function start(c: AudioContext, file: string, buffer: AudioBuffer, volume: number, rate: number, limitMs?: number): void {
     const now = performance.now();
     const verdict = admitVoice(voices, file, now);
     if (!verdict.play) return;
@@ -139,15 +145,39 @@ function start(c: AudioContext, file: string, buffer: AudioBuffer, volume: numbe
         if (index >= 0) voices.splice(index, 1);
         gain.disconnect();
     };
-    source.start();
+    const fade = seEnvelope(limitMs, buffer.duration / rate);
+    const at = c.currentTime;
+    if (fade) {
+        gain.gain.setValueAtTime(gain.gain.value, at + fade.start);
+        gain.gain.linearRampToValueAtTime(0, at + fade.end);
+    }
+    source.start(at);
+    if (fade) source.stop(at + fade.end);
 }
 
 // Web Audio が使えない・まだ起きていない時だけの控え（今までと同じ鳴らし方）
-function playWithElement(file: string, volume: number): void {
+function playWithElement(file: string, volume: number, limitMs?: number): void {
     if (buffers.get(file) === null) return;
     try {
         const audio = new Audio(seUrl(file));
         audio.volume = Math.max(0, Math.min(1, volume * (SE_GAIN[file] ?? 1)));
+        if (limitMs) {
+            const level = audio.volume;
+            audio.onplaying = () => {
+                audio.onplaying = null;
+                const fade = seEnvelope(limitMs, audio.duration);
+                if (!fade) return;
+                const tick = window.setInterval(() => {
+                    const t = audio.currentTime;
+                    if (t >= fade.end || audio.ended || audio.paused) {
+                        window.clearInterval(tick);
+                        audio.pause();
+                    } else if (t > fade.start) {
+                        audio.volume = level * (fade.end - t) / (fade.end - fade.start);
+                    }
+                }, 20);
+            };
+        }
         audio.play().catch(() => undefined);
     } catch { /* 鳴らせない環境では黙る */ }
 }
@@ -156,34 +186,34 @@ function playWithElement(file: string, volume: number): void {
  * 効果音を鳴らす。volume は設定の SE 音量を掛けた後の値（0 以下は鳴らさない）。
  * rate は再生の速さ（高さも変わる。弱体を低く鳴らす等）。
  */
-export function playSe(name: string, volume = 1, options: { delay?: number; rate?: number } = {}): void {
+export function playSe(name: string, volume = 1, options: { delay?: number; rate?: number; limitMs?: number } = {}): void {
     if (!(volume > 0)) return;
-    const { delay = 0, rate = 1 } = options;
+    const { delay = 0, rate = 1, limitMs } = options;
     if (delay > 0) {
-        setTimeout(() => playSe(name, volume, { rate }), delay);
+        setTimeout(() => playSe(name, volume, { rate, limitMs }), delay);
         return;
     }
     const file = seFile(name);
     const c = context();
     if (!c) {
-        playWithElement(file, volume);
+        playWithElement(file, volume, limitMs);
         return;
     }
     if (c.state !== 'running') {
         void c.resume().catch(() => undefined);
-        playWithElement(file, volume);
+        playWithElement(file, volume, limitMs);
         return;
     }
     const buffer = buffers.get(file);
     if (buffer === null) return;
     if (buffer) {
-        start(c, file, buffer, volume, rate);
+        start(c, file, buffer, volume, rate, limitMs);
         return;
     }
     // まだ読めていない音: 読み終わりが間に合えば鳴らす（遅れた音を後から鳴らさない）
     const asked = performance.now();
     void loadSe(file).then(loaded => {
-        if (loaded && performance.now() - asked < 250 && c.state === 'running') start(c, file, loaded, volume, rate);
+        if (loaded && performance.now() - asked < 250 && c.state === 'running') start(c, file, loaded, volume, rate, limitMs);
     });
 }
 
@@ -191,7 +221,7 @@ export function playSe(name: string, volume = 1, options: { delay?: number; rate
  * 保存してある音の設定（SE のオンオフ・音量）を読んで鳴らす。
  * 設定を props で受け取っていない画面（観戦など）から 1 行で鳴らすための入口。
  */
-export function playSeSaved(name: string, volume = 0.5, options: { delay?: number; rate?: number } = {}): void {
+export function playSeSaved(name: string, volume = 0.5, options: { delay?: number; rate?: number; limitMs?: number } = {}): void {
     let level = 0.5;
     try {
         const saved = JSON.parse(localStorage.getItem('audioSettings') || '{}');
@@ -206,7 +236,7 @@ export function playSeSaved(name: string, volume = 0.5, options: { delay?: numbe
 /** 対戦で使う音（先読みの対象。aura・kirakira・beam は音量を動かすので別の鳴らし方のまま） */
 export const BATTLE_SE: readonly string[] = [
     // 新しい音
-    'card_pick', 'card_return', 'hand_open', 'button', 'pp_gain', 'turn_start', 'turn_start_opp',
+    'card_pick', 'card_return', 'button', 'pp_gain', 'turn_start', 'turn_start_opp',
     'hit_leader', 'destroy', 'damage_pop', 'buff', 'timer_tick', 'victory', 'defeat',
     // 今までの音
     'card', 'gan', 'fon', 'cancel', 'Buon', 'sisiodosi', 'explosion', 'vs', 'coin',

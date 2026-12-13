@@ -9,10 +9,7 @@ import { PeerJSAdapter } from '../network/PeerJSAdapter';
 import { createMatchPeer, PEER_TIMEOUT_MS } from '../network/peerConfig';
 import { getClassRating } from '../firebase/playerData';
 import { getRankFromRating, RANK_DISPLAY_NAMES, RankType } from '../firebase/rating';
-
-// Base dimensions for scaling
-const BASE_WIDTH = 1280;
-const BASE_HEIGHT = 720;
+import { WaitingBoard } from './WaitingBoard';
 
 // ランクの色
 const RANK_COLORS: Record<RankType, string> = {
@@ -51,20 +48,6 @@ export const MatchmakingScreen: React.FC<MatchmakingScreenProps> = ({
     // レーティング（ランクマッチ用）
     const [myRating, setMyRating] = useState<number>(0);
     const [opponentRating, setOpponentRating] = useState<number | undefined>(undefined);
-
-    // Responsive scaling
-    const [scale, setScale] = useState(1);
-
-    useEffect(() => {
-        const updateScale = () => {
-            const scaleX = window.innerWidth / BASE_WIDTH;
-            const scaleY = window.innerHeight / BASE_HEIGHT;
-            setScale(Math.min(scaleX, scaleY));
-        };
-        updateScale();
-        window.addEventListener('resize', updateScale);
-        return () => window.removeEventListener('resize', updateScale);
-    }, []);
 
     // Task 4: 降参クールダウン残り時間のカウントダウン
     useEffect(() => {
@@ -299,185 +282,31 @@ export const MatchmakingScreen: React.FC<MatchmakingScreenProps> = ({
         return `${mins}:${secs.toString().padStart(2, '0')}`;
     };
 
+    const waiting = status === 'searching' || status === 'matched' || status === 'idle';
+    const rankLabel = (rating: number) => (
+        <span className="rk"> ・ <span style={{ color: RANK_COLORS[getRankFromRating(rating)] }}>{RANK_DISPLAY_NAMES[getRankFromRating(rating)]}</span><b>{rating}</b></span>
+    );
+
     return (
-        <div className="screen" style={{
-            height: '100dvh',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
-            color: 'white'
-        }}>
-            {/* マッチタイプ表示 */}
-            <div style={{
-                fontSize: `${1.2 * scale}rem`,
-                color: '#4ade80',
-                marginBottom: `${1 * scale}rem`,
-                fontWeight: 'bold'
-            }}>
-                {matchType === 'casual' ? 'カジュアルマッチ' : 'ランクマッチ'}
-            </div>
-
-            {/* ステータスメッセージ */}
-            <div style={{
-                fontSize: `${2 * scale}rem`,
-                fontWeight: 'bold',
-                marginBottom: `${1 * scale}rem`,
-                textAlign: 'center'
-            }}>
-                {statusMessage}
-            </div>
-
-            {/* 検索時間 */}
-            {status === 'searching' && (
-                <div style={{
-                    fontSize: `${1.5 * scale}rem`,
-                    color: '#888',
-                    marginBottom: `${2 * scale}rem`
-                }}>
-                    検索時間: {formatTime(searchTime)}
-                </div>
-            )}
-
-            {/* ローディングアニメーション */}
-            {(status === 'searching' || status === 'matched') && (
-                <div style={{
-                    width: 80 * scale,
-                    height: 80 * scale,
-                    border: `4px solid rgba(255,255,255,0.2)`,
-                    borderTop: `4px solid #4ade80`,
-                    borderRadius: '50%',
-                    animation: 'spin 1s linear infinite',
-                    marginBottom: `${2 * scale}rem`
-                }} />
-            )}
-
-            {/* プレイヤー情報 */}
-            <div style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: `${0.5 * scale}rem`,
-                marginBottom: `${2 * scale}rem`,
-                padding: `${1 * scale}rem`,
-                background: 'rgba(255,255,255,0.1)',
-                borderRadius: 8 * scale
-            }}>
-                <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: `${1 * scale}rem`,
-                }}>
-                    <div style={{ fontSize: `${1 * scale}rem` }}>
-                        {playerName || 'プレイヤー'}
-                    </div>
-                    <div style={{
-                        fontSize: `${0.9 * scale}rem`,
-                        color: playerClass === 'SENKA' ? '#e94560' : playerClass === 'AJA' ? '#45a2e9' : playerClass === 'TSUBUMARU' ? '#4ade80' : '#a855f7'
-                    }}>
-                        {playerClass === 'SENKA' ? '盞華' : playerClass === 'AJA' ? 'あじゃ' : playerClass === 'TSUBUMARU' ? 'つぶまる' : 'Y'}
-                    </div>
-                </div>
-                {/* ランクマッチ時のレート表示 */}
-                {matchType === 'ranked' && myRating > 0 && (
-                    <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: `${0.5 * scale}rem`,
-                        fontSize: `${0.85 * scale}rem`,
-                        color: '#aaa',
-                    }}>
-                        <span style={{
-                            fontWeight: 'bold',
-                            color: RANK_COLORS[getRankFromRating(myRating)],
-                            fontFamily: 'Tamanegi, sans-serif',
-                        }}>
-                            {RANK_DISPLAY_NAMES[getRankFromRating(myRating)]}
-                        </span>
-                        <span style={{ fontFamily: 'Tamanegi, sans-serif' }}>
-                            {myRating}
-                        </span>
-                    </div>
+        <WaitingBoard
+            title={`ランダムマッチ ・ ${matchType === 'casual' ? 'カジュアル' : 'ランク'}`}
+            tone={status === 'error' ? 'err' : 'random'}
+            playerClass={playerClass}
+            playerName={playerName || 'プレイヤー'}
+            mySub={matchType === 'ranked' && myRating > 0 ? rankLabel(myRating) : undefined}
+            foe={{
+                state: status === 'matched' ? 'ok' : status === 'error' ? 'idle' : 'wait',
+                label: status === 'matched' ? '見つかりました' : status === 'error' ? '—' : 'さがし中',
+                sub: matchType === 'ranked' && status === 'matched' && opponentRating !== undefined ? rankLabel(opponentRating) : undefined,
+            }}
+            status={<>{statusMessage}{status === 'searching' && <b className="t">{formatTime(searchTime)}</b>}</>}
+            statusError={status === 'error'}
+            actions={<>
+                {status === 'error' && surrenderCooldownRemaining === 0 && (
+                    <button type="button" className="v-btn retry lit" onClick={() => setAttempt(previous => previous + 1)}>もう一度探す</button>
                 )}
-                {/* マッチング完了時の相手レート表示 */}
-                {matchType === 'ranked' && status === 'matched' && opponentRating !== undefined && (
-                    <div style={{
-                        marginTop: `${0.5 * scale}rem`,
-                        padding: `${0.5 * scale}rem ${1 * scale}rem`,
-                        background: 'rgba(0, 0, 0, 0.3)',
-                        borderRadius: 4 * scale,
-                        fontSize: `${0.8 * scale}rem`,
-                        color: '#aaa',
-                    }}>
-                        対戦相手: <span style={{
-                            fontWeight: 'bold',
-                            color: RANK_COLORS[getRankFromRating(opponentRating)],
-                            fontFamily: 'Tamanegi, sans-serif',
-                        }}>
-                            {RANK_DISPLAY_NAMES[getRankFromRating(opponentRating)]}
-                        </span> {opponentRating}
-                    </div>
-                )}
-            </div>
-
-            {/* キャンセルボタン */}
-            {status !== 'error' && (
-                <button
-                    onClick={handleCancel}
-                    style={{
-                        padding: `${0.8 * scale}rem ${2 * scale}rem`,
-                        fontSize: `${1 * scale}rem`,
-                        background: 'transparent',
-                        border: '2px solid #e94560',
-                        color: '#e94560',
-                        borderRadius: 8 * scale,
-                        cursor: 'pointer',
-                        transition: 'all 0.2s'
-                    }}
-                    onMouseOver={(e) => {
-                        e.currentTarget.style.background = '#e94560';
-                        e.currentTarget.style.color = 'white';
-                    }}
-                    onMouseOut={(e) => {
-                        e.currentTarget.style.background = 'transparent';
-                        e.currentTarget.style.color = '#e94560';
-                    }}
-                >
-                    キャンセル
-                </button>
-            )}
-
-            {/* エラー時の戻るボタン */}
-            {status === 'error' && surrenderCooldownRemaining === 0 && (
-                <button type="button" onClick={() => setAttempt(previous => previous + 1)}
-                    style={{ padding: '0.8rem 2rem', marginBottom: '0.7rem', cursor: 'pointer' }}>
-                    もう一度探す
-                </button>
-            )}
-            {status === 'error' && (
-                <button
-                    onClick={onCancel}
-                    style={{
-                        padding: `${0.8 * scale}rem ${2 * scale}rem`,
-                        fontSize: `${1 * scale}rem`,
-                        background: '#e94560',
-                        border: 'none',
-                        color: 'white',
-                        borderRadius: 8 * scale,
-                        cursor: 'pointer'
-                    }}
-                >
-                    タイトルに戻る
-                </button>
-            )}
-
-            <style>{`
-                @keyframes spin {
-                    0% { transform: rotate(0deg); }
-                    100% { transform: rotate(360deg); }
-                }
-            `}</style>
-        </div>
+                <button type="button" className="v-btn" onClick={waiting ? handleCancel : onCancel}>{waiting ? 'やめる' : 'もどる'}</button>
+            </>}
+        />
     );
 };

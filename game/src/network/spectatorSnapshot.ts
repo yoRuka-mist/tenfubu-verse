@@ -1,13 +1,20 @@
 // 拡張子付き: scripts/check-*.mjs が node でそのまま読み込むため
 import { getCardDefinition } from '../core/engine.ts';
+import { isAttackFxId, type AttackFxId } from '../fx/attackFx.ts';
 import type { BoardCard, Card, GameState, Player } from '../core/types';
 
-export type SpectatorResultReason = 'normal' | 'surrender' | 'disconnect';
+export type SpectatorResultReason = 'normal' | 'surrender' | 'disconnect' | 'deckout';
 
 // v2: 盤面の別名・攻撃/進化の状態・ログ末尾・（部屋の設定で）手札を足した写し
 export const SPECTATOR_SNAPSHOT_VERSION = 2;
 export const MAX_SPECTATOR_LOGS = 30;
 const MAX_LOG_TEXT = 120;
+// 墓地は枚数と、新しい方からこの枚数の名前だけ送る（長い試合・名前の長い拡張カードで写しが膨らまないように）
+export const MAX_SPECTATOR_GRAVEYARD = 10;
+// 写し 1 通の UTF-8 の目安。超えそうならログを古い方から削る。
+// 送受信の本当の上限ではない（PeerJS の既定 binary は 16300 バイトごとに分けて送り、受け手で組み直す）が、
+// 1 通が 16300 を超えると分割が要り、json の送り方に変えると送れなくなるので、余裕を持ってこの大きさに抑える
+export const SPECTATOR_SNAPSHOT_BYTE_BUDGET = 8 * 1024;
 
 // 本物の instanceId / card.id には乱数の種（token_${rngSeed}_…）と山札の位置（${playerId}_c${n}）が入る。
 // 観戦者へは試合ごとの通し番号の別名（c1, c2…）だけを渡す。ハッシュにしない（種は 32 ビットで総当たりできる）。
@@ -81,7 +88,8 @@ function publicPlayer(player: Player, alias: SpectatorAlias, handsVisible: boole
         deckCount: player.deck.length,
         // Drop empty slots before any cap: a follower behind a null slot must still be shown.
         board: player.board.filter((card): card is BoardCard => !!card).map(card => publicBoardCard(card, alias)),
-        graveyard: player.graveyard.map(card => card.name)
+        graveyardCount: player.graveyard.length,
+        graveyard: player.graveyard.slice(-MAX_SPECTATOR_GRAVEYARD).map(card => card.name)
     };
 }
 
@@ -105,7 +113,7 @@ export function createSpectatorSnapshot(
         .filter((line): line is string => line !== null)
         .slice(-MAX_SPECTATOR_LOGS)
         .map(line => line.slice(0, MAX_LOG_TEXT));
-    return {
+    const snapshot = {
         v: SPECTATOR_SNAPSHOT_VERSION, handsVisible,
         round, started: started || Boolean(winnerId), phase, turnCount, activePlayerId, winnerId, firstPlayerId,
         reason: winnerId ? reason : undefined,
@@ -115,7 +123,16 @@ export function createSpectatorSnapshot(
         },
         logs
     };
+    // 目安を超えたら古いログから削る（ログ 1 行は JSON で「"…",」の分だけ減る）
+    let bytes = utf8Bytes(JSON.stringify(snapshot));
+    while (bytes > SPECTATOR_SNAPSHOT_BYTE_BUDGET && logs.length > 0) {
+        bytes -= utf8Bytes(JSON.stringify(logs.shift())) + 1;
+    }
+    return snapshot;
 }
+
+const utf8Encoder = new TextEncoder();
+const utf8Bytes = (value: string) => utf8Encoder.encode(value).byteLength;
 
 /** ホストが送る形（中継・画面は sanitizeSpectatorSnapshot を通した SpectatorSnapshot を使う） */
 export type SpectatorWireSnapshot = ReturnType<typeof createSpectatorSnapshot>;
@@ -125,9 +142,9 @@ export const MAX_SPECTATOR_BOARD = 5;
 const MAX_GRAVEYARD = 60;
 const MAX_NUMBER = 9999;
 const MAX_TEXT = 40;
-export const SPECTATOR_CLASSES: readonly string[] = ['SENKA', 'YORUKA', 'AJA', 'TSUBUMARU'] satisfies Player['class'][];
+export const SPECTATOR_CLASSES: readonly string[] = ['SENKA', 'YORUKA', 'AJA', 'TSUBUMARU', 'GENEI'] satisfies Player['class'][];
 const MAX_LEADER_EFFECTS = 8;
-const REASONS = ['normal', 'surrender', 'disconnect'];
+const REASONS = ['normal', 'surrender', 'disconnect', 'deckout'];
 
 const isRecord = (value: unknown): value is Record<string, any> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const int = (value: unknown, max = MAX_NUMBER) => typeof value === 'number' && Number.isFinite(value)
@@ -191,7 +208,9 @@ function cleanPlayer(raw: unknown, handsVisible: boolean) {
             ? raw.hand.filter(isRecord).slice(0, MAX_SPECTATOR_HAND).map(cleanHandCard) : undefined,
         deckCount: int(raw.deckCount, 60),
         board: raw.board.filter(isRecord).slice(0, MAX_SPECTATOR_BOARD).map(cleanCard),
-        graveyard: raw.graveyard.slice(0, MAX_GRAVEYARD).map(text)
+        // 墓地の枚数（無い古い写しは名前の数）と、新しい方の名前
+        graveyardCount: int(typeof raw.graveyardCount === 'number' ? raw.graveyardCount : raw.graveyard.length, 999),
+        graveyard: raw.graveyard.slice(-MAX_GRAVEYARD).map(text)
     };
 }
 
@@ -228,30 +247,34 @@ type Pid = 'p1' | 'p2';
 export type SpectatorFx =
     | {
         kind: 'attack'; pid: Pid; attacker: string; targetIsLeader: boolean; target?: string;
-        effectType?: SpectatorEffectType; power: number; counterEffectType?: SpectatorEffectType
+        effectType?: SpectatorEffectType; power: number; counterEffectType?: SpectatorEffectType;
+        /** 新しい種類のエフェクト（古い版は読まずに effectType を出す） */
+        fx?: AttackFxId; counterFx?: AttackFxId
     }
     | { kind: 'play'; pid: Pid; card: SpectatorHandCard & { type: 'FOLLOWER' | 'SPELL' }; targetBoardIndex?: number }
     | { kind: 'evolve'; pid: Pid; card: string; useSep: boolean }
     | {
         kind: 'effect'; effectType: SpectatorEffectType; targetPid: Pid; targetIndex: number; target?: string;
-        buff?: { atk: number; hp: number }
+        buff?: { atk: number; hp: number }; fx?: AttackFxId
     };
 
 // ホストが手元の値（本物の instanceId・カード）で渡す形。ハブが別名に置き換えて SpectatorFx にする
 export type SpectatorFxSource =
     | {
         kind: 'attack'; pid: string; attackerInstanceId?: string; targetIsLeader: boolean; targetInstanceId?: string;
-        effectType?: string; power: number; counterEffectType?: string | null
+        effectType?: string; power: number; counterEffectType?: string | null; fx?: string; counterFx?: string
     }
     | { kind: 'play'; pid: string; card: Card | undefined; targetBoardIndex?: number }
     | { kind: 'evolve'; pid: string; instanceId?: string; useSep: boolean }
     | {
         kind: 'effect'; effectType: string; targetPid: string; targetIndex?: number; targetInstanceId?: string;
-        buff?: { atk: number; hp: number }
+        buff?: { atk: number; hp: number }; fx?: string
     };
 
 const effectType = (value: unknown) =>
     (SPECTATOR_EFFECT_TYPES as readonly unknown[]).includes(value) ? value as SpectatorEffectType : undefined;
+/** 新しい種類のエフェクトの欄（知っている ID の時だけ付ける。無い時は欄ごと付けない） */
+const fxField = (key: 'fx' | 'counterFx', value: unknown) => (isAttackFxId(value) ? { [key]: value } : {});
 const signed = (value: unknown, max = 99) => typeof value === 'number' && Number.isFinite(value)
     ? Math.min(max, Math.max(-max, Math.trunc(value))) : 0;
 // -1 はリーダー
@@ -269,7 +292,8 @@ export function createSpectatorFx(source: SpectatorFxSource, toAlias: SpectatorA
                 kind: 'attack', pid: p, attacker: toAlias(source.attackerInstanceId), targetIsLeader: source.targetIsLeader,
                 target: source.targetIsLeader ? undefined : aliasOf(source.targetInstanceId),
                 effectType: effectType(source.effectType), power: int(source.power, 99),
-                counterEffectType: effectType(source.counterEffectType)
+                counterEffectType: effectType(source.counterEffectType),
+                ...fxField('fx', source.fx), ...fxField('counterFx', source.counterFx)
             };
         }
         case 'play': {
@@ -294,7 +318,8 @@ export function createSpectatorFx(source: SpectatorFxSource, toAlias: SpectatorA
             return {
                 kind: 'effect', effectType: type, targetPid: p, targetIndex: slot(source.targetIndex),
                 target: aliasOf(source.targetInstanceId),
-                buff: source.buff ? { atk: signed(source.buff.atk), hp: signed(source.buff.hp) } : undefined
+                buff: source.buff ? { atk: signed(source.buff.atk), hp: signed(source.buff.hp) } : undefined,
+                ...fxField('fx', source.fx)
             };
         }
     }
@@ -313,7 +338,8 @@ export function sanitizeSpectatorFx(raw: unknown): SpectatorFx | undefined {
             if (!targetIsLeader && !target) return;
             return {
                 kind: 'attack', pid: p, attacker, targetIsLeader, target,
-                effectType: effectType(raw.effectType), power: int(raw.power, 99), counterEffectType: effectType(raw.counterEffectType)
+                effectType: effectType(raw.effectType), power: int(raw.power, 99), counterEffectType: effectType(raw.counterEffectType),
+                ...fxField('fx', raw.fx), ...fxField('counterFx', raw.counterFx)
             };
         }
         case 'play': {
@@ -338,7 +364,8 @@ export function sanitizeSpectatorFx(raw: unknown): SpectatorFx | undefined {
             if (!p || !type) return;
             return {
                 kind: 'effect', effectType: type, targetPid: p, targetIndex: slot(raw.targetIndex), target: cleanAlias(raw.target),
-                buff: isRecord(raw.buff) ? { atk: signed(raw.buff.atk), hp: signed(raw.buff.hp) } : undefined
+                buff: isRecord(raw.buff) ? { atk: signed(raw.buff.atk), hp: signed(raw.buff.hp) } : undefined,
+                ...fxField('fx', raw.fx)
             };
         }
         default:

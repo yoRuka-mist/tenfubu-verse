@@ -19,8 +19,8 @@ const {
     queueBattleAction, refreshQueuedAction, unsentOutbox,
 } = await import(moduleUrl);
 
-// 4 クラスの総当たり（i % 4 と floor(i / 4) % 4 で 16 通りを順に回す）
-const classes = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU'];
+// 5 クラスの総当たり（i % 5 と floor(i / 5) % 5 で 25 通りを順に回す）
+const classes = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'];
 const total = Number(process.argv[2] ?? 400);
 assert.ok(Number.isSafeInteger(total) && total > 0);
 const stats = {
@@ -28,7 +28,21 @@ const stats = {
     extraPpOn: 0, extraPpPaid: 0, extraPpKept: 0,
     // つぶまる: コンボの最大値とリーダー効果が付いた回数（仕組みが動いたことの確かめ）
     maxCombo: 0, leaderEffects: 0,
+    // 山札切れ（ドローできずに負け）で決着した試合
+    deckOuts: 0,
+    // 幻影の陣: 1 度だけ耐えた回数（フォロワー・リーダー）、2 倍になった回数
+    gutsOnce: 0, leaderGuts: 0, faceDouble: 0,
 };
+const geneiPlayed = new Set();
+const geneiIds = ['c_soushippu', 'c_masasan', 'c_yuri_nt', 'TOKEN_SHINANAIYO', 's_shindara', 's_genei_jin', 'c_jinrai', 'c_tsukasa'];
+// 決着した試合を数える（山札切れは理由も確かめる: 負けた側は本当に山札が 0 枚）
+function finish(state) {
+    if (state.winReason === 'DECK_OUT') {
+        const loser = state.winnerId === 'p1' ? 'p2' : 'p1';
+        assert.equal(state.players[loser].deck.length, 0, 'deck-out loser still had cards');
+        stats.deckOuts++;
+    }
+}
 const classPairs = new Set();
 const failures = [];
 
@@ -55,7 +69,9 @@ function legalMoves(state) {
     player.hand.forEach((card, cardIndex) => {
         if (card.cost > player.pp || (card.type === 'FOLLOWER' && boardSize >= 5)) return;
         for (const targetId of targets(player, other, card, 'FANFARE', card.type === 'FOLLOWER')) {
-            moves.push({ type: 'PLAY_CARD', playerId: player.id, payload: { cardIndex, instanceId: card.instanceId, targetId } });
+            for (const choice of card.playChoices?.map((_, i) => i + 1) ?? [undefined]) {
+                moves.push({ type: 'PLAY_CARD', playerId: player.id, payload: { cardIndex, instanceId: card.instanceId, targetId, choice } });
+            }
         }
     });
     // Extra PP (second player): ask for the wanted state, as the screen does.
@@ -116,6 +132,14 @@ function play(seed, p1Class, p2Class, p1First, mirrored) {
         const before = state.players[action.playerId];
         const after = applyMove(action);
         const now = after.players[action.playerId];
+        if (action.type === 'PLAY_CARD') {
+            const card = before.hand.find(c => c.instanceId === action.payload.instanceId);
+            if (geneiIds.includes(card?.defId) && !now.hand.some(c => c.instanceId === card.instanceId)) geneiPlayed.add(card.defId);
+        }
+        const newLogs = after.logs.slice(state.logs.length);
+        stats.gutsOnce += newLogs.filter(line => /^.+ は体力1で耐えた！$/.test(line)).length;
+        stats.leaderGuts += newLogs.filter(line => line.endsWith('のリーダーは体力1で耐えた！')).length;
+        stats.faceDouble += newLogs.filter(line => line.includes('リーダー効果で2倍になった')).length;
         stats.maxCombo = Math.max(stats.maxCombo, now.comboCount ?? 0);
         if ((now.leaderEffects?.length ?? 0) > (before.leaderEffects?.length ?? 0)) stats.leaderEffects++;
         if (action.type === 'TOGGLE_EXTRA_PP' && now.extraPpActive && !before.extraPpActive) stats.extraPpOn++;
@@ -159,13 +183,20 @@ function play(seed, p1Class, p2Class, p1First, mirrored) {
             state = apply(choices[Math.floor(random() * choices.length)]);
             stats.actions++;
         }
-        if (state.winnerId) return;
+        if (state.winnerId) return finish(state);
         const previous = state;
         state = apply({ type: 'END_TURN', playerId: previous.activePlayerId });
         stats.turns++;
-        if (state.winnerId) return;
+        if (state.winnerId) return finish(state);
         assert.notEqual(state.activePlayerId, previous.activePlayerId, 'turn ' + previous.turnCount + ' did not advance');
         assert.equal(state.turnCount, previous.turnCount + Number(state.activePlayerId === state.firstPlayerId));
+    }
+    if (process.env.SOAK_DEBUG) {
+        for (const pid of ['p1', 'p2']) {
+            const pl = state.players[pid];
+            console.error(pid, 'hp', pl.hp, pl.maxHp, 'deck', pl.deck.length, 'hand', pl.hand.map(c => c.name + ':' + c.cost).join(','), 'board', pl.board.map(c => c && `${c.name}${c.currentAttack}/${c.currentHealth}${c.canAttack ? '' : 'x'}`).join(','));
+        }
+        console.error(state.logs.slice(-40).join(String.fromCharCode(10)));
     }
     throw new Error('no winner after 150 turns');
 }
@@ -278,7 +309,8 @@ try {
         const p1 = classes[i % classes.length];
         const p2 = classes[Math.floor(i / classes.length) % classes.length];
         try {
-            const mirrored = i < classes.length ** 2 + 2; // 全 16 通りをホストとゲストの照合つきで
+            // 既定デッキの全 25 通りでホストとゲストを照合
+            const mirrored = i < classes.length ** 2 * 3 + 2;
             classPairs.add(p1 + '-' + p2);
             play(seed, p1, p2, i % 2 === 0, mirrored);
             stats.wins++;
@@ -294,5 +326,11 @@ if (stats.overtakenEffectNotices === 0) failures.push({ cause: 'no overtaken eff
 if (!stats.extraPpOn || !stats.extraPpPaid || !stats.extraPpKept) failures.push({ cause: 'extra PP was not exercised' });
 if (total >= classes.length ** 2 && classPairs.size !== classes.length ** 2) failures.push({ cause: 'not every class pair was played' });
 if (total >= classes.length ** 2 && (!stats.maxCombo || !stats.leaderEffects)) failures.push({ cause: 'TSUBUMARU combo / leader effect was not exercised' });
-console.log(JSON.stringify({ games: total, classPairs: classPairs.size, ...stats, stalls: failures.length, failures }, null, 2));
+// 幻影の陣の全カードと耐える効果を確認
+if (total >= 200) {
+    const geneiUnplayed = geneiIds.filter(id => !geneiPlayed.has(id));
+    if (geneiUnplayed.length) failures.push({ cause: 'genei cards never played: ' + geneiUnplayed.join(', ') });
+    if (!stats.gutsOnce) failures.push({ cause: 'genei guts was not exercised' });
+}
+console.log(JSON.stringify({ games: total, classPairs: classPairs.size, ...stats, geneiCardsPlayed: geneiPlayed.size, stalls: failures.length, failures }, null, 2));
 if (failures.length) process.exitCode = 1;

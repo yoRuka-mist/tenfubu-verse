@@ -152,6 +152,7 @@
 .spx-side-aja { --accent: #3b9be8; }
 .spx-side-yoruka { --accent: #a46ff0; }
 .spx-side-tsubumaru { --accent: #48bb78; }
+.spx-side-genei { --accent: #2ab3b8; }
 
 .spx-side:hover {
     color: #f7f2e7;

@@ -5,7 +5,7 @@ import type { ClassType } from '../core/types';
 export type TournamentSize = 4 | 8;
 export const TOURNAMENT_SIZES: readonly TournamentSize[] = [4, 8];
 export const TOURNAMENT_NAME_MAX = 20;
-const CLASSES: readonly string[] = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU'] satisfies ClassType[];
+const CLASSES: readonly string[] = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'] satisfies ClassType[];
 // 試合番号の上限（8 人で 0〜6）
 const MAX_MATCH = 8 - 2;
 

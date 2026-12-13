@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { BGM_CATALOG, battleBgmPool, isBgmAllowed, pickBgm, titleBgm } from '../src/audio/bgmCatalog.ts';
 
-const classes = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU'];
+const classes = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'];
 const bgmDir = fileURLToPath(new URL('../public/bgm/', import.meta.url));
 
 // 一覧の曲は全部ファイルがあり、重複しない
@@ -50,8 +50,8 @@ assert.equal(pickBgm(pool.slice(0, 1), pool[0].file, 0.3).file, pool[0].file);
 assert.ok(pickBgm(pool, 'ouka.mp3', 0.999999));
 
 // タイトル曲は配信モードでも流れる
-assert.equal(titleBgm(false)?.file, 'tenfubu.mp3');
-assert.equal(titleBgm(true)?.file, 'tenfubu.mp3');
+assert.equal(titleBgm(false)?.file, 'tsuki_ni_mae_remix.mp3');
+assert.equal(titleBgm(true)?.file, 'tsuki_ni_mae_remix.mp3');
 
 for (const c of classes) {
     console.log(`${c}: normal ${battleBgmPool(c, false).length} / streaming ${battleBgmPool(c, true).length}`);

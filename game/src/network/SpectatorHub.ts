@@ -1,7 +1,7 @@
 import type { DataConnection } from 'peerjs';
 import type { ClassType, GameState, StampId } from '../core/types';
 import { PEER_TIMEOUT_MS } from './peerConfig';
-import { countSpectators, placeSpectator, SPECTATOR_FANOUT } from './spectatorTree';
+import { countSpectators, placeSpectator, SPECTATOR_FANOUT, SPECTATOR_PROTOCOL, spectatorProtocolOf } from './spectatorTree';
 import {
     createSpectatorAliases, createSpectatorFx, createSpectatorSnapshot,
     type SpectatorFx, type SpectatorFxSource, type SpectatorResultReason
@@ -10,7 +10,7 @@ import {
 export type SpectatorStamp = { playerId: string; stampId: StampId; playerClass: ClassType };
 
 export type SpectatorMessage =
-    | { type: 'SPECTATE_WELCOME'; depth: number }
+    | { type: 'SPECTATE_WELCOME'; depth: number; protocol?: number }
     | { type: 'SPECTATE_REDIRECT'; candidates: string[] }
     | { type: 'SPECTATE_FULL' }
     | { type: 'SPECTATE_PING' }
@@ -42,6 +42,8 @@ export function safeSend(conn: DataConnection, message: SpectatorMessage): boole
 // The host and each connected relay both manage a small set of downstream links.
 export class SpectatorChildren {
     private readonly children = new Map<DataConnection, number>();
+    // 古い版の観戦者（版の印なし）。観戦はできるが中継の振り分け先にしない
+    private readonly oldVersion = new Set<DataConnection>();
     private readonly lastPing = new Map<DataConnection, number>();
     private readonly pending = new Map<DataConnection, ReturnType<typeof setTimeout>>();
     private heartbeat?: ReturnType<typeof setInterval>;
@@ -62,6 +64,7 @@ export class SpectatorChildren {
             clearTimeout(this.pending.get(conn));
             this.pending.delete(conn);
             this.lastPing.delete(conn);
+            this.oldVersion.delete(conn);
             if (this.children.delete(conn)) {
                 console.log('[Spectate] Viewer left:', conn.peer);
                 if (!this.hasChildren) this.stopHeartbeat();
@@ -104,6 +107,7 @@ export class SpectatorChildren {
             clearTimeout(timeout);
             this.pending.delete(conn);
             this.children.set(conn, 1);
+            if (spectatorProtocolOf(conn.metadata) < SPECTATOR_PROTOCOL) this.oldVersion.add(conn);
             this.lastPing.set(conn, Date.now());
             this.heartbeat ??= setInterval(() => {
                 // Copy first: closing a child removes it from the map during the loop.
@@ -113,7 +117,7 @@ export class SpectatorChildren {
                 }
             }, SPECTATOR_PING_MS);
             console.log('[Spectate] Viewer connected:', conn.peer, 'depth:', depth + 1);
-            if (!safeSend(conn, { type: 'SPECTATE_WELCOME', depth: depth + 1 })) return;
+            if (!safeSend(conn, { type: 'SPECTATE_WELCOME', depth: depth + 1, protocol: SPECTATOR_PROTOCOL })) return;
             for (const message of this.getInitialMessages()) {
                 if (!safeSend(conn, message)) return;
             }
@@ -162,7 +166,7 @@ export class SpectatorChildren {
     }
 
     private branches() {
-        return Array.from(this.children, ([conn, size]) => ({ peerId: conn.peer, size }));
+        return Array.from(this.children, ([conn, size]) => ({ peerId: conn.peer, size, relay: !this.oldVersion.has(conn) }));
     }
 
     private reportCount(): void {

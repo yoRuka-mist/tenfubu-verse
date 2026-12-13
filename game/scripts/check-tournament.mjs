@@ -6,7 +6,7 @@ import {
     TOURNAMENT_NAME_MAX
 } from '../src/network/tournament.ts';
 
-const entrants = n => Array.from({ length: n }, (_, i) => ({ id: `e${i + 1}`, name: `選手${i + 1}`, class: ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU'][i % 4] }));
+const entrants = n => Array.from({ length: n }, (_, i) => ({ id: `e${i + 1}`, name: `選手${i + 1}`, class: ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'][i % 5] }));
 // 決まった並びにする乱数（毎回 0 → 並べ替えない…ではなく、Fisher-Yates で j = 0 を選び続ける）
 const fixedRandom = () => 0;
 let seed = 1;

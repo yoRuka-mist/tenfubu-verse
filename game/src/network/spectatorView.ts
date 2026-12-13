@@ -53,7 +53,11 @@ function viewPlayer(pid: 'p1' | 'p2', side: SpectatorPlayer, handsVisible: boole
         hp: side.hp, maxHp: side.maxHp, pp: side.pp, maxPp: side.maxPp, sep: side.sep,
         deck: Array.from({ length: side.deckCount }, (_, index) => hiddenCard(`${pid}_d${index}`)),
         hand,
-        graveyard: side.graveyard.map((name, index) => ({ ...cardByName(name), instanceId: `${pid}_g${index}` })),
+        // 名前が来ていない古い墓地は裏のカードで枚数だけ合わせる（新しい方の名前は後ろ）
+        graveyard: [
+            ...Array.from({ length: Math.max(0, side.graveyardCount - side.graveyard.length) }, (_, index) => hiddenCard(`${pid}_go${index}`)),
+            ...side.graveyard.map((name, index) => ({ ...cardByName(name), instanceId: `${pid}_g${index}` })),
+        ],
         board,
         evolutionsUsed: side.evolutionsUsed, canEvolveThisTurn: side.canEvolveThisTurn,
         extraPpUsedEarly: side.extraPpUsedEarly, extraPpUsedLate: side.extraPpUsedLate, extraPpActive: side.extraPpActive,

@@ -2,10 +2,16 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { BATTLE_SE, MAX_VOICES, SAME_FILE_GAP_MS, SAME_FILE_MAX, SE_GAIN, admitVoice, seFile } from '../src/audio/se.ts';
+import { BATTLE_SE, MAX_VOICES, SAME_FILE_GAP_MS, SAME_FILE_MAX, SE_GAIN, admitVoice, seFile, seEnvelope } from '../src/audio/se.ts';
 import { ATTACK_FX_LIMIT_MS, hitTier, planAttack, shakeTier, shardPolygons } from '../src/components/battleFxMotion.ts';
 
 // --- 効果音 ---
+assert.equal(seEnvelope(undefined, 8.2), undefined);
+assert.equal(seEnvelope(800, 0.4), undefined);
+const ray = seEnvelope(800, 4.25);
+assert.ok(Math.abs(ray.start - 0.58) < 1e-6);
+assert.equal(ray.end, 0.8);
+assert.equal(seEnvelope(800 - 80, 8.2).end, 0.72);
 // 拡張子なしでも鳴る（playSE('cancel') の不具合）
 assert.equal(seFile('cancel'), 'cancel.mp3');
 assert.equal(seFile('cancel.mp3'), 'cancel.mp3');
