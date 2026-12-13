@@ -439,18 +439,18 @@ const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1, sizeMu
     // 連番の絵の定義（src/fx/attackFx.ts。知らない種類は undefined → 下の古い描き方）
     const fx = fxDef(type);
 
+    const duration = fx ? fxDurationMs(fx) : (type === 'FIREBALL' ? 500 : type === 'HEAL' ? 2000 : 400);
     React.useEffect(() => {
-        const duration = fx ? fxDurationMs(fx) : (type === 'FIREBALL' ? 500 : (type === 'HEAL' ? 2000 : 400)); // Snappy for FLASH/BEAM/SLASH, Long for HEAL
         const timer = setTimeout(onComplete, duration);
         return () => clearTimeout(timer);
-    }, [onComplete, type, fx]);
+    }, [onComplete, duration]);
 
     // SE Trigger Logic
     React.useEffect(() => {
         if (!audioSettings || !audioSettings.seEnabled) return;
 
         const playSE = (file: string, volume: number = 0.5, delay: number = 0) => {
-            playSe(file, (audioSettings.se || 0.5) * volume * loud, { delay });
+            playSe(file, (audioSettings.se ?? 0.5) * volume * loud, { delay, limitMs: Math.max(100, duration - delay) });
         };
 
         if (fx) {
@@ -4026,7 +4026,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     React.useEffect(() => {
         if (handExpandedSeRef.current === isHandExpanded) return;
         handExpandedSeRef.current = isHandExpanded;
-        sfx('hand_open', isHandExpanded ? 0.5 : 0.35, isHandExpanded ? undefined : { rate: 0.85 });
+        sfx('card.mp3', 0.5);
     }, [isHandExpanded, sfx]);
 
     // --- Board Stability Helper ---
