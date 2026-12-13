@@ -7731,6 +7731,23 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             setSelectedHandIndex(index === selectedHandIndex && isHandExpanded ? null : index);
             return;
         }
+        // 場のカード（両側）と、手札を見せる部屋の上の側の手札: 左のカード情報に出す
+        const shown = document.elementsFromPoint(e.clientX, e.clientY)
+            .map(el => el.closest<HTMLElement>('[data-spx-iid]'))
+            .find((el): el is HTMLElement => !!el?.dataset.spxIid);
+        if (shown) {
+            const iid = shown.dataset.spxIid;
+            // 観戦者は見るだけ: 進化ボタン等を出さないよう、どちらの側のカードも OPPONENT 扱いで出す
+            for (const pid of [currentPlayerId, opponentPlayerId]) {
+                const side = gameStateRef.current.players[pid];
+                const onBoard = side.board.find(c => c?.instanceId === iid);
+                const card = onBoard ?? side.hand.find(c => c.instanceId === iid);
+                if (!card || isSpectatorHiddenCard(card)) continue;
+                setSelectedCard({ card, owner: 'OPPONENT', source: onBoard ? 'BOARD' : 'HAND' });
+                return;
+            }
+        }
+        if (!isHandExpanded) setSelectedCard(null);
         if (isHandExpanded) {
             setIsHandExpanded(false);
             setSelectedCard(null);
@@ -10141,7 +10158,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 width: width + step * (count - 1), height, zIndex: 50, pointerEvents: 'none'
                             }}>
                                 {opponent.hand.map((c, i) => (
-                                    <div key={c.instanceId ?? i} style={{
+                                    <div key={c.instanceId ?? i} data-spx-iid={c.instanceId} style={{
+                                        pointerEvents: 'auto',
                                         position: 'absolute', left: i * step, top: 0, width, height,
                                         filter: 'drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6))'
                                     }}>
@@ -10262,6 +10280,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                 setHoveredTarget(null);
                                             }
                                         }}
+                                        data-spx-iid={c?.instanceId}
                                         onClick={(e) => { e.stopPropagation(); if (targetingState) { if (!c) return; handleTargetClick('FOLLOWER', i, opponentPlayerId, c?.instanceId); } else { c && setSelectedCard({ card: c, owner: 'OPPONENT', source: 'BOARD' }) } }}
                                         style={{
                                             position: 'absolute',
@@ -10412,6 +10431,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 return (
                                     <div key={c?.instanceId || `empty-plr-${i}`}
                                         ref={el => playerBoardRefs.current[i] = el}
+                                        data-spx-iid={c?.instanceId}
                                         onMouseDown={(e) => handleBoardMouseDown(e, i, c?.instanceId)}
                                         onTouchStart={(e) => handleBoardMouseDown(e, i, c?.instanceId)}
                                         onClick={(e) => e.stopPropagation()} // Prevent background click from validating selection
