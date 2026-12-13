@@ -40,7 +40,7 @@ export interface AbilityEffect {
     targetPassive?: PassiveAbility; // For GRANT_PASSIVE。SUMMON_CARD に付けると出したフォロワーがこの能力を得る
     targetCardId?: string; // For SUMMON
     targetTag?: string; // For GRANT_TAG
-    // 条件。出した時（効果を並べる時）に判定: minTurn・combo・maxCombo・allyCount（このカード以外の自分のフォロワーの数）
+    // 条件。出した時（効果を並べる時）に判定: minTurn・bothMaxPpAtLeast（両者の最大PP）・combo・maxCombo・allyCount（このカード以外の自分のフォロワーの数）
     // 解決の直前に判定: minGraveyard・maxGraveyard（自分の墓地の枚数。スペルは自身を除く）
     // 対象の絞り込み: tag・characterIn（人物名）・passive（その能力を持つものだけ）。召喚: keepFreeSlots（場にこの数の空きを残す）
     conditions?: { [key: string]: any }; // Flexible conditions

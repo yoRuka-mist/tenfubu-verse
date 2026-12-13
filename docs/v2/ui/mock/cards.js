@@ -20,7 +20,7 @@ window.CARDS=[{"id":"s_3cats","name":"茶トラ","cost":2,"type":"SPELL","desc":
 {"id":"c_valkyrie","name":"ヴァルキリー","cost":6,"type":"FOLLOWER","atk":6,"hp":6,"desc":"[守護] [バリア] [オーラ]\n自分のターン終了時、[バリア]を得る。","img":"/cards/valkyrie.png","owners":["SENKA","AJA"]},
 {"id":"c_potechi","name":"ぽてち","cost":3,"type":"FOLLOWER","atk":2,"hp":3,"desc":"[守護]\nファンファーレ：カードを1枚引く。","img":"/cards/potechi.png","owners":["SENKA"]},
 {"id":"c_mono","name":"Mono","cost":3,"type":"FOLLOWER","atk":2,"hp":1,"desc":"ファンファーレ：相手のフォロワー1体に5ダメージ。\n進化時：相手のフォロワー1体に5ダメージ。","img":"/cards/Mono.png","owners":["SENKA","AJA","YORUKA"]},
-{"id":"c_sara","name":"sara","cost":7,"type":"FOLLOWER","atk":4,"hp":6,"desc":"ファンファーレ：ランダムな相手のフォロワー2体を破壊する。11ターン以降なら、「すみませんが、これで終わりです。」1枚を手札に加える。\n超進化時：相手のフォロワー1体を破壊する。","img":"/cards/sara.png","owners":["SENKA","AJA","YORUKA"]},
+{"id":"c_sara","name":"sara","cost":7,"type":"FOLLOWER","atk":4,"hp":6,"desc":"ファンファーレ：ランダムな相手のフォロワー2体を破壊する。お互いの最大PPが10以上なら、「すみませんが、これで終わりです。」1枚を手札に加える。\n超進化時：相手のフォロワー1体を破壊する。","img":"/cards/sara.png","owners":["SENKA","AJA","YORUKA"]},
 {"id":"c_blue_tsubaki","name":"青ツバキ","cost":2,"type":"FOLLOWER","atk":2,"hp":2,"desc":"ファンファーレ：カードを1枚引く。\n進化時：ランダムな相手のフォロワー1体を破壊する。","img":"/cards/blue_tsubaki.png","owners":["SENKA","YORUKA"]},
 {"id":"s_tenfubu_yabe_hutari","name":"てんふぶのヤベー2人","cost":4,"type":"SPELL","desc":"「ユキ」1体と「ぽてち」1体を出す。","img":"/cards/tenfubuyabehutari.png","owners":["SENKA"]},
 {"id":"s_samurai_tea","name":"侍茶","cost":2,"type":"SPELL","desc":"カードを1枚引く。自分のフォロワーすべてを+1/+1する。","img":"/cards/samuraitea.png","owners":["SENKA"]},

@@ -109,7 +109,7 @@ export const MAX_COPIES = 3;
 export const MAX_RESTRICTED_COPIES = 1;
 // 2 枚までのカード（12-11 決定）。制限カード（1 枚まで）より軽い枠
 export const LIMITED_COPIES: Readonly<Record<string, number>> = {
-    c_sara: 2,              // sara（7 コストでランダム 2 体破壊。11 ターン以降の「すみませんが、これで終わりです。」）
+    c_sara: 2,              // sara（7 コストでランダム 2 体破壊。両者の最大PPが10以上で「すみませんが、これで終わりです。」）
     c_ruiyu: 2,             // ルイ・ユー
     c_y: 2,                 // Y（yoRuka のデッキだけ 3 枚まで。CLASS_COPY_LIMITS）
 };

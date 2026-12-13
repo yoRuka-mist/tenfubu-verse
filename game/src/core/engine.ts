@@ -533,7 +533,7 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_sara', name: 'sara', cost: 7, type: 'FOLLOWER',
         attack: 4, health: 6,
-        description: 'ファンファーレ：ランダムな相手のフォロワー2体を破壊する。11ターン以降なら、「すみませんが、これで終わりです。」1枚を手札に加える。\n超進化時：相手のフォロワー1体を破壊する。',
+        description: 'ファンファーレ：ランダムな相手のフォロワー2体を破壊する。お互いの最大PPが10以上なら、「すみませんが、これで終わりです。」1枚を手札に加える。\n超進化時：相手のフォロワー1体を破壊する。',
         flavorText: '有罪w',
         imageUrl: '/cards/sara.png',
         evolvedImageUrl: '/cards/sara_2.png',
@@ -544,7 +544,7 @@ export const MOCK_CARDS: Card[] = [
                 trigger: 'FANFARE',
                 effects: [
                     { type: 'RANDOM_DESTROY', value: 2, targetType: 'OPPONENT' },
-                    { type: 'GENERATE_CARD', targetCardId: 'TOKEN_SORRY_THE_END', conditions: { minTurn: 11 } }
+                    { type: 'GENERATE_CARD', targetCardId: 'TOKEN_SORRY_THE_END', conditions: { bothMaxPpAtLeast: 10 } }
                 ]
             },
             {
@@ -1487,11 +1487,13 @@ export function matchesCardFilter(card: Card | BoardCard, conditions?: { [key: s
     return true;
 }
 
-// 出した時（効果を並べる時）に判定する条件: minTurn・combo（コンボ N：）・maxCombo（コンボ N：かわりに の反対側）・allyCount（連携 N：）
+// 出した時（効果を並べる時）に判定する条件: minTurn・bothMaxPpAtLeast・combo（コンボ N：）・maxCombo（コンボ N：かわりに の反対側）・allyCount（連携 N：）
 function queueConditionsMet(effect: AbilityEffect, state: GameState, player: Player, sourceInstanceId?: string): boolean {
     const cond = effect.conditions;
     if (!cond) return true;
     if (cond.minTurn && state.turnCount < cond.minTurn) return false;
+    if (cond.bothMaxPpAtLeast !== undefined &&
+        Math.min(state.players.p1.maxPp, state.players.p2.maxPp) < cond.bothMaxPpAtLeast) return false;
     if (cond.combo && player.comboCount < cond.combo) return false;
     if (cond.maxCombo !== undefined && player.comboCount > cond.maxCombo) return false;
     if (cond.allyCount !== undefined) {
