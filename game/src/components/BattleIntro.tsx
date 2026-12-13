@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { ClassType, Player } from '../core/types';
-import { usePerformanceMode, getLightModeEffects } from '../hooks/usePerformanceMode';
+import { usePerformanceMode } from '../hooks/usePerformanceMode';
+import './BattleIntro.css';
 import { RankType, RANK_DISPLAY_NAMES } from '../firebase/rating';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
@@ -19,11 +20,66 @@ const getLeaderImg = (cls: ClassType): string => {
     return getAssetUrl('/leaders/senka_leader.png');
 };
 
-// VS画像
-const vsImg = getAssetUrl('/assets/VS.png');
+const classNames: Record<ClassType, string> = {
+    SENKA: '盞華', AJA: 'あじゃ', YORUKA: 'yoRuka', TSUBUMARU: 'つぶまる', GENEI: '幻影の陣'
+};
 
-// 斜め分割の角度設定
-const DIAGONAL_OFFSET = 8; // 斜め線のオフセット（%）
+// 日本画の霞文。外側の雲と、山の稜線からのぞく雲を別々に流す。
+function Kasumi({ mine }: { mine: boolean }) {
+    const id = mine ? 'kasumi-left' : 'kasumi-right';
+    return (
+        <svg className="duel-kasumi" viewBox="0 0 500 360" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+                <linearGradient id={id} x1="0" y1="0" x2="1" y2=".2">
+                    <stop stopColor="#ae712f" />
+                    <stop offset=".26" stopColor="#ffdf94" />
+                    <stop offset=".54" stopColor="#ffeac1" />
+                    <stop offset="1" stopColor="#edae58" stopOpacity=".38" />
+                </linearGradient>
+                <g id={id + '-cloud'} fill={'url(#' + id + ')'}>
+                    <path d="M0 0H167a3 3 0 0 1 0 6h-54a4 4 0 0 0 0 8h98a5 5 0 0 1 0 10h-56a3 3 0 0 0 0 6h22a3 3 0 0 1 0 6H0v-7h73a3 3 0 0 0 0-6H0V12h41a3 3 0 0 0 0-6H0Z" />
+                    <rect x="181" width="42" height="4" rx="2" />
+                    <rect x="227" y="15" width="35" height="3" rx="1.5" />
+                    <rect x="63" y="43" width="79" height="3" rx="1.5" />
+                    <path fill="none" stroke="#ffe69c" strokeWidth=".85" d="M0 -4H113M144 27H244M0 39H54" />
+                </g>
+            </defs>
+            <g className="duel-clouds">
+                <use href={'#' + id + '-cloud'} transform="translate(-28 91) scale(.93 .69)" />
+                <use href={'#' + id + '-cloud'} transform="translate(-76 154) scale(.95 .5)" opacity=".58" />
+            </g>
+            <use href={'#' + id + '-cloud'} transform="translate(606 45) scale(-1.12 .66)" opacity=".75" />
+            <use href={'#' + id + '-cloud'} transform="translate(601 186) scale(-1.22 .63)" opacity=".45" />
+        </svg>
+    );
+}
+
+function DuelPortrait({ player, rank, mine, phase, first, zoom, opacity }: {
+    player: Player; rank?: RankType; mine: boolean; phase: number; first: boolean; zoom: number; opacity: number;
+}) {
+    return (
+        <section className={mine ? 'duel-side duel-mine' : 'duel-side duel-rival'}>
+            <div className="duel-view">
+                <div className="duel-sun" />
+                <svg className="duel-ridges" viewBox="0 0 600 400" preserveAspectRatio="none" aria-hidden="true">
+                    <path fill="currentColor" opacity=".5" d="M0 175 54 145 87 157 161 84 179 107 206 99 276 180 373 123 425 151 501 84 538 122 600 101V400H0Z" />
+                    <path fill="#040919" opacity=".54" d="M0 142 38 177 88 202 164 165 234 217 330 156 422 200 493 152 532 165 600 120V400H0Z" />
+                    <path fill="#060815" d="M0 201 69 256 130 237 221 272 347 218 381 233 475 181 495 192 600 155V400H0Z" />
+                </svg>
+                <Kasumi mine={mine} />
+                <img className="duel-portrait" data-leader={player.class} src={getLeaderImg(player.class)} alt=""
+                    style={{ opacity, transform: 'translate(-50%, var(--eyes)) scale(' + zoom + ')' }} />
+                <div className="duel-shade" />
+                {phase >= 2 && phase < 6 && <div className="duel-name">
+                    <div className="duel-clan"><span>{classNames[player.class]}</span></div>
+                    <strong title={player.name}>{player.name}</strong>
+                    {rank && <small style={{ color: getRankColor(rank) }}>{RANK_DISPLAY_NAMES[rank]}</small>}
+                </div>}
+                {phase === 5 && <div className="duel-seal">{first ? '先攻' : '後攻'}</div>}
+            </div>
+        </section>
+    );
+}
 
 // GameScreenと同じ定数を使用
 const LEADER_SIZE = 240;
@@ -92,7 +148,6 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
 
     // パフォーマンスモード（4K等の高解像度時は軽量モード）
     const { isLightMode } = usePerformanceMode();
-    const effects = getLightModeEffects(isLightMode);
 
     // 光の玉アニメーション用の状態
     const [leaderScale, setLeaderScale] = useState(1); // リーダー画像のスケール
@@ -153,16 +208,7 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
         const opY = windowH * 0.5;
 
         return { myX, myY, opX, opY };
-    }, []);
-
-    // 軽量モード対応のbox-shadow
-    const cyanGlow = isLightMode
-        ? `0 0 ${10 * scale}px rgba(103, 232, 249, 0.8)`
-        : `0 0 ${15 * scale}px rgba(103, 232, 249, 1), 0 0 ${30 * scale}px rgba(34, 211, 238, 0.8), 0 0 ${60 * scale}px rgba(6, 182, 212, 0.5)`;
-    const pinkGlow = isLightMode
-        ? `0 0 ${10 * scale}px rgba(249, 168, 212, 0.8)`
-        : `0 0 ${15 * scale}px rgba(249, 168, 212, 1), 0 0 ${30 * scale}px rgba(244, 114, 182, 0.8), 0 0 ${60 * scale}px rgba(236, 72, 153, 0.5)`;
-    const glowAnimation = effects.enableGlowPulse ? 'glowPulse 2s ease-in-out infinite' : 'none';
+    }, [scale, isMobile]);
 
     // 演出フェーズ管理
     useEffect(() => {
@@ -449,13 +495,7 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
         'leader-to-orb', 'orb-pause', 'orb-fly', 'leader-appear', 'complete'
     ].indexOf(phase);
 
-    // 新しいフェーズでの表示制御
-    const showVs = phaseIndex >= 3 && phaseIndex <= 9; // VS表示をleader-appearまで延長
-    const showBackground = phaseIndex >= 0 && phaseIndex <= 7; // orb-pauseまで背景表示
-
-    // 斜め分割用のclip-path計算
-    const leftClipPath = `polygon(0 0, ${50 + DIAGONAL_OFFSET}% 0, ${50 - DIAGONAL_OFFSET}% 100%, 0 100%)`;
-    const rightClipPath = `polygon(${50 + DIAGONAL_OFFSET}% 0, 100% 0, 100% 100%, ${50 - DIAGONAL_OFFSET}% 100%)`;
+    const showBackground = phaseIndex <= 7;
 
     return (
         <div
@@ -485,307 +525,20 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
                 }}
             />
 
-            {/* 背景グループ（フェードアウト対象） */}
             {showBackground && (
-                <div style={{ opacity: backgroundOpacity, transition: 'opacity 0.3s' }}>
-                    {/* 左側エリア（青サイド - 自分） */}
-                    {phaseIndex >= 0 && (
-                        <div
-                            style={{
-                                position: 'absolute',
-                                inset: 0,
-                                clipPath: leftClipPath,
-                                background: 'linear-gradient(135deg, #0a1628 0%, #1a2a4a 50%, #0d1a30 100%)',
-                                transform: `translateX(${phaseIndex >= 1 ? '0' : '-100%'})`,
-                                transition: 'transform 1.2s cubic-bezier(0.22, 1, 0.36, 1)',
-                                zIndex: 50,
-                                overflow: 'hidden',
-                            }}
-                        >
-                            {/* リーダー画像（画面の25%中心に配置） */}
-                            <div
-                                style={{
-                                    position: 'fixed', // fixedで画面全体基準
-                                    top: '50%',
-                                    left: '25%', // 画面の25%位置
-                                    transform: 'translate(-50%, -50%)', // 中心を25%位置に合わせる
-                                    opacity: leaderOpacity,
-                                }}
-                            >
-                                <img
-                                    src={getLeaderImg(myPlayer.class)}
-                                    alt={myPlayer.name}
-                                    style={{
-                                        height: '120vh',
-                                        width: 'auto',
-                                        objectFit: 'cover',
-                                        objectPosition: myPlayer.class === 'AJA' ? 'center top' : 'center',
-                                        filter: 'brightness(0.85) contrast(1.1)',
-                                        transform: `scale(${leaderScale})`,
-                                        transformOrigin: 'center center',
-                                    }}
-                                />
+                <div className={'duel-scene' + (phaseIndex > 0 ? ' duel-enter' : '') + (isLightMode ? ' duel-light' : '')}
+                    style={{ opacity: backgroundOpacity }}>
+                    <DuelPortrait player={myPlayer} mine first={isFirstPlayer} rank={isRankedMatch ? myRank : undefined}
+                        phase={phaseIndex} zoom={leaderScale} opacity={leaderOpacity} />
+                    <DuelPortrait player={opponentPlayer} mine={false} first={!isFirstPlayer} rank={isRankedMatch ? opponentRank : undefined}
+                        phase={phaseIndex} zoom={leaderScale} opacity={leaderOpacity} />
+                    {phaseIndex >= 1 && <div className="duel-cut" />}
+                    {phaseIndex >= 3 && phaseIndex <= 5 && (
+                        <div className="duel-center">
+                            <div className={'duel-coin' + (phase === 'coin-toss' ? ' duel-toss' : '')}>
+                                <span>VS</span>
                             </div>
-
-                            {/* 青いグラデーションオーバーレイ */}
-                            <div
-                                style={{
-                                    position: 'absolute',
-                                    inset: 0,
-                                    background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.3) 0%, transparent 60%)',
-                                    pointerEvents: 'none',
-                                }}
-                            />
-
-                            {/* ネームプレート */}
-                            {phaseIndex >= 2 && phaseIndex < 6 && (
-                                <div
-                                    style={{
-                                        position: 'absolute',
-                                        bottom: '12%',
-                                        left: '15%',
-                                        padding: `${16 * scale}px ${40 * scale}px`,
-                                        background: 'rgba(0,0,0,0.85)',
-                                        borderRadius: 8 * scale,
-                                        borderLeft: `4px solid #3b82f6`,
-                                        animation: 'nameplateSlideUp 0.8s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                                        whiteSpace: 'nowrap',
-                                        boxShadow: '0 4px 30px rgba(59, 130, 246, 0.4)',
-                                    }}
-                                >
-                                    <div
-                                        style={{
-                                            color: 'white',
-                                            fontSize: 2.2 * scale + 'rem',
-                                            fontWeight: 'bold',
-                                            textShadow: '0 0 20px rgba(59, 130, 246, 0.8)',
-                                        }}
-                                    >
-                                        {myPlayer.name}
-                                    </div>
-                                    {/* ランクマッチ時のランク表示 */}
-                                    {isRankedMatch && myRank && (
-                                        <div
-                                            style={{
-                                                color: getRankColor(myRank),
-                                                fontSize: 1.2 * scale + 'rem',
-                                                fontWeight: 'bold',
-                                                textShadow: `0 0 10px ${getRankColor(myRank)}80`,
-                                                marginTop: `${4 * scale}px`,
-                                            }}
-                                        >
-                                            {RANK_DISPLAY_NAMES[myRank]}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {/* 先攻/後攻表示 */}
-                            {phaseIndex >= 5 && phaseIndex < 6 && (
-                                <div
-                                    style={{
-                                        position: 'absolute',
-                                        top: '10%',
-                                        left: '15%',
-                                        padding: `${12 * scale}px ${32 * scale}px`,
-                                        background: isFirstPlayer ? 'rgba(239, 68, 68, 0.9)' : 'rgba(59, 130, 246, 0.9)',
-                                        borderRadius: 8 * scale,
-                                        animation: 'turnOrderFadeIn 1s ease-out',
-                                        boxShadow: isFirstPlayer
-                                            ? '0 0 30px rgba(239, 68, 68, 0.6)'
-                                            : '0 0 30px rgba(59, 130, 246, 0.6)',
-                                    }}
-                                >
-                                    <div
-                                        style={{
-                                            color: 'white',
-                                            fontSize: 1.8 * scale + 'rem',
-                                            fontWeight: 'bold',
-                                            letterSpacing: '0.1em',
-                                        }}
-                                    >
-                                        {isFirstPlayer ? '先攻' : '後攻'}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* 光の玉は背景グループの外に移動 */}
                         </div>
-                    )}
-
-                    {/* 右側エリア（赤サイド - 相手） */}
-                    {phaseIndex >= 0 && (
-                        <div
-                            style={{
-                                position: 'absolute',
-                                inset: 0,
-                                clipPath: rightClipPath,
-                                background: 'linear-gradient(225deg, #280a0a 0%, #4a1a1a 50%, #300d0d 100%)',
-                                transform: `translateX(${phaseIndex >= 1 ? '0' : '100%'})`,
-                                transition: 'transform 1.2s cubic-bezier(0.22, 1, 0.36, 1)',
-                                zIndex: 50,
-                                overflow: 'hidden',
-                            }}
-                        >
-                            {/* リーダー画像（画面の75%中心に配置） */}
-                            <div
-                                style={{
-                                    position: 'fixed', // fixedで画面全体基準
-                                    top: '50%',
-                                    left: '75%', // 画面の75%位置
-                                    transform: 'translate(-50%, -50%)', // 中心を75%位置に合わせる
-                                    opacity: leaderOpacity,
-                                }}
-                            >
-                                <img
-                                    src={getLeaderImg(opponentPlayer.class)}
-                                    alt={opponentPlayer.name}
-                                    style={{
-                                        height: '120vh',
-                                        width: 'auto',
-                                        objectFit: 'cover',
-                                        objectPosition: opponentPlayer.class === 'AJA' ? 'center top' : 'center',
-                                        filter: 'brightness(0.85) contrast(1.1)',
-                                        transform: `scale(${leaderScale})`,
-                                        transformOrigin: 'center center',
-                                    }}
-                                />
-                            </div>
-
-                            {/* 赤いグラデーションオーバーレイ */}
-                            <div
-                                style={{
-                                    position: 'absolute',
-                                    inset: 0,
-                                    background: 'linear-gradient(225deg, rgba(239, 68, 68, 0.3) 0%, transparent 60%)',
-                                    pointerEvents: 'none',
-                                }}
-                            />
-
-                            {/* ネームプレート */}
-                            {phaseIndex >= 2 && phaseIndex < 6 && (
-                                <div
-                                    style={{
-                                        position: 'absolute',
-                                        bottom: '12%',
-                                        right: '15%',
-                                        padding: `${16 * scale}px ${40 * scale}px`,
-                                        background: 'rgba(0,0,0,0.85)',
-                                        borderRadius: 8 * scale,
-                                        borderRight: `4px solid #ef4444`,
-                                        animation: 'nameplateSlideUp 0.8s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                                        whiteSpace: 'nowrap',
-                                        boxShadow: '0 4px 30px rgba(239, 68, 68, 0.4)',
-                                    }}
-                                >
-                                    <div
-                                        style={{
-                                            color: 'white',
-                                            fontSize: 2.2 * scale + 'rem',
-                                            fontWeight: 'bold',
-                                            textShadow: '0 0 20px rgba(239, 68, 68, 0.8)',
-                                        }}
-                                    >
-                                        {opponentPlayer.name}
-                                    </div>
-                                    {/* ランクマッチ時のランク表示 */}
-                                    {isRankedMatch && opponentRank && (
-                                        <div
-                                            style={{
-                                                color: getRankColor(opponentRank),
-                                                fontSize: 1.2 * scale + 'rem',
-                                                fontWeight: 'bold',
-                                                textShadow: `0 0 10px ${getRankColor(opponentRank)}80`,
-                                                marginTop: `${4 * scale}px`,
-                                            }}
-                                        >
-                                            {RANK_DISPLAY_NAMES[opponentRank]}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {/* 先攻/後攻表示 */}
-                            {phaseIndex >= 5 && phaseIndex < 6 && (
-                                <div
-                                    style={{
-                                        position: 'absolute',
-                                        top: '10%',
-                                        right: '15%',
-                                        padding: `${12 * scale}px ${32 * scale}px`,
-                                        background: !isFirstPlayer ? 'rgba(239, 68, 68, 0.9)' : 'rgba(59, 130, 246, 0.9)',
-                                        borderRadius: 8 * scale,
-                                        animation: 'turnOrderFadeIn 1s ease-out',
-                                        boxShadow: !isFirstPlayer
-                                            ? '0 0 30px rgba(239, 68, 68, 0.6)'
-                                            : '0 0 30px rgba(59, 130, 246, 0.6)',
-                                    }}
-                                >
-                                    <div
-                                        style={{
-                                            color: 'white',
-                                            fontSize: 1.8 * scale + 'rem',
-                                            fontWeight: 'bold',
-                                            letterSpacing: '0.1em',
-                                        }}
-                                    >
-                                        {!isFirstPlayer ? '先攻' : '後攻'}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* 光の玉は背景グループの外に移動 */}
-                        </div>
-                    )}
-
-                    {/* 左側エリアの縁取り（水色の光のライン） */}
-                    {phaseIndex >= 1 && (
-                        <>
-                            <div style={{ position: 'absolute', top: 0, left: 0, width: 4 * scale, height: '100%', background: 'linear-gradient(180deg, #67e8f9 0%, #22d3ee 30%, #06b6d4 50%, #22d3ee 70%, #67e8f9 100%)', boxShadow: cyanGlow, zIndex: 100, animation: glowAnimation }} />
-                            <div style={{ position: 'absolute', top: 0, left: 0, width: `calc(${50 + DIAGONAL_OFFSET}% + ${2 * scale}px)`, height: 4 * scale, background: 'linear-gradient(90deg, #67e8f9 0%, #22d3ee 30%, #06b6d4 50%, #22d3ee 70%, #67e8f9 100%)', boxShadow: cyanGlow, zIndex: 100, animation: glowAnimation }} />
-                            <div style={{ position: 'absolute', bottom: 0, left: 0, width: `calc(${50 - DIAGONAL_OFFSET}% + ${2 * scale}px)`, height: 4 * scale, background: 'linear-gradient(90deg, #67e8f9 0%, #22d3ee 30%, #06b6d4 50%, #22d3ee 70%, #67e8f9 100%)', boxShadow: cyanGlow, zIndex: 100, animation: glowAnimation }} />
-                            <svg style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 100, pointerEvents: 'none', overflow: 'visible' }}>
-                                <defs>
-                                    <linearGradient id="cyanGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                                        <stop offset="0%" stopColor="#67e8f9" />
-                                        <stop offset="30%" stopColor="#22d3ee" />
-                                        <stop offset="50%" stopColor="#06b6d4" />
-                                        <stop offset="70%" stopColor="#22d3ee" />
-                                        <stop offset="100%" stopColor="#67e8f9" />
-                                    </linearGradient>
-                                    <filter id="cyanGlow" x="-50%" y="-50%" width="200%" height="200%">
-                                        <feGaussianBlur stdDeviation={effects.blurAmount} result="blur" />
-                                        <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-                                    </filter>
-                                </defs>
-                                <line x1={`${50 + DIAGONAL_OFFSET - 0.2}%`} y1="0" x2={`${50 - DIAGONAL_OFFSET - 0.2}%`} y2="100%" stroke="url(#cyanGradient)" strokeWidth={4 * scale} filter={isLightMode ? undefined : "url(#cyanGlow)"} style={{ animation: glowAnimation }} />
-                            </svg>
-                        </>
-                    )}
-
-                    {/* 右側エリアの縁取り（ピンクの光のライン） */}
-                    {phaseIndex >= 1 && (
-                        <>
-                            <div style={{ position: 'absolute', top: 0, right: 0, width: 4 * scale, height: '100%', background: 'linear-gradient(180deg, #f9a8d4 0%, #f472b6 30%, #ec4899 50%, #f472b6 70%, #f9a8d4 100%)', boxShadow: pinkGlow, zIndex: 100, animation: glowAnimation, animationDelay: '0.3s' }} />
-                            <div style={{ position: 'absolute', top: 0, right: 0, width: `calc(${50 - DIAGONAL_OFFSET}% + ${2 * scale}px)`, height: 4 * scale, background: 'linear-gradient(90deg, #f9a8d4 0%, #f472b6 30%, #ec4899 50%, #f472b6 70%, #f9a8d4 100%)', boxShadow: pinkGlow, zIndex: 100, animation: glowAnimation, animationDelay: '0.3s' }} />
-                            <div style={{ position: 'absolute', bottom: 0, right: 0, width: `calc(${50 + DIAGONAL_OFFSET}% + ${2 * scale}px)`, height: 4 * scale, background: 'linear-gradient(90deg, #f9a8d4 0%, #f472b6 30%, #ec4899 50%, #f472b6 70%, #f9a8d4 100%)', boxShadow: pinkGlow, zIndex: 100, animation: glowAnimation, animationDelay: '0.3s' }} />
-                            <svg style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 100, pointerEvents: 'none', overflow: 'visible' }}>
-                                <defs>
-                                    <linearGradient id="pinkGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                                        <stop offset="0%" stopColor="#f9a8d4" />
-                                        <stop offset="30%" stopColor="#f472b6" />
-                                        <stop offset="50%" stopColor="#ec4899" />
-                                        <stop offset="70%" stopColor="#f472b6" />
-                                        <stop offset="100%" stopColor="#f9a8d4" />
-                                    </linearGradient>
-                                    <filter id="pinkGlow" x="-50%" y="-50%" width="200%" height="200%">
-                                        <feGaussianBlur stdDeviation={effects.blurAmount} result="blur" />
-                                        <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-                                    </filter>
-                                </defs>
-                                <line x1={`${50 + DIAGONAL_OFFSET + 0.2}%`} y1="0" x2={`${50 - DIAGONAL_OFFSET + 0.2}%`} y2="100%" stroke="url(#pinkGradient)" strokeWidth={4 * scale} filter={isLightMode ? undefined : "url(#pinkGlow)"} style={{ animation: glowAnimation, animationDelay: '0.3s' }} />
-                            </svg>
-                        </>
                     )}
                 </div>
             )}
@@ -924,65 +677,6 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
                 />
             ))}
 
-            {/* VS表示（延長） */}
-            {showVs && (
-                <div
-                    style={{
-                        position: 'absolute',
-                        top: '50%',
-                        left: '50%',
-                        transform: 'translate(-50%, -50%)',
-                        animation: phaseIndex === 3 ? 'vsZoomIn 1.5s cubic-bezier(0.34, 1.56, 0.64, 1)' : undefined,
-                        opacity: phaseIndex >= 7 ? Math.max(0, backgroundOpacity) : 1, // 背景と一緒にフェードアウト
-                        zIndex: 200,
-                        pointerEvents: 'none',
-                    }}
-                >
-                    <img
-                        src={vsImg}
-                        alt="VS"
-                        style={{
-                            height: 300 * scale,
-                            width: 'auto',
-                            filter: `drop-shadow(0 0 ${20 * scale}px rgba(255,255,255,0.8)) drop-shadow(0 0 ${40 * scale}px rgba(255,255,255,0.6))`,
-                        }}
-                    />
-                </div>
-            )}
-
-            {/* コイントスアニメーション */}
-            {phaseIndex >= 4 && phaseIndex < 5 && (
-                <div
-                    style={{
-                        position: 'absolute',
-                        top: '20%',
-                        left: '50%',
-                        transform: 'translate(-50%, -50%)',
-                        zIndex: 150,
-                    }}
-                >
-                    <div
-                        style={{
-                            width: 100 * scale,
-                            height: 100 * scale,
-                            borderRadius: '50%',
-                            background: 'linear-gradient(45deg, #f6ad55 0%, #fbd38d 100%)',
-                            border: `4px solid white`,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: 2 * scale + 'rem',
-                            fontWeight: 'bold',
-                            color: 'white',
-                            animation: 'coinFlip 1.5s ease-in-out',
-                            boxShadow: `0 0 ${30 * scale}px rgba(246, 173, 85, 0.8)`,
-                        }}
-                    >
-                        ？
-                    </div>
-                </div>
-            )}
-
             <style>{`
                 @keyframes screenShake {
                     0%, 100% { transform: translate(0, 0); }
@@ -995,75 +689,6 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
                     70% { transform: translate(-10px, 10px); }
                     80% { transform: translate(10px, -10px); }
                     90% { transform: translate(-10px, 0); }
-                }
-
-                @keyframes nameplateSlideUp {
-                    0% {
-                        transform: translateY(50px);
-                        opacity: 0;
-                    }
-                    60% {
-                        transform: translateY(-10px);
-                    }
-                    100% {
-                        transform: translateY(0);
-                        opacity: 1;
-                    }
-                }
-
-                @keyframes vsZoomIn {
-                    0% {
-                        transform: translate(-50%, -50%) scale(3) translateZ(0);
-                        opacity: 0;
-                        filter: blur(20px);
-                    }
-                    50% {
-                        transform: translate(-50%, -50%) scale(1.2) translateZ(0);
-                        opacity: 1;
-                        filter: blur(0px);
-                    }
-                    100% {
-                        transform: translate(-50%, -50%) scale(1) translateZ(0);
-                        opacity: 1;
-                        filter: blur(0px);
-                    }
-                }
-
-                @keyframes coinFlip {
-                    0% {
-                        transform: rotateY(0deg) scale(1);
-                    }
-                    50% {
-                        transform: rotateY(1800deg) scale(1.2);
-                    }
-                    100% {
-                        transform: rotateY(3600deg) scale(1);
-                    }
-                }
-
-                @keyframes turnOrderFadeIn {
-                    0% {
-                        opacity: 0;
-                        transform: scale(0.5);
-                    }
-                    50% {
-                        transform: scale(1.2);
-                    }
-                    100% {
-                        opacity: 1;
-                        transform: scale(1);
-                    }
-                }
-
-                @keyframes glowPulse {
-                    0%, 100% {
-                        opacity: 0.8;
-                        filter: brightness(1);
-                    }
-                    50% {
-                        opacity: 1;
-                        filter: brightness(1.3);
-                    }
                 }
 
                 @keyframes landingParticleBurst {

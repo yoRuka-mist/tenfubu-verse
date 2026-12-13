@@ -9454,59 +9454,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
             {/* 決闘 開始！ 表示 */}
             {showDuelStart && (
-                <div style={{
-                    position: 'fixed',
-                    top: 0,
-                    left: (isMobile ? 280 : 340) * scale, // 左サイドバーの右端から開始
-                    width: `calc(100vw - ${(isMobile ? 280 : 340) * scale}px)`, // 左サイドバーを除いた幅
-                    height: '100vh',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    zIndex: 9999,
-                    pointerEvents: 'none',
-                }}>
-                    <div style={{
-                        fontSize: `${4 * scale}rem`,
-                        fontWeight: 'bold',
-                        color: '#fff',
-                        textShadow: `
-                            0 0 20px rgba(255, 215, 0, 0.8),
-                            0 0 40px rgba(255, 215, 0, 0.6),
-                            0 0 60px rgba(255, 215, 0, 0.4),
-                            2px 2px 0 #000,
-                            -2px -2px 0 #000,
-                            2px -2px 0 #000,
-                            -2px 2px 0 #000
-                        `,
-                        animation: 'duelStartPop 1.5s ease-out forwards',
-                        fontFamily: 'var(--font-tamanegi)',
-                    }}>
-                        決闘 開始！
-                    </div>
-                    <style>{`
-                        @keyframes duelStartPop {
-                            0% {
-                                transform: scale(0.5);
-                                opacity: 0;
-                            }
-                            20% {
-                                transform: scale(1.2);
-                                opacity: 1;
-                            }
-                            40% {
-                                transform: scale(1);
-                            }
-                            80% {
-                                transform: scale(1);
-                                opacity: 1;
-                            }
-                            100% {
-                                transform: scale(1.1);
-                                opacity: 0;
-                            }
-                        }
-                    `}</style>
+                <div className="duel-start" style={{ left: (isMobile ? 280 : 340) * scale }}>
+                    <strong>決闘開始</strong>
                 </div>
             )}
 
