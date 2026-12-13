@@ -61,6 +61,19 @@ try {
         assert.deepEqual(remote.players.p1.board.map(c => [c.defId,stats(c)]), local.players.p1.board.map(c => [c.defId,stats(c)]));
         assert.equal(remote.players.p1.hand.length,local.players.p1.hand.length);
     }
+    // 通信を通すと送らなかった targetId・targetIds は null になる。対象を選ぶカードでも、手元と同じに出せる（ユウリ-NT が手札に戻った不具合）
+    for (const enemy of [false, true]) for (const withIds of [false, true]) {
+        const host = setup();
+        host.players.p1.hand = [hand('c_yuri_nt')];
+        if (enemy) host.players.p2.board = [unit()];
+        const tid = host.players.p2.board[0]?.instanceId;
+        const action = { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: host.players.p1.hand[0].instanceId, targetId: tid, targetIds: withIds && tid ? [tid] : undefined } };
+        const local = drain(gameReducer(host, action));
+        const remote = drain(gameReducer(unpack(pack(host)), unpack(pack(action))));
+        assert.equal(local.players.p1.hand.length, 0, 'ユウリ-NT を出せる');
+        assert.equal(remote.players.p1.hand.length, 0, '通信でもユウリ-NT を出せる');
+        assert.deepEqual(remote.players.p2.board.map(c => c?.defId), local.players.p2.board.map(c => c?.defId));
+    }
     let s = setup();
     const four = hand('s_knuckle_four');
     assert.equal(cpuPlayChoice(four, s.players.p1, s.players.p2),2);
