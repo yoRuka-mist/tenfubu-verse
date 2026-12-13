@@ -12613,11 +12613,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     )
                 }
             </div>
-            {/* 観戦: 入力を塞ぐ透明な幕（盤面・手札・ボタン・結果画面のどれにも届かない）と、その前に観戦の帯 */}
+            {/* 観戦: 入力を塞ぐ透明な幕（盤面・手札・ボタン・結果画面のどれにも届かない）と、その前に観戦の帯。
+                左のカード情報の欄は幕の外に残し、長い説明をホイール・ドラッグでスクロールできるようにする（観戦では操作ボタンを出さない） */}
             {isSpectator && (
                 <>
                     <div data-spectator-curtain aria-hidden="true" onContextMenu={e => e.preventDefault()} onPointerDown={handleSpectatorCurtainDown}
-                        style={{ position: 'fixed', inset: 0, zIndex: 2147483000, background: 'transparent', cursor: 'default' }} />
+                        style={{ position: 'fixed', top: 0, right: 0, bottom: 0, left: gameState.winnerId ? 0 : (isMobile ? 280 : 340) * scale, zIndex: 2147483000, background: 'transparent', cursor: 'default' }} />
                     <div style={{
                         position: 'fixed', top: 0, left: 0, zIndex: 2147483001,
                         width: (isMobile ? 280 : 340) * scale, fontSize: Math.max(16 * scale, 10)
