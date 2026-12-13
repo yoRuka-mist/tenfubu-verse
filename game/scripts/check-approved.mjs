@@ -1,3 +1,4 @@
+import { pack, unpack } from 'peerjs-js-binarypack';
 import assert from 'node:assert/strict';
 import { gameReducer, initializeGame, getCardDefinition, MOCK_CARDS, getDeckLimit } from '../src/core/engine.ts';
 import { cpuPlayChoice } from '../src/core/cardsApproved.ts';
@@ -47,6 +48,18 @@ try {
         const s = play(setup(),'s_knuckle_four',{ choice });
         assert.equal(s.players.p1.hand.length,1); assert.equal(s.players.p1.pp,10);
         assert.equal(s.players.p1.graveyard.length,0);
+    }
+    // 通信を通すと通常カードの choice: undefined は null になる。選択式は番号を必須にする。
+    for (const [key, choice] of [['s_joint_training', undefined], ['s_knuckle_four', 1], ['s_knuckle_four', 2]]) {
+        const host = setup();
+        host.players.p1.hand = [hand(key)];
+        const action = { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, choice } };
+        const local = drain(gameReducer(host, action));
+        const remote = drain(gameReducer(unpack(pack(host)), unpack(pack(action))));
+        assert.equal(local.players.p1.pp, 10 - getCardDefinition(key).cost);
+        assert.equal(remote.players.p1.pp, local.players.p1.pp);
+        assert.deepEqual(remote.players.p1.board.map(c => [c.defId,stats(c)]), local.players.p1.board.map(c => [c.defId,stats(c)]));
+        assert.equal(remote.players.p1.hand.length,local.players.p1.hand.length);
     }
     let s = setup();
     const four = hand('s_knuckle_four');

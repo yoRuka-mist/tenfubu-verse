@@ -3558,7 +3558,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
             const choice = action.payload.choice;
             if (card.playChoices) {
                 if (typeof choice !== 'number' || !Number.isInteger(choice) || choice < 1 || choice > card.playChoices.length) return state;
-            } else if (choice !== undefined) return state;
+            } else if (choice != null) return state; // PeerJS は選択のない通常カードの undefined を null に変換する
 
             let targetName = choice ? '（選択 ' + choice + '）' : '';
             if (targetId) {
