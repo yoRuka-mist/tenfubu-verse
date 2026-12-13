@@ -33,6 +33,7 @@ export type EffectType =
     | 'GRANT_TAG'; // 場の味方にタグ（ナックラー等）を付ける
 
 export interface AbilityEffect {
+    graveyardOverride?: { min: number; value: number };
     type: EffectType;
     value?: number; // X value (damage, count, etc)
     value2?: number; // Y value (optional second param)
@@ -77,6 +78,10 @@ export interface Card {
     attackEffectType?: 'SLASH' | 'FIREBALL' | 'LIGHTNING' | 'IMPACT' | 'SHOT' | 'SUMI' | 'WATER' | 'RAY' | 'ICE' | 'THUNDER' | 'FIRE' | 'BLUE_FIRE';
     tags?: string[]; // e.g. 'Knuckler'
 
+    playChoices?: { text: string; effects: AbilityEffect[] }[];
+    rally?: { allies: number; attack: number; health: number }[];
+    immuneOnSuperEvolve?: boolean;
+
     // New ability system
     passiveAbilities?: PassiveAbility[];
     triggers?: TriggerDefinition[]; // List of triggers with composed effects
@@ -102,6 +107,8 @@ export interface Card {
 }
 
 export interface BoardCard extends Card {
+    rallyReached?: number;
+    immuneToEffects?: boolean;
     instanceId: string;
     currentAttack: number;
     currentHealth: number;
@@ -185,7 +192,7 @@ export interface GameState {
 
 export type GameAction =
     | { type: 'START_GAME' }
-    | { type: 'PLAY_CARD'; playerId: string; payload: { cardIndex: number; targetId?: string; targetIds?: string[]; instanceId?: string } }
+    | { type: 'PLAY_CARD'; playerId: string; payload: { cardIndex: number; choice?: number; targetId?: string; targetIds?: string[]; instanceId?: string } }
     | { type: 'ATTACK'; playerId: string; payload: { attackerIndex: number; targetIndex: number; targetIsLeader: boolean; attackerInstanceId?: string; targetInstanceId?: string } }
     | { type: 'EVOLVE'; playerId: string; payload: { followerIndex: number; targetId?: string; targetIds?: string[]; useSep?: boolean } }
     | { type: 'RESOLVE_EFFECT'; playerId: string; payload: { targetId?: string } }

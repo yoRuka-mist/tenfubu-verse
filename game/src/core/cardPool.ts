@@ -8,6 +8,12 @@ import type { ClassType } from './types';
 export type CardAffiliation = ClassType | 'NEUTRAL' | readonly ClassType[];
 
 export const CARD_POOL: Readonly<Record<string, CardAffiliation>> = {
+    c_tenmuho_senka: 'SENKA',
+    s_joint_training: 'SENKA',
+    c_god_aja: 'AJA',
+    s_visitor: 'AJA',
+    s_delete_data: 'AJA',
+    s_dream_ember: 'YORUKA',
     // --- SENKA 専用 ---
     c_senka_knuckler: 'SENKA',      // 盞華
     c_yuki: 'SENKA',                // ユキ

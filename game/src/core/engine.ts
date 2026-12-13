@@ -1,7 +1,7 @@
 import type { GameState, Player, Card, ClassType, BoardCard, GameAction, AbilityEffect, StampDefinition, StampId } from './types';
 import { CARD_POOL, cardClassesOf, RESTRICTED_CARDS, LIMITED_COPIES, CLASS_COPY_LIMITS, DECK_SIZE, MAX_COPIES, MAX_RESTRICTED_COPIES, RESTRICTED_COST } from './cardPool.ts';
 import { GENEI_CARDS } from './cardsGenei.ts';
-// Unused imports from abilities removed to clear lints
+import { APPROVED_CARDS, KNUCKLE_FOUR } from './cardsApproved.ts';
 
 export const INITIAL_HP = 20;
 export const MAX_BOARD_SIZE = 5;
@@ -676,21 +676,7 @@ export const MOCK_CARDS: Card[] = [
             ]
         }]
     },
-    {
-        id: 's_knuckle_four', name: 'ナックル・フォー', cost: 10, type: 'SPELL',
-        description: '相手のフォロワーをランダムに4体破壊する。4枚ドローする。自分のリーダーを4回復。',
-        flavorText: '集まれ！ナックル・フォー！',
-        imageUrl: '/cards/knucklefour.png',
-        attackEffectType: 'IMPACT',
-        triggers: [{
-            trigger: 'FANFARE',
-            effects: [
-                { type: 'RANDOM_DESTROY', value: 4, targetType: 'OPPONENT' },
-                { type: 'DRAW', value: 4 },
-                { type: 'HEAL_LEADER', value: 4, targetType: 'SELF' }
-            ]
-        }]
-    },
+    KNUCKLE_FOUR,
     {
         id: 'c_amandava', name: 'amandava', cost: 5, attack: 3, health: 4, type: 'FOLLOWER',
         description: 'ファンファーレ：ランダムな相手のフォロワー2体の体力を1にする。\n進化時：相手のフォロワーすべてに1ダメージ。',
@@ -1230,7 +1216,8 @@ export const MOCK_CARDS: Card[] = [
         ]
     },
     // ===== 幻影の陣（GENEI）のカード（cardsGenei.ts） =====
-    ...GENEI_CARDS
+    ...GENEI_CARDS,
+    ...APPROVED_CARDS
 ];
 
 // 定義の ID（defId）と所属パックを入れる。デッキ・生成・召喚のカードは定義を写して作るので、defId はどこでも残る
@@ -1506,6 +1493,20 @@ function queueConditionsMet(effect: AbilityEffect, state: GameState, player: Pla
 // 場に出た時の共通の処理（プレイ・どの召喚でもここを通す）: 元の盞華がいればナックラーは疾走、リーダー効果でハムチャンは疾走
 // 疾走を得ても使った攻撃回数は戻さない（hasAttacksLeft）
 function applyEnterBoardEffects(state: GameState, player: Player, card: BoardCard): void {
+    // 追加直前の実人数が、追加後に各自から見た「本人以外の味方」の数。
+    const allies = player.board.filter((c): c is BoardCard => !!c);
+    for (const unit of [...allies, card]) {
+        if (!unit.rally) continue;
+        const reached = unit.rallyReached ?? 0;
+        for (const tier of unit.rally) {
+            if (tier.allies <= reached || tier.allies > allies.length) continue;
+            unit.currentAttack += tier.attack;
+            unit.currentHealth += tier.health;
+            unit.maxHealth += tier.health;
+            unit.rallyReached = Math.max(unit.rallyReached ?? 0, tier.allies);
+            state.logs.push(unit.name + ' の連携 ' + tier.allies + ' が発動！ +' + tier.attack + '/+' + tier.health);
+        }
+    }
     if (!card.passiveAbilities) card.passiveAbilities = [];
     if (card.tags?.includes('Knuckler') && !card.passiveAbilities.includes('STORM') && hasSenkaAura(player)) {
         card.passiveAbilities.push('STORM');
@@ -1537,6 +1538,7 @@ export const hasLeaderEffect = (player: Player | undefined, effectId: string): b
 
 /** フォロワーが受けるダメージの量（被ダメ上限を入れた後）。バリア・無効化は呼ぶ側で見る */
 export function cappedFollowerDamage(card: BoardCard, damage: number): number {
+    if (card.immuneToEffects) return 0;
     return card.passiveAbilities?.includes('DAMAGE_CAP') ? Math.min(damage, FOLLOWER_DAMAGE_CAP) : damage;
 }
 
@@ -1830,7 +1832,7 @@ function processSingleEffect(
     if (targetType === 'SELECT_FOLLOWER' || targetType === 'SELECT_ALLY_FOLLOWER' || targetType === 'SELECT_OTHER_ALLY_FOLLOWER') {
         const targetPlayer = targetType === 'SELECT_FOLLOWER' ? getOpponentId(sourcePlayerId) : sourcePlayerId;
         const target = targetId ? state.players[targetPlayer].board.find(card => card?.instanceId === targetId) : undefined;
-        if (!target || (targetType === 'SELECT_OTHER_ALLY_FOLLOWER' && target.instanceId === sourceCard.instanceId)) return state;
+        if (!target || target.immuneToEffects || (targetType === 'SELECT_OTHER_ALLY_FOLLOWER' && target.instanceId === sourceCard.instanceId)) return state;
     }
     // Deep copy state to prevent mutations (same pattern as ATTACK)
     // NOTE: passiveAbilities配列もディープコピーしてReactの変更検知を確実にする
@@ -1915,7 +1917,7 @@ function processSingleEffect(
                 if (targetInfo) {
                     const { card: target, player: targetOwner, index: idx } = targetInfo;
 
-                    if (target.hasBarrier) {
+                    if (target.hasBarrier && !target.immuneToEffects) {
                         target.hasBarrier = false;
                         newState.logs.push(`${target.name} のバリアがダメージを無効化しました`);
                     } else {
@@ -1960,7 +1962,7 @@ function processSingleEffect(
                             return; // Skip units not in the original target list
                         }
 
-                        if (c.hasBarrier) {
+                        if (c.hasBarrier && !c.immuneToEffects) {
                             c.hasBarrier = false;
                             newState.logs.push(`${c.name} のバリアが範囲ダメージを無効化した！`);
                         } else {
@@ -2053,7 +2055,7 @@ function processSingleEffect(
             // Helper: Check if follower is immune to destruction (super-evolved on their owner's turn)
             const isImmuneToDestruction = (follower: BoardCard, ownerId: string): boolean => {
                 // Super-evolved followers are immune to destruction on their owner's turn
-                return follower.passiveAbilities?.includes('IMMUNE_TO_DAMAGE_MY_TURN') === true &&
+                return follower.immuneToEffects === true || follower.passiveAbilities?.includes('IMMUNE_TO_DAMAGE_MY_TURN') === true &&
                        newState.activePlayerId === ownerId;
             };
 
@@ -2171,7 +2173,7 @@ function processSingleEffect(
         case 'RANDOM_DESTROY': {
             // Helper: Check if follower is immune to destruction (super-evolved on their owner's turn)
             const isImmuneToDestruction = (follower: BoardCard, ownerId: string): boolean => {
-                return follower.passiveAbilities?.includes('IMMUNE_TO_DAMAGE_MY_TURN') === true &&
+                return follower.immuneToEffects === true || follower.passiveAbilities?.includes('IMMUNE_TO_DAMAGE_MY_TURN') === true &&
                        newState.activePlayerId === ownerId;
             };
 
@@ -2236,7 +2238,7 @@ function processSingleEffect(
             if (targetIds && targetIds.length > 0) {
                 targetIds.forEach(tid => {
                     const idx = targetBoard.findIndex(c => c?.instanceId === tid);
-                    if (idx !== -1 && targetBoard[idx]) {
+                    if (idx !== -1 && targetBoard[idx] && !targetBoard[idx]!.immuneToEffects) {
                         targetBoard[idx]!.currentHealth = newHp;
                         newState.logs.push(`${targetBoard[idx]!.name} のHPは ${newHp} になりました`);
                     }
@@ -2254,7 +2256,7 @@ function processSingleEffect(
                 // Set HP
                 targets.forEach(idx => {
                     const card = targetBoard[idx];
-                    if (card) {
+                    if (card && !card.immuneToEffects) {
                         card.currentHealth = newHp;
                         newState.logs.push(`${card.name} のHPは ${newHp} になりました`);
                     }
@@ -2272,7 +2274,7 @@ function processSingleEffect(
             const applyDamageToTarget = (idx: number) => {
                 const target = targetBoard[idx];
                 if (!target) return;
-                if (target.hasBarrier) {
+                if (target.hasBarrier && !target.immuneToEffects) {
                     target.hasBarrier = false;
                     newState.logs.push(`${target.name} のバリアがダメージを無効化しました`);
                 } else {
@@ -2340,7 +2342,7 @@ function processSingleEffect(
             const applyDamageByTurn = (idx: number) => {
                 const target = targetBoard[idx];
                 if (!target) return false;
-                if (target.hasBarrier) {
+                if (target.hasBarrier && !target.immuneToEffects) {
                     target.hasBarrier = false;
                     newState.logs.push(`${target.name} のバリアがダメージを無効化しました`);
                     return true; // バリアは消費されたが、対象は生存
@@ -2614,6 +2616,8 @@ function processSingleEffect(
                             turnPlayed: newState.turnCount,
                             hasEvolved: false // 進化状態をリセット
                         };
+                    delete stolenCard.rallyReached;
+                    applyEnterBoardEffects(newState, myPlayer, stolenCard);
                         myPlayer.board.push(stolenCard);
                         newState.logs.push(`${myPlayer.name} は ${stolenCard.name} を自分の場に出した`);
                     } else {
@@ -2653,7 +2657,7 @@ function processSingleEffect(
                 }
             }
 
-            if (destroyTargetInfo) {
+            if (destroyTargetInfo && !destroyTargetInfo.card.immuneToEffects) {
                 const { card, player: targetOwner, index: idx } = destroyTargetInfo;
                 const ownerId = Object.keys(newState.players).find(pid => newState.players[pid] === targetOwner) || opponentId;
 
@@ -2697,7 +2701,7 @@ function processSingleEffect(
                 }
             }
 
-            if (targetIdx !== -1 && oppBoard[targetIdx]) {
+            if (targetIdx !== -1 && oppBoard[targetIdx] && !oppBoard[targetIdx]!.immuneToEffects) {
                 const card = oppBoard[targetIdx]!;
                 newState.players[opponentId].board[targetIdx] = null;
 
@@ -2728,6 +2732,7 @@ function processSingleEffect(
                 // Pick random target
                 const randomIdx = validTargets[Math.floor(rng() * validTargets.length)];
                 const card = oppBoard[randomIdx]!;
+                if (card.immuneToEffects) continue;
 
                 // Remove from board
                 oppBoard[randomIdx] = null;
@@ -2818,7 +2823,7 @@ function processSingleEffect(
                     if (c) {
                         console.log(`[GRANT_PASSIVE] Checking: ${c.name}, tags=${c.tags}, passives=${c.passiveAbilities}`);
                         // Check conditions (tag・characterIn・passive)
-                        if (!matchesCardFilter(c, effect.conditions)) return;
+                        if (c.immuneToEffects || !matchesCardFilter(c, effect.conditions)) return;
 
                         if (passive === 'BARRIER') {
                             c.hasBarrier = true;
@@ -2848,7 +2853,7 @@ function processSingleEffect(
                 p.board.forEach(c => {
                     if (c && c.instanceId !== sourceCard.instanceId) {
                         // Check conditions
-                        if (!matchesCardFilter(c, effect.conditions)) return;
+                        if (c.immuneToEffects || !matchesCardFilter(c, effect.conditions)) return;
 
                         if (passive === 'BARRIER') {
                             c.hasBarrier = true;
@@ -2893,7 +2898,7 @@ function processSingleEffect(
                 p.board.forEach(c => {
                     if (c) {
                         // Apply conditions if present
-                        if (!matchesCardFilter(c, effect.conditions)) return;
+                        if (c.immuneToEffects || !matchesCardFilter(c, effect.conditions)) return;
 
                         // Track original stats for display purposes
                         if (!c.baseAttack) c.baseAttack = c.attack || 0;
@@ -2914,7 +2919,7 @@ function processSingleEffect(
                 p.board.forEach(c => {
                     if (c && c.instanceId !== sourceCard.instanceId) {
                         // Apply conditions if present
-                        if (!matchesCardFilter(c, effect.conditions)) return;
+                        if (c.immuneToEffects || !matchesCardFilter(c, effect.conditions)) return;
 
                         // Track original stats for display purposes
                         if (!c.baseAttack) c.baseAttack = c.attack || 0;
@@ -2953,6 +2958,7 @@ function processSingleEffect(
                     // ランダム選択
                     const randomIdx = validIndices[Math.floor(rng() * validIndices.length)];
                     const c = targetBoard[randomIdx]!;
+                    if (c.immuneToEffects) break;
 
                     if (!c.baseAttack) c.baseAttack = c.attack || 0;
                     if (!c.baseHealth) c.baseHealth = c.health || 0;
@@ -3068,7 +3074,7 @@ function processSingleEffect(
 
             targets.forEach(idx => {
                 const oldCard = targetBoard[idx];
-                if (oldCard) {
+                if (oldCard && !oldCard.immuneToEffects) {
                     const transformed: BoardCard = {
                         ...template,
                         instanceId: `transform_${newState.rngSeed}_${Math.floor(rng() * 1000)}`,
@@ -3141,7 +3147,7 @@ function processSingleEffect(
                 const randomIdx = Math.floor(rng() * validIndices.length);
                 const target = targetBoard[validIndices[randomIdx]];
                 if (target) {
-                    if (target.hasBarrier) {
+                    if (target.hasBarrier && !target.immuneToEffects) {
                         target.hasBarrier = false;
                         newState.logs.push(`${target.name} のバリアがダメージを無効化しました`);
                     } else {
@@ -3549,8 +3555,12 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 return newState;
             }
             const card = player.hand[actualCardIndex];
+            const choice = action.payload.choice;
+            if (card.playChoices) {
+                if (typeof choice !== 'number' || !Number.isInteger(choice) || choice < 1 || choice > card.playChoices.length) return state;
+            } else if (choice !== undefined) return state;
 
-            let targetName = '';
+            let targetName = choice ? '（選択 ' + choice + '）' : '';
             if (targetId) {
                 const opponentPlayer = action.playerId === 'p1' ? p2 : p1;
                 const targetC = opponentPlayer.board.find(c => c?.instanceId === targetId);
@@ -3629,7 +3639,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 // 元の盞華がプレイされた時、既存の味方ナックラーすべてに疾走を付与（常在効果。二つ名版には無い）
                 if (defIdOf(newFollower) === SENKA_AURA_ID) {
                     player.board.forEach(boardCard => {
-                        if (boardCard && boardCard.tags?.includes('Knuckler') && boardCard.instanceId !== newFollower.instanceId) {
+                        if (boardCard && !boardCard.immuneToEffects && boardCard.tags?.includes('Knuckler') && boardCard.instanceId !== newFollower.instanceId) {
                             if (!boardCard.passiveAbilities?.includes('STORM')) {
                                 if (!boardCard.passiveAbilities) {
                                     boardCard.passiveAbilities = [];
@@ -3647,6 +3657,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             // Queue Effects
             const effectsToQueue: AbilityEffect[] = [];
+            if (choice && card.playChoices) effectsToQueue.push(...card.playChoices[choice - 1].effects);
             card.triggers?.filter((t: any) => t.trigger === 'FANFARE').forEach((t: any) => effectsToQueue.push(...t.effects));
             if (card.triggerAbilities?.FANFARE) {
                 effectsToQueue.push(card.triggerAbilities.FANFARE);
@@ -3666,6 +3677,10 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             let newPendingEffects = [...(newState.pendingEffects || [])];
             effectsToQueue.forEach(e => {
+                // 使用したスペルや後続の墓地追加を数えず、演出と通信にも確定したダメージを渡す。
+                if (e.graveyardOverride && state.players[action.playerId].graveyard.length >= e.graveyardOverride.min) {
+                    e = { ...e, value: e.graveyardOverride.value };
+                }
                 // Check Conditions（出した時に判定する条件: ターン・コンボ・連携。残夢は解決の直前に processSingleEffect で判定）
                 if (!queueConditionsMet(e, newState, player, sourceCard.instanceId)) return;
 
@@ -3820,6 +3835,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
 
                 follower.hasEvolved = true;
+                if (follower.immuneOnSuperEvolve) follower.immuneToEffects = true;
                 follower.currentAttack += 3;
                 follower.currentHealth += 3;
                 follower.maxHealth += 3;
@@ -4177,7 +4193,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
                 // Check Immunity (White Tsubaki Effect)
                 let actualDamage = damage;
-                if (defender.passiveAbilities?.includes('IMMUNE_TO_FOLLOWER_DAMAGE')) {
+                if (defender.immuneToEffects || defender.passiveAbilities?.includes('IMMUNE_TO_FOLLOWER_DAMAGE')) {
                     actualDamage = 0;
                     newState.logs.push(`　${defender.name} はダメージを無効化しました！`);
                 } else if (defender.hasBarrier && actualDamage > 0) {
@@ -4195,11 +4211,11 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 // 白ツバキの無効化やバリアを貫通する（ダメージが0でも発動）
                 // ただし、超進化フォロワーの「自分のターン中に破壊されない」効果は貫通できない
                 const defOwnerId = isAttackerP1 ? 'p2' : 'p1';
-                const defenderIsImmune = defender.passiveAbilities?.includes('IMMUNE_TO_DAMAGE_MY_TURN') &&
+                const defenderIsImmune = defender.immuneToEffects || defender.passiveAbilities?.includes('IMMUNE_TO_DAMAGE_MY_TURN') &&
                                          newState.activePlayerId === defOwnerId;
                 if (attacker.passiveAbilities?.includes('BANE') && defender.currentHealth > 0) {
                     if (defenderIsImmune) {
-                        newState.logs.push(`　${defender.name} は自分のターン中は破壊されない！必殺を無効化！`);
+                        newState.logs.push(`　${defender.name} は必殺を無効化！`);
                     } else {
                         defender.currentHealth = 0;
                         (defender as any).killedByBane = true; // Mark as killed by BANE for visual effect
@@ -4237,11 +4253,11 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 // 必殺(BANE)チェック: 防御者が必殺を持っている場合、即死（効果による破壊扱い）
                 // バリアを貫通する（ダメージが0でも発動）
                 // ただし、超進化フォロワーの「自分のターン中に破壊されない」効果は貫通できない
-                const attackerIsImmune = attacker.passiveAbilities?.includes('IMMUNE_TO_DAMAGE_MY_TURN') &&
+                const attackerIsImmune = attacker.immuneToEffects || attacker.passiveAbilities?.includes('IMMUNE_TO_DAMAGE_MY_TURN') &&
                                          newState.activePlayerId === attOwnerId;
                 if (defender.passiveAbilities?.includes('BANE') && attacker.currentHealth > 0) {
                     if (attackerIsImmune) {
-                        newState.logs.push(`　${attacker.name} は自分のターン中は破壊されない！必殺を無効化！`);
+                        newState.logs.push(`　${attacker.name} は必殺を無効化！`);
                     } else {
                         attacker.currentHealth = 0;
                         (attacker as any).killedByBane = true; // Mark as killed by BANE for visual effect

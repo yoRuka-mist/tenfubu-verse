@@ -1,0 +1,89 @@
+import type { AbilityEffect, Card, Player } from './types';
+
+const team = ['c_yuki', 'c_shieko', 'c_white_tsubaki'];
+const summon = (targetCardId: string): AbilityEffect => ({ type: 'SUMMON_CARD', targetCardId });
+const fullTeam = ['c_tenmuho_senka', ...team];
+
+const options: NonNullable<Card['playChoices']> = [
+    {
+        text: '相手のフォロワーをランダムに4体破壊する。4枚ドローする。自分のリーダーを4回復。',
+        effects: [
+            { type: 'RANDOM_DESTROY', value: 4, targetType: 'OPPONENT' },
+            { type: 'DRAW', value: 4 },
+            { type: 'HEAL_LEADER', value: 4, targetType: 'SELF' }
+        ]
+    },
+    {
+        text: '「〈てんむほ〉盞華」「ユキ」「しゑこ」「白ツバキ」を1体ずつ自分の場に出す。',
+        effects: fullTeam.map(summon)
+    }
+];
+
+export const KNUCKLE_FOUR: Card = {
+    id: 's_knuckle_four', name: 'ナックル・フォー', cost: 10, type: 'SPELL',
+    description: '次のうち1つを選んで発動する。\n① ' + options[0].text + '\n② ' + options[1].text,
+    flavorText: '集まれ！ナックル・フォー！',
+    imageUrl: '/cards/knucklefour.png', attackEffectType: 'IMPACT',
+    relatedCards: fullTeam, playChoices: options
+};
+
+// 返す番号はプレイヤーに表示する番号と同じ。山切れ、相手の盤面と自分の空き枠を考慮。
+export function cpuPlayChoice(card: Card, self: Player, enemy: Player): number | undefined {
+    if (!card.playChoices) return;
+    const crowded = enemy.board.filter(c => c && !c.immuneToEffects).length >= 3;
+    return self.deck.length < 4 || (!crowded && self.board.filter(Boolean).length <= 2 && self.hp > 6) ? 2 : 1;
+}
+
+// カードリストで効果が決まった6枚。専用絵が決まるまでは既存の絵を共用。
+export const APPROVED_CARDS: Card[] = [
+    {
+        id: 'c_tenmuho_senka', name: '〈てんむほ〉盞華', character: '盞華', baseCardId: 'c_senka_knuckler',
+        cost: 5, type: 'FOLLOWER', attack: 3, health: 2, attackEffectType: 'IMPACT',
+        imageUrl: '/cards/senka.png', evolvedImageUrl: '/cards/senka_2.png',
+        description: '[突進]\n連携 1：このフォロワーを+2/+2する。\n連携 3：さらに、このフォロワーを+2/+2する。\n進化時：「ユキ」1体を自分の場に出す。\n超進化時：「白ツバキ」と「しゑこ」を1体ずつ自分の場に出す。',
+        passiveAbilities: ['RUSH'], relatedCards: team,
+        rally: [{ allies: 1, attack: 2, health: 2 }, { allies: 3, attack: 2, health: 2 }],
+        triggers: [
+            { trigger: 'EVOLVE', effects: [summon('c_yuki')] },
+            { trigger: 'SUPER_EVOLVE', effects: [summon('c_white_tsubaki'), summon('c_shieko')] }
+        ]
+    },
+    {
+        id: 's_joint_training', name: '合同稽古', cost: 7, type: 'SPELL',
+        description: '「ユキ」「しゑこ」「白ツバキ」を1体ずつ自分の場に出す。',
+        imageUrl: '/cards/crazy_knucklers.png', attackEffectType: 'IMPACT', relatedCards: team,
+        triggers: [{ trigger: 'FANFARE', effects: team.map(summon) }]
+    },
+    {
+        id: 'c_god_aja', name: '〈ゴッド〉あじゃ', character: 'あじゃ', baseCardId: 'c_azya',
+        cost: 8, type: 'FOLLOWER', attack: 7, health: 7, attackEffectType: 'THUNDER',
+        imageUrl: '/cards/azya.png', evolvedImageUrl: '/cards/azya_2.png',
+        description: 'ファンファーレ：自分のリーダーを2回復。\n超進化時：このフォロワーは他のすべてのカードの効果を受けず、ダメージも受けない。（破壊、バウンス、必殺、デバフも無効）',
+        triggers: [{ trigger: 'FANFARE', effects: [{ type: 'HEAL_LEADER', targetType: 'SELF', value: 2 }] }],
+        immuneOnSuperEvolve: true
+    },
+    {
+        id: 's_visitor', name: 'おまえはビジターや！', cost: 2, type: 'SPELL',
+        description: '相手のフォロワー1体に2ダメージ。\n自分のリーダーを1回復。',
+        imageUrl: '/cards/thatsmine.png', attackEffectType: 'THUNDER',
+        triggers: [{ trigger: 'FANFARE', effects: [
+            { type: 'DAMAGE', targetType: 'SELECT_FOLLOWER', value: 2 },
+            { type: 'HEAL_LEADER', targetType: 'SELF', value: 1 }
+        ] }]
+    },
+    {
+        id: 's_delete_data', name: '人生縛り・データ消去', cost: 6, type: 'SPELL',
+        description: '場のフォロワーすべてを破壊する。',
+        imageUrl: '/cards/yuchooftheabyss.png', attackEffectType: 'THUNDER',
+        triggers: [{ trigger: 'FANFARE', effects: [{ type: 'DESTROY', targetType: 'ALL_OTHER_FOLLOWERS' }] }]
+    },
+    {
+        id: 's_dream_ember', name: '夢の残り火', cost: 2, type: 'SPELL',
+        description: '相手のフォロワー1体に2ダメージ。\n残夢 5：2ダメージではなく5ダメージ。\nその後、自分の墓地を1増やす。',
+        imageUrl: '/cards/nightparade.png', attackEffectType: 'BLUE_FIRE',
+        triggers: [{ trigger: 'FANFARE', effects: [
+            { type: 'DAMAGE', targetType: 'SELECT_FOLLOWER', value: 2, graveyardOverride: { min: 5, value: 5 } },
+            { type: 'ADD_GRAVEYARD', value: 1 }
+        ] }]
+    }
+];

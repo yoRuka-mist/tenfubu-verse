@@ -1,3 +1,5 @@
+import { PlayChoice } from '../components/PlayChoice';
+import { cpuPlayChoice } from '../core/cardsApproved';
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { renderEffectText, KeywordNotes } from '../components/EffectText';
 import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, matchesCardFilter, defIdOf, multiSelectEffectOf, type DeckList } from '../core/engine';
@@ -6298,7 +6300,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     }, [evolvingCard, handleEvolvePhaseChange]);
 
     // Handle Play Card with Animation
-    const handlePlayCard = (index: number, startX: number, startY: number) => {
+    const [playChoice, setPlayChoice] = useState<{ id: string; x: number; y: number } | null>(null);
+    const choiceCard = playChoice && player.hand.find(card => card.instanceId === playChoice.id);
+    useEffect(() => {
+        if (gameState.activePlayerId !== currentPlayerId || gameState.winnerId || !choiceCard) setPlayChoice(null);
+    }, [gameState.activePlayerId, currentPlayerId, gameState.winnerId, choiceCard]);
+
+    const handlePlayCard = (index: number, startX: number, startY: number, choice?: number) => {
         if (isSpectator) return; // 観戦者は操作しない
         if (isAwaitingEcho()) return;
         // Use Ref to ensure we have the latest player state
@@ -6324,6 +6332,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }
 
         // Set lock and track played card
+        if (card.playChoices && !choice) {
+            if (card.instanceId) setPlayChoice({ id: card.instanceId, x: startX, y: startY });
+            setDragState(null);
+            return;
+        }
+
         cardPlayLockRef.current = true;
         lastPlayedInstanceIdRef.current = card.instanceId || null;
 
@@ -6409,7 +6423,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             }
             // Dispatch only once
             // Note: targetId should be retrieved from the current interaction state if applicable
-            dispatchAndSend({ type: 'PLAY_CARD', playerId: currentPlayerId, payload: { cardIndex: index, instanceId: card.instanceId } });
+            dispatchAndSend({ type: 'PLAY_CARD', playerId: currentPlayerId, payload: { cardIndex: index, instanceId: card.instanceId, choice } });
             setPlayingCardAnim(null);
 
             // Release card play lock after processing
@@ -7336,7 +7350,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             dispatch({
                                 type: 'PLAY_CARD',
                                 playerId: opponentPlayerId,
-                                payload: { cardIndex: bestCard.originalIndex, targetId, targetIds, instanceId: bestCard.instanceId }
+                                payload: {
+                                    cardIndex: bestCard.originalIndex, targetId, targetIds, instanceId: bestCard.instanceId,
+                                    choice: cpuPlayChoice(bestCard, gameStateRef.current.players[opponentPlayerId], gameStateRef.current.players[currentPlayerId])
+                                }
                             });
 
                             // --- AI amandava FANFARE Visuals ---
@@ -9405,6 +9422,16 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 zIndex: 10000, padding: '0.35rem 0.75rem', background: '#24243b', color: '#fff',
                 borderRadius: '0.3rem', pointerEvents: 'none'
             }}>同期し直しました</div>}
+            {playChoice && choiceCard && gameState.activePlayerId === currentPlayerId && !gameState.winnerId && (
+                <PlayChoice card={choiceCard} occupied={player.board.filter(Boolean).length}
+                    cancel={() => setPlayChoice(null)}
+                    choose={choice => {
+                        setPlayChoice(null);
+                        const index = playerRef.current.hand.findIndex(card => card.instanceId === playChoice.id);
+                        if (index >= 0 && playerRef.current.pp >= choiceCard.cost)
+                            handlePlayCard(index, playChoice.x, playChoice.y, choice);
+                    }} />
+            )}
             {/* Battle Intro Animation */}
             {showBattleIntro && (
                 <BattleIntro

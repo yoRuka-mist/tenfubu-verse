@@ -69,7 +69,9 @@ function legalMoves(state) {
     player.hand.forEach((card, cardIndex) => {
         if (card.cost > player.pp || (card.type === 'FOLLOWER' && boardSize >= 5)) return;
         for (const targetId of targets(player, other, card, 'FANFARE', card.type === 'FOLLOWER')) {
-            moves.push({ type: 'PLAY_CARD', playerId: player.id, payload: { cardIndex, instanceId: card.instanceId, targetId } });
+            for (const choice of card.playChoices?.map((_, i) => i + 1) ?? [undefined]) {
+                moves.push({ type: 'PLAY_CARD', playerId: player.id, payload: { cardIndex, instanceId: card.instanceId, targetId, choice } });
+            }
         }
     });
     // Extra PP (second player): ask for the wanted state, as the screen does.
