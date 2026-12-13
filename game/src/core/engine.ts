@@ -165,7 +165,7 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_barura', name: 'バルラ', cost: 4, type: 'FOLLOWER',
         attack: 3, health: 4,
-        description: 'ファンファーレ：1枚ドローする。\n進化時：相手のフォロワー1体に3ダメージ。',
+        description: 'ファンファーレ：相手のフォロワー1体に2ダメージ。\n進化時：相手のフォロワー1体に3ダメージ。',
         flavorText: 'ーダークファルス・エイジスー\nあじゃとの運命の邂逅はここにあった。\nあじゃ「なんか座ってたらいきなり跪いてきた」',
         imageUrl: '/cards/barura.png',
         evolvedImageUrl: '/cards/barura_2.png',
@@ -174,7 +174,7 @@ export const MOCK_CARDS: Card[] = [
             {
                 trigger: 'FANFARE',
                 effects: [
-                    { type: 'DRAW', value: 1 }
+                    { type: 'DAMAGE', value: 2, targetType: 'SELECT_FOLLOWER' }
                 ]
             },
             {
@@ -692,7 +692,7 @@ export const MOCK_CARDS: Card[] = [
         }]
     },
     {
-        id: 'c_amandava', name: 'amandava', cost: 5, attack: 2, health: 3, type: 'FOLLOWER',
+        id: 'c_amandava', name: 'amandava', cost: 5, attack: 3, health: 4, type: 'FOLLOWER',
         description: 'ファンファーレ：ランダムな相手のフォロワー2体の体力を1にする。\n進化時：相手のフォロワーすべてに1ダメージ。',
         flavorText: '草',
         imageUrl: '/cards/amandava.png',
