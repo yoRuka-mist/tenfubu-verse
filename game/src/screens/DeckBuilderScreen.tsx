@@ -179,7 +179,8 @@ export const DeckBuilderScreen: React.FC<{
     }, [findOpen]);
     useEffect(() => () => clearTimeout(press.current.timer), []);
 
-    // 一覧のカード: クリック/タップで 1 枚入れる・右クリックで 1 枚抜く・カーソルを乗せると説明・スマホは長押しで説明
+    // 一覧のカード: クリック/タップで 1 枚入れる・右クリックで 1 枚抜く・拡大ボタンで詳細/拡大・スマホは長押しで説明
+    // マウスオーバーで左の説明を上書きすると、中央のカードから左の「拡大」「進化後」ボタンへカーソルを運べないため固定選択にする
     const cardHandlers = (card: Card) => ({
         onPointerDown: (event: React.PointerEvent) => {
             const state = press.current;
@@ -202,7 +203,6 @@ export const DeckBuilderScreen: React.FC<{
         onPointerUp: () => clearTimeout(press.current.timer),
         onPointerCancel: () => clearTimeout(press.current.timer),
         onPointerLeave: () => clearTimeout(press.current.timer),
-        onMouseEnter: () => { if (!press.current.touch) select(card.id); },
         onClick: () => {
             select(card.id);
             add(card.id);
@@ -220,6 +220,13 @@ export const DeckBuilderScreen: React.FC<{
         event.stopPropagation();
         select(card.id);
         remove(card.id);
+    };
+
+    // カードの拡大ボタン。デッキ枚数を変えずに選択固定し、そのまま拡大画面（進化後・関連カード・ホームに飾る）を開く
+    const onZoom = (event: React.MouseEvent, card: Card) => {
+        event.stopPropagation();
+        select(card.id);
+        setViewing(true);
     };
 
     const toggleCost = (cost: number) => setCostFilter(previous => {
@@ -381,6 +388,7 @@ export const DeckBuilderScreen: React.FC<{
                                         {isExpansion(card) && <div className="ex">拡張</div>}
                                         <div className="have">{pips(limit, have, false)}</div>
                                         <button type="button" className={`out${have > 0 ? ' on' : ''}`} aria-label={`${card.name}を 1 枚抜く`} onClick={event => onMinus(event, card)}><Icon name="minus" /></button>
+                                        <button type="button" className="zoom" aria-label={`${card.name}を拡大して見る`} title="詳細・拡大" onClick={event => onZoom(event, card)}><Icon name="expand" /></button>
                                         {limit === 1 && <div className="lk"><Icon name="lock" /></div>}
                                         {card.type === 'FOLLOWER'
                                             ? <><div className="v-stat atk">{card.attack}</div><div className="v-stat hp">{card.health}</div></>
@@ -410,6 +418,10 @@ export const DeckBuilderScreen: React.FC<{
                                     select(card.id);
                                     // スマホは行が細いので、タップでは抜かずに説明を開く
                                     if (isPhoneLayout()) setDetailOpen(true); else remove(card.id);
+                                }}
+                                onContextMenu={event => {
+                                    event.preventDefault();
+                                    select(card.id);
                                 }}>
                                 <div className="th" style={{ backgroundImage: `url(${assetUrl(cardImage(card))})` }} />
                                 <div className="v-cost">{card.cost}</div>
@@ -427,7 +439,7 @@ export const DeckBuilderScreen: React.FC<{
 
             {viewing && shown && (
                 <CardViewer card={shown} ids={viewerIds} baseId={selId} evolved={evolved} onEvolved={setEvolved}
-                    onMove={id => { setSelId(id); setViewId(null); }}
+                    onMove={id => { setSelId(id); setViewId(null); setEvolved(false); }}
                     onRelated={id => { setViewId(id); setEvolved(false); }}
                     onClose={() => setViewing(false)} tags={tagChips} text={effectText} pin={pinButton} />
             )}
