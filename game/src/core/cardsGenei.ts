@@ -55,14 +55,14 @@ export const GENEI_CARDS: Card[] = [
     },
     {
         id: 'c_yuri_nt', name: 'ユウリ-NT', character: 'ユウリ', cost: 4, type: 'FOLLOWER', attack: 3, health: 4,
-        description: '[突進][守護][バリア]\nファンファーレ：相手のフォロワーを1体選び、破壊する。自分のリーダーに2ダメージ。\n進化時：このフォロワーがダメージを受ける時、受けるダメージは最大で3になる。',
+        description: '[突進][守護][バリア]\nファンファーレ：相手のフォロワー1体に2ダメージ。自分のリーダーに2ダメージ。\n進化時：このフォロワーがダメージを受ける時、受けるダメージは最大で3になる。',
         ...art('yuri_nt'),
         passiveAbilities: ['RUSH', 'WARD', 'BARRIER'],
         attackEffectType: 'WATER',
         triggers: [
             {
                 trigger: 'FANFARE', effects: [
-                    { type: 'DESTROY', targetType: 'SELECT_FOLLOWER' },
+                    { type: 'DAMAGE', value: 2, targetType: 'SELECT_FOLLOWER' },
                     { type: 'DAMAGE', value: 2, targetType: 'SELF' }
                 ]
             },

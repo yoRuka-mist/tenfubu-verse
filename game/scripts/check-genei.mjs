@@ -172,7 +172,7 @@ try {
     assert.ok(s.players.p1.hand.some(c => c.defId === 'TOKEN_SHINANAIYO'), '死ぬなよ～！を手札に加える');
     const yuriNt = s.players.p1.board.find(c => c && c.defId === 'c_yuri_nt');
     assert.ok(yuriNt, 'ユウリ-NT を場に出す');
-    assert.ok(theirs(s, 'e1'), '場に出したユウリ-NT のファンファーレ（破壊）は動かない');
+    assert.ok(theirs(s, 'e1'), '場に出したユウリ-NT のファンファーレ（2 ダメージ）は動かない');
     assert.equal(s.players.p1.hp, 20, '場に出したユウリ-NT のファンファーレ（自分に 2）は動かない');
     assert.ok(mine(s, h.instanceId).passiveAbilities.includes('RUSH'));
     // 超進化: 自分に 5 ダメージ・2 倍のリーダー効果
@@ -200,8 +200,11 @@ try {
     // ===== 4. ユウリ-NT =====
     h = handCard('c_yuri_nt');
     s = play(setup({ hand: [h], theirs: [boardCard('c_masasan', 'e1')] }), h.instanceId, 'e1');
-    assert.equal(theirs(s, 'e1'), undefined, '相手のフォロワーを 1 体破壊');
+    assert.equal(theirs(s, 'e1').currentHealth, 2, '相手のフォロワー 1 体に 2 ダメージ（破壊ではない）');
     assert.equal(s.players.p1.hp, 18, '自分のリーダーに 2 ダメージ');
+    h = handCard('c_yuri_nt');
+    s = play(setup({ hand: [h], theirs: [boardCard('c_mono', 'e1')] }), h.instanceId, 'e1');
+    assert.equal(theirs(s, 'e1'), undefined, '体力 2 以下なら 2 ダメージで破壊');
     const nt = mine(s, h.instanceId);
     assert.ok(nt.hasBarrier && nt.passiveAbilities.includes('WARD') && nt.passiveAbilities.includes('RUSH'));
     // 選べる相手がいなくても出せる（自分に 2 ダメージだけ）
@@ -248,7 +251,7 @@ try {
     assert.equal(theirs(s, 'e1').currentHealth, 1, '範囲 3 ダメージでも耐える');
     // 破壊効果では耐えない
     s = setup({ theirs: [boardCard('c_mono', 'e1', { passiveAbilities: ['GUTS_ONCE'] })] });
-    h = handCard('c_yuri_nt'); s.players.p1.hand = [h];
+    h = handCard('c_yoruka'); s.players.p1.hand = [h];
     s = play(s, h.instanceId, 'e1');
     assert.equal(theirs(s, 'e1'), undefined, '破壊は耐えない');
     // 必殺（破壊扱い）でも耐えない
