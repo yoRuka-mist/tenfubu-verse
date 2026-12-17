@@ -56,8 +56,8 @@ export const CARD_FX_OVERRIDES: Readonly<Record<string, AttackFxId>> = {
     c_bucchi: 'SHURIKEN',                 // ぶっちー / SLASH / 忍者の絵
     c_valkyrie: 'SPEAR',                  // ヴァルキリー / RAY / 槍を持つ
     c_mono: 'GUNFIRE',                    // Mono / SHOT / 機械の銃
-    c_sara: 'HOLY_PILLAR',                // sara / SHOT / 「有罪」の裁き
-    TOKEN_SORRY_THE_END: 'EXPLOSION',     // すみませんが、これで終わりです。 / SHOT / 全体の大技
+    c_sara: 'GUNFIRE',                    // sara / SHOT / 銃の連射（Mono と同じ）
+    TOKEN_SORRY_THE_END: 'GUNFIRE',       // すみませんが、これで終わりです。 / SHOT / 銃の連射（sara・Mono と同じ）
     s_resignation_proxy: 'IAI',           // 退職代行 / SLASH / すっぱり辞める
     c_cyoriena: 'SAKURA',                 // cyoriena / RAY / 桜と動物の絵
     c_yamato: 'IAI',                      // 大和 / SLASH / 和の刀
