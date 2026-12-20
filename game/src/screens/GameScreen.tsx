@@ -6306,6 +6306,19 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         if (gameState.activePlayerId !== currentPlayerId || gameState.winnerId || !choiceCard) setPlayChoice(null);
     }, [gameState.activePlayerId, currentPlayerId, gameState.winnerId, choiceCard]);
 
+    // Match the engine's basic play constraints before starting animations or opening choices.
+    const canStartHandPlay = (state: GameState, card: CardModel) => {
+        const owner = state.players[currentPlayerId];
+        return !isSpectator && !state.winnerId && state.phase !== 'GAME_OVER'
+            && state.activePlayerId === currentPlayerId && owner.pp >= card.cost
+            && (card.type !== 'FOLLOWER' || owner.board.filter(c => c !== null).length < 5);
+    };
+
+    const canPlaySelectedHandCard = (card: CardModel) => {
+        const liveCard = player.hand.find(c => card.instanceId ? c.instanceId === card.instanceId : c.id === card.id);
+        return !!liveCard && canStartHandPlay(gameState, liveCard);
+    };
+
     const handlePlayCard = (index: number, startX: number, startY: number, choice?: number) => {
         if (isSpectator) return; // 観戦者は操作しない
         if (isAwaitingEcho()) return;
@@ -6318,6 +6331,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             console.warn('[handlePlayCard] Card not found at index:', index);
             return;
         }
+
+        if (!canStartHandPlay(gameStateRef.current, card)) return;
 
         // Check if this exact card was already played (using instanceId)
         if (card.instanceId && lastPlayedInstanceIdRef.current === card.instanceId) {
@@ -11006,7 +11021,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 const logWidth = isMobile ? Math.max(140, 180 * scale) : Math.max(180, 220 * scale);
                                 const buttonGap = 6;
                                 const buttonWidth = (logWidth - buttonGap) / 2;
-                                const canPlay = player.pp >= selectedCard.card.cost;
+                                const canPlay = canPlaySelectedHandCard(selectedCard.card);
                                 return (
                                     <button
                                         disabled={!canPlay}
@@ -11432,7 +11447,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                             // 観戦で手札を見せない部屋: 裏のカード（中身も出せるかも分からない）
                             const isHiddenCard = isSpectatorHiddenCard(c);
-                            const isPlayable = !isHiddenCard && player.pp >= c.cost && gameState.activePlayerId === currentPlayerId;
+                            const isPlayable = !isHiddenCard && canStartHandPlay(gameState, c);
 
                             return (
                                 <div key={c.instanceId} data-spx-hand={i}
@@ -11576,7 +11591,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         const logWidth = Math.max(140, 180 * scale);
                         const buttonGap = 4 * scale;
                         const buttonWidth = (logWidth - buttonGap) / 2;
-                        const canPlay = player.pp >= selectedCard.card.cost;
+                        const canPlay = canPlaySelectedHandCard(selectedCard.card);
                         return (
                             <div style={{ position: 'absolute', left: 15 * scale, bottom: 135 * scale, zIndex: 600, pointerEvents: 'auto' }}>
                                 <button
