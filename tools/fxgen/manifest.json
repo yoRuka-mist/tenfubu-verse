@@ -152,6 +152,15 @@
   "fps": 30,
   "bytes": 242008
  },
+ "METEOR_FIST": {
+  "file": "meteor_fist.webp",
+  "frames": 26,
+  "cols": 7,
+  "rows": 4,
+  "frameSize": 320,
+  "fps": 30,
+  "bytes": 572220
+ },
  "KICK": {
   "file": "kick.webp",
   "frames": 20,

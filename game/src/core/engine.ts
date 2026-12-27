@@ -66,7 +66,7 @@ export const MOCK_CARDS: Card[] = [
     },
     {
         id: 'c_senka_knuckler', name: '盞華', cost: 8, type: 'FOLLOWER',
-        attack: 3, health: 5,
+        attack: 2, health: 5,
         description: '[疾走] [ダブル]\n手札のナックラーすべてのコストを2軽減する。\n自分のナックラーすべては[疾走]を得る。（常在効果）\n超進化時：「フリッカージャブ」「クエイクハウリング」「バックハンドスマッシュ」を1枚ずつ手札に加える。',
         flavorText: 'いいですね\nあ～いいですね\nそうですね',
         imageUrl: '/cards/senka.png',
@@ -225,7 +225,7 @@ export const MOCK_CARDS: Card[] = [
         ]
     },
     {
-        id: 'TOKEN_OOMORI_RICE', name: '大盛りごはん', cost: 1, type: 'SPELL',
+        id: 'TOKEN_OOMORI_RICE', name: '大盛りごはん', cost: 0, type: 'SPELL',
         description: '自分のリーダーを3回復する。',
         flavorText: '上手に炊けました～！',
         imageUrl: '/cards/oomoririce.png',
@@ -350,13 +350,19 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_urara', name: 'ウララ', cost: 3, type: 'FOLLOWER',
         attack: 2, health: 2,
-        description: '[守護] [バリア]\n進化時：自分のリーダーを2回復。',
+        description: '[守護] [バリア]\nファンファーレ：自分のリーダーを2回復。\n進化時：自分のリーダーを2回復。',
         flavorText: '体の傷はアルコールで消毒\n心の傷もアルコールで治る',
         imageUrl: '/cards/urara.png',
         evolvedImageUrl: '/cards/urara_2.png',
         passiveAbilities: ['WARD', 'BARRIER'],
         attackEffectType: 'WATER',
         triggers: [
+            {
+                trigger: 'FANFARE',
+                effects: [
+                    { type: 'HEAL_LEADER', value: 2 }
+                ]
+            },
             {
                 trigger: 'EVOLVE',
                 effects: [
@@ -679,7 +685,7 @@ export const MOCK_CARDS: Card[] = [
     KNUCKLE_FOUR,
     {
         id: 'c_amandava', name: 'amandava', cost: 5, attack: 3, health: 4, type: 'FOLLOWER',
-        description: 'ファンファーレ：ランダムな相手のフォロワー2体の体力を1にする。\n進化時：相手のフォロワーすべてに1ダメージ。',
+        description: 'ファンファーレ：ランダムな相手のフォロワー3体の体力を1にする。\n進化時：相手のフォロワーすべてに1ダメージ。',
         flavorText: '草',
         imageUrl: '/cards/amandava.png',
         evolvedImageUrl: '/cards/amandava_2.png',
@@ -688,7 +694,7 @@ export const MOCK_CARDS: Card[] = [
             {
                 trigger: 'FANFARE',
                 effects: [
-                    { type: 'RANDOM_SET_HP', value: 2, value2: 1, targetType: 'OPPONENT' }
+                    { type: 'RANDOM_SET_HP', value: 3, value2: 1, targetType: 'OPPONENT' }
                 ]
             },
             {
@@ -1422,19 +1428,22 @@ const hasSenkaAura = (player: Player): boolean => player.board.some(c => defIdOf
 
 // 効果の対象の絞り込み（tag・characterIn・passive）
 // ===== 対象を選ぶ効果（1 体・複数） =====
-export const SELECT_TARGET_TYPES: readonly string[] = ['SELECT_FOLLOWER', 'SELECT_ALLY_FOLLOWER', 'SELECT_OTHER_ALLY_FOLLOWER'];
+export const ENEMY_LEADER_TARGET_ID = 'OPPONENT_LEADER';
+export const SELECT_TARGET_TYPES: readonly string[] = ['SELECT_FOLLOWER', 'SELECT_ENEMY_OR_LEADER', 'SELECT_ALLY_FOLLOWER', 'SELECT_OTHER_ALLY_FOLLOWER'];
 
-/** 対象を選ぶ効果で選べるフォロワーの instanceId（場の並び順）。相手のフォロワーは隠密・オーラを除く。選ぶ効果でなければ空 */
+/** 対象を選ぶ効果で選べるフォロワーの instanceId（場の並び順）。相手のフォロワーは隠密・オーラを除く。SELECT_ENEMY_OR_LEADER では末尾に相手リーダー ID を含める */
 export function selectCandidates(state: GameState, playerId: string, effect: AbilityEffect, sourceInstanceId?: string): string[] {
     const targetType = effect.targetType;
     if (!targetType || !SELECT_TARGET_TYPES.includes(targetType)) return [];
-    const enemy = targetType === 'SELECT_FOLLOWER';
+    const enemy = targetType === 'SELECT_FOLLOWER' || targetType === 'SELECT_ENEMY_OR_LEADER';
     const board = state.players[enemy ? (playerId === 'p1' ? 'p2' : 'p1') : playerId]?.board ?? [];
-    return board
+    const candidates = board
         .filter((card): card is BoardCard => !!card)
         .filter(card => !enemy || (!card.passiveAbilities?.includes('STEALTH') && !card.passiveAbilities?.includes('AURA')))
         .filter(card => targetType !== 'SELECT_OTHER_ALLY_FOLLOWER' || card.instanceId !== sourceInstanceId)
         .map(card => card.instanceId!);
+    if (targetType === 'SELECT_ENEMY_OR_LEADER') candidates.push(ENEMY_LEADER_TARGET_ID);
+    return candidates;
 }
 
 /** 選ぶ数の範囲。選べる数が足りなければ min・max も選べる数まで下げる。select の無い効果は 1 体（min 1・max 1） */
@@ -1829,10 +1838,14 @@ function processSingleEffect(
         return resolved;
     }
     const targetType = effect.targetType;
-    if (targetType === 'SELECT_FOLLOWER' || targetType === 'SELECT_ALLY_FOLLOWER' || targetType === 'SELECT_OTHER_ALLY_FOLLOWER') {
-        const targetPlayer = targetType === 'SELECT_FOLLOWER' ? getOpponentId(sourcePlayerId) : sourcePlayerId;
-        const target = targetId ? state.players[targetPlayer].board.find(card => card?.instanceId === targetId) : undefined;
-        if (!target || target.immuneToEffects || (targetType === 'SELECT_OTHER_ALLY_FOLLOWER' && target.instanceId === sourceCard.instanceId)) return state;
+    if (targetType && SELECT_TARGET_TYPES.includes(targetType)) {
+        if (targetType === 'SELECT_ENEMY_OR_LEADER' && targetId === ENEMY_LEADER_TARGET_ID) {
+            // 相手リーダーは盤面のフォロワー検索を飛ばして通す
+        } else {
+            const targetPlayer = (targetType === 'SELECT_FOLLOWER' || targetType === 'SELECT_ENEMY_OR_LEADER') ? getOpponentId(sourcePlayerId) : sourcePlayerId;
+            const target = targetId ? state.players[targetPlayer].board.find(card => card?.instanceId === targetId) : undefined;
+            if (!target || target.immuneToEffects || (targetType === 'SELECT_OTHER_ALLY_FOLLOWER' && target.instanceId === sourceCard.instanceId)) return state;
+        }
     }
     // Deep copy state to prevent mutations (same pattern as ATTACK)
     // NOTE: passiveAbilities配列もディープコピーしてReactの変更検知を確実にする
@@ -1912,7 +1925,10 @@ function processSingleEffect(
     switch (effect.type) {
         case 'DAMAGE': {
             const damage = effect.value || 0;
-            if (effect.targetType === 'SELECT_FOLLOWER' && targetId) {
+            if (effect.targetType === 'SELECT_ENEMY_OR_LEADER' && targetId === ENEMY_LEADER_TARGET_ID) {
+                dealLeaderDamage(newState, newState.players[opponentId], opponentId, damage, sourceCard.name,
+                    { doubler: sourceCard.type === 'FOLLOWER' ? newState.players[sourcePlayerId] : undefined, who: '相手リーダー' });
+            } else if ((effect.targetType === 'SELECT_FOLLOWER' || effect.targetType === 'SELECT_ENEMY_OR_LEADER') && targetId) {
                 const targetInfo = getBoardCardById(targetId);
                 if (targetInfo) {
                     const { card: target, player: targetOwner, index: idx } = targetInfo;
@@ -2517,6 +2533,9 @@ function processSingleEffect(
                         passiveAbilities: template.passiveAbilities ? [...template.passiveAbilities] : [],
                         hadStealth: template.passiveAbilities?.includes('STEALTH') ?? false
                     };
+                    if (effect.targetPassive === 'BARRIER') newCard.hasBarrier = true;
+                    else if (effect.targetPassive && !newCard.passiveAbilities!.includes(effect.targetPassive)) newCard.passiveAbilities!.push(effect.targetPassive);
+                    newCard.hadStealth = newCard.passiveAbilities?.includes('STEALTH') ?? false;
                     applyEnterBoardEffects(newState, player, newCard);
                     // 突進持ちの場合は攻撃可能に
                     if (newCard.passiveAbilities?.includes('RUSH') || newCard.passiveAbilities?.includes('STORM')) {
@@ -3747,9 +3766,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
                 // CRITICAL: Only set targetId for effects that require target selection
                 // Effects like OPPONENT (leader damage) should not inherit the selected follower's targetId
-                const requiresTargetSelection = e.targetType === 'SELECT_FOLLOWER' ||
-                    e.targetType === 'SELECT_ALLY_FOLLOWER' ||
-                    e.targetType === 'SELECT_OTHER_ALLY_FOLLOWER';
+                const requiresTargetSelection = !!e.targetType && SELECT_TARGET_TYPES.includes(e.targetType);
 
                 newPendingEffects.push({
                     sourceCard: sourceCard,
@@ -3962,11 +3979,12 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                         .map(c => c!.instanceId);
                 }
 
+                const requiresTargetSelection = !!e.targetType && SELECT_TARGET_TYPES.includes(e.targetType);
                 newPendingEffects.push({
                     sourceCard: follower,
                     effect: e,
                     sourcePlayerId: action.playerId,
-                    targetId: e.select ? undefined : chosenIds[0],
+                    targetId: requiresTargetSelection && !e.select ? chosenIds[0] : undefined,
                     targetIds: e.select ? [...chosenIds] : resolvedTargetIds
                 });
             });

@@ -16,7 +16,7 @@ const bundle = await build({
 const moduleUrl = 'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64');
 const {
     battleReducer, createRNG, gameReducer, getCardDefinition, getStateCheck, initializeGame,
-    queueBattleAction, refreshQueuedAction, unsentOutbox,
+    queueBattleAction, refreshQueuedAction, unsentOutbox, SENKA_DECK_TEMPLATE,
 } = await import(moduleUrl);
 
 // 5 クラスの総当たり（i % 5 と floor(i / 5) % 5 で 25 通りを順に回す）
@@ -32,6 +32,8 @@ const stats = {
     deckOuts: 0,
     // 幻影の陣: 1 度だけ耐えた回数（フォロワー・リーダー）、2 倍になった回数
     gutsOnce: 0, leaderGuts: 0, faceDouble: 0,
+    // 新規追加カード（メテオフィスト・合同稽古）のテストデッキ確認
+    meteorLeader: 0, meteorFollower: 0, jointTraining: 0,
 };
 const geneiPlayed = new Set();
 const geneiIds = ['c_soushippu', 'c_masasan', 'c_yuri_nt', 'TOKEN_SHINANAIYO', 's_shindara', 's_genei_jin', 'c_jinrai', 'c_tsukasa'];
@@ -50,14 +52,15 @@ function targets(player, other, card, trigger, allowMissing) {
     const effects = card.triggers?.filter(entry => entry.trigger === trigger).flatMap(entry => entry.effects) ?? [];
     if (card.triggerAbilities?.[trigger]) effects.push(card.triggerAbilities[trigger]);
     const selected = effects.find(effect =>
-        ['SELECT_FOLLOWER', 'SELECT_ALLY_FOLLOWER', 'SELECT_OTHER_ALLY_FOLLOWER'].includes(effect.targetType));
+        ['SELECT_FOLLOWER', 'SELECT_ENEMY_OR_LEADER', 'SELECT_ALLY_FOLLOWER', 'SELECT_OTHER_ALLY_FOLLOWER'].includes(effect.targetType));
     if (!selected) return [undefined];
-    const enemy = selected.targetType === 'SELECT_FOLLOWER';
+    const enemy = selected.targetType === 'SELECT_FOLLOWER' || selected.targetType === 'SELECT_ENEMY_OR_LEADER';
     const board = enemy ? other.board : player.board;
     const ids = board.filter(target => target &&
         (selected.targetType !== 'SELECT_OTHER_ALLY_FOLLOWER' || target.instanceId !== card.instanceId) &&
         (!enemy || !target.passiveAbilities?.some(passive => passive === 'STEALTH' || passive === 'AURA')))
         .map(target => target.instanceId);
+    if (selected.targetType === 'SELECT_ENEMY_OR_LEADER') ids.push('OPPONENT_LEADER');
     return ids.length || !allowMissing ? ids : [undefined];
 }
 
@@ -122,9 +125,9 @@ function drain(state, mirrored = false) {
     return state;
 }
 
-function play(seed, p1Class, p2Class, p1First, mirrored) {
+function play(seed, p1Class, p2Class, p1First, mirrored, decks) {
     const random = createRNG(seed);
-    let state = initializeGame('p1', p1Class, 'p2', p2Class, seed, p1First);
+    let state = initializeGame('p1', p1Class, 'p2', p2Class, seed, p1First, decks);
     let guest = mirrored ? unpack(pack(state)) : undefined;
     let sequence = 0;
     let lastNoticeDropped = false;
@@ -135,6 +138,11 @@ function play(seed, p1Class, p2Class, p1First, mirrored) {
         if (action.type === 'PLAY_CARD') {
             const card = before.hand.find(c => c.instanceId === action.payload.instanceId);
             if (geneiIds.includes(card?.defId) && !now.hand.some(c => c.instanceId === card.instanceId)) geneiPlayed.add(card.defId);
+            if (card?.defId === 's_meteor_fist' && !now.hand.some(c => c.instanceId === card.instanceId)) {
+                if (action.payload.targetId === 'OPPONENT_LEADER') stats.meteorLeader++;
+                else if (action.payload.targetId) stats.meteorFollower++;
+            }
+            if (card?.defId === 's_joint_training' && !now.hand.some(c => c.instanceId === card.instanceId)) stats.jointTraining++;
         }
         const newLogs = after.logs.slice(state.logs.length);
         stats.gutsOnce += newLogs.filter(line => /^.+ は体力1で耐えた！$/.test(line)).length;
@@ -298,6 +306,7 @@ function checkQueueAndOutbox() {
     }
 }
 
+const newCardGames = 20;
 const saved = { log: console.log, warn: console.warn };
 try {
     console.log = console.warn = () => {};
@@ -319,8 +328,27 @@ try {
             failures.push({ seed, p1, p2, first: i % 2 === 0 ? 'p1' : 'p2', cause: error.message });
         }
     }
+    // 新カード（メテオフィスト・合同稽古）入りテストデッキで追加検証（リーダー対象・フォロワー対象とも踏むこと）
+    const senkaTestDeck = SENKA_DECK_TEMPLATE.map(e =>
+        e.cardId === 'c_blue_tsubaki' ? { cardId: 's_meteor_fist', count: e.count }
+        : e.cardId === 's_tenfubu_yabe_hutari' ? { cardId: 's_joint_training', count: e.count }
+        : { ...e }
+    );
+    for (let j = 0; j < newCardGames; j++) {
+        const seed = 90001 + j * 977;
+        try {
+            play(seed, 'SENKA', 'GENEI', j % 2 === 0, j < 4, { p1: senkaTestDeck });
+            stats.wins++;
+            if (j < 4) stats.mirroredGames++;
+        } catch (error) {
+            failures.push({ seed, p1: 'SENKA(new)', p2: 'GENEI', first: j % 2 === 0 ? 'p1' : 'p2', cause: error.message });
+        }
+    }
 } finally {
     Object.assign(console, saved);
+}
+if (!stats.meteorLeader || !stats.meteorFollower || !stats.jointTraining) {
+    failures.push({ cause: `new cards not fully exercised: meteorLeader=${stats.meteorLeader} meteorFollower=${stats.meteorFollower} jointTraining=${stats.jointTraining}` });
 }
 if (stats.overtakenEffectNotices === 0) failures.push({ cause: 'no overtaken effect notice was exercised' });
 if (!stats.extraPpOn || !stats.extraPpPaid || !stats.extraPpKept) failures.push({ cause: 'extra PP was not exercised' });
@@ -332,5 +360,5 @@ if (total >= 200) {
     if (geneiUnplayed.length) failures.push({ cause: 'genei cards never played: ' + geneiUnplayed.join(', ') });
     if (!stats.gutsOnce) failures.push({ cause: 'genei guts was not exercised' });
 }
-console.log(JSON.stringify({ games: total, classPairs: classPairs.size, ...stats, geneiCardsPlayed: geneiPlayed.size, stalls: failures.length, failures }, null, 2));
+console.log(JSON.stringify({ games: total + newCardGames, baseGames: total, newCardGames, classPairs: classPairs.size, ...stats, geneiCardsPlayed: geneiPlayed.size, stalls: failures.length, failures }, null, 2));
 if (failures.length) process.exitCode = 1;

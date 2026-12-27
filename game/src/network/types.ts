@@ -4,7 +4,8 @@ import type { DeckList } from '../core/engine';
 
 // 対戦の通信の版。HANDSHAKE で送り合い、相手が古い（proto が無い・小さい）時は対戦を始めない。
 // 2: Ver 2.0 デッキ構築（ゲストが使うデッキを HANDSHAKE・REMATCH_REQUEST で送る）
-export const PROTOCOL_VERSION = 2;
+// 3: メテオフィスト・SELECT_ENEMY_OR_LEADER・合同稽古の守護・迅雷/ウララ/大盛りごはん/amandava/盞華の調整（旧版との対戦は状態不一致になるため拒否）
+export const PROTOCOL_VERSION = 3;
 
 // Protocol Types
 export type NetworkMessage =

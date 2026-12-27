@@ -34,12 +34,12 @@ export function cpuPlayChoice(card: Card, self: Player, enemy: Player): number |
     return self.deck.length < 4 || (!crowded && self.board.filter(Boolean).length <= 2 && self.hp > 6) ? 2 : 1;
 }
 
-// カードリストで効果が決まった6枚。専用絵が決まるまでは既存の絵を共用。
+// カードリストで効果が決まった7枚。夢の残り火のみ既存絵を共用。
 export const APPROVED_CARDS: Card[] = [
     {
         id: 'c_tenmuho_senka', name: '〈てんむほ〉盞華', character: '盞華', baseCardId: 'c_senka_knuckler',
         cost: 5, type: 'FOLLOWER', attack: 3, health: 2, attackEffectType: 'IMPACT',
-        imageUrl: '/cards/senka.png', evolvedImageUrl: '/cards/senka_2.png',
+        imageUrl: '/cards/tenmuho_senka.png', evolvedImageUrl: '/cards/tenmuho_senka_2.png',
         description: '[突進]\n連携 1：このフォロワーを+2/+2する。\n連携 3：さらに、このフォロワーを+2/+2する。\n進化時：「ユキ」1体を自分の場に出す。\n超進化時：「白ツバキ」と「しゑこ」を1体ずつ自分の場に出す。',
         passiveAbilities: ['RUSH'], relatedCards: team,
         rally: [{ allies: 1, attack: 2, health: 2 }, { allies: 3, attack: 2, health: 2 }],
@@ -50,14 +50,18 @@ export const APPROVED_CARDS: Card[] = [
     },
     {
         id: 's_joint_training', name: '合同稽古', cost: 7, type: 'SPELL',
-        description: '「ユキ」「しゑこ」「白ツバキ」を1体ずつ自分の場に出す。',
-        imageUrl: '/cards/crazy_knucklers.png', attackEffectType: 'IMPACT', relatedCards: team,
-        triggers: [{ trigger: 'FANFARE', effects: team.map(summon) }]
+        description: '「ユキ」「しゑこ」「白ツバキ」を1体ずつ自分の場に出し、それぞれを+0/+1する。この効果で出た「ユキ」と「しゑこ」は[守護]を得る。',
+        imageUrl: '/cards/joint_training.png', attackEffectType: 'IMPACT', relatedCards: team,
+        triggers: [{ trigger: 'FANFARE', effects: [
+            { type: 'SUMMON_CARD_BUFFED', targetCardId: 'c_yuki', value: 0, value2: 1, targetPassive: 'WARD' },
+            { type: 'SUMMON_CARD_BUFFED', targetCardId: 'c_shieko', value: 0, value2: 1, targetPassive: 'WARD' },
+            { type: 'SUMMON_CARD_BUFFED', targetCardId: 'c_white_tsubaki', value: 0, value2: 1 }
+        ] }]
     },
     {
         id: 'c_god_aja', name: '〈ゴッド〉あじゃ', character: 'あじゃ', baseCardId: 'c_azya',
         cost: 8, type: 'FOLLOWER', attack: 7, health: 7, attackEffectType: 'THUNDER',
-        imageUrl: '/cards/azya.png', evolvedImageUrl: '/cards/azya_2.png',
+        imageUrl: '/cards/god_aja.png', evolvedImageUrl: '/cards/god_aja_2.png',
         description: 'ファンファーレ：自分のリーダーを2回復。\n超進化時：このフォロワーは他のすべてのカードの効果を受けず、ダメージも受けない。（破壊、バウンス、必殺、デバフも無効）',
         triggers: [{ trigger: 'FANFARE', effects: [{ type: 'HEAL_LEADER', targetType: 'SELF', value: 2 }] }],
         immuneOnSuperEvolve: true
@@ -65,7 +69,7 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 's_visitor', name: 'おまえはビジターや！', cost: 2, type: 'SPELL',
         description: '相手のフォロワー1体に2ダメージ。\n自分のリーダーを1回復。',
-        imageUrl: '/cards/thatsmine.png', attackEffectType: 'THUNDER',
+        imageUrl: '/cards/visitor.png', attackEffectType: 'THUNDER',
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'DAMAGE', targetType: 'SELECT_FOLLOWER', value: 2 },
             { type: 'HEAL_LEADER', targetType: 'SELF', value: 1 }
@@ -74,8 +78,18 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 's_delete_data', name: '人生縛り・データ消去', cost: 6, type: 'SPELL',
         description: '場のフォロワーすべてを破壊する。',
-        imageUrl: '/cards/yuchooftheabyss.png', attackEffectType: 'THUNDER',
+        imageUrl: '/cards/delete_data.png', attackEffectType: 'THUNDER',
         triggers: [{ trigger: 'FANFARE', effects: [{ type: 'DESTROY', targetType: 'ALL_OTHER_FOLLOWERS' }] }]
+    },
+    {
+        id: 's_meteor_fist', name: 'メテオフィスト', cost: 1, type: 'SPELL',
+        description: '相手のフォロワーかリーダーを選び、1ダメージを与える。\n連携 3：さらに追加で1ダメージ。',
+        imageUrl: '/cards/meteor_fist.png',
+        attackEffectType: 'IMPACT',
+        triggers: [{ trigger: 'FANFARE', effects: [
+            { type: 'DAMAGE', targetType: 'SELECT_ENEMY_OR_LEADER', value: 1 },
+            { type: 'DAMAGE', targetType: 'SELECT_ENEMY_OR_LEADER', value: 1, conditions: { allyCount: 3 } }
+        ] }]
     },
     {
         id: 's_dream_ember', name: '夢の残り火', cost: 2, type: 'SPELL',

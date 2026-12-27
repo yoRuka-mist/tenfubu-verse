@@ -123,6 +123,11 @@ export const ATTACK_FX = {
         label: '紅葉拳', note: '炎の拳の当たりと舞い散る紅葉。〈紅葉拳〉ユキ・盞華',
         ...sheet('momiji_fist', 24, 6, 4), size: 260, blend: 'normal', glow: true, legacy: 'IMPACT', sounds: [snd('panch1.mp3', 0.6, 30), snd('fire.mp3', 0.45, 60)],
     },
+    METEOR_FIST: {
+        label: 'メテオフィスト', note: '天から燃え上がる橙の拳が叩きつけられ、炎の衝撃波と地割れが走る。メテオフィスト',
+        ...sheet('meteor_fist', 26, 7, 4), size: 270, blend: 'normal', glow: true, legacy: 'IMPACT',
+        sounds: [snd('Buon.mp3', 0.45, 0), snd('gan.mp3', 0.65, 130), snd('fire.mp3', 0.5, 145)],
+    },
     KICK: {
         label: '蹴り', note: '大きな弧の風と先の当たり。蹴り・脚の速い動物',
         ...sheet('kick', 20, 6, 4), size: 250, blend: 'normal', glow: true, legacy: 'IMPACT', sounds: [snd('Buon.mp3', 0.4), snd('panch2.mp3', 0.6, 100)],

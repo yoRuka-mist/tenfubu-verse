@@ -1170,9 +1170,288 @@ def make_slash():
     return frame
 
 
+# =====================================================================
+# メテオフィスト（METEOR_FIST）: 天から燃え上がる橙の拳が落下して叩きつけられ、炎の衝撃波と地割れが走る
+# =====================================================================
+METEOR_RAMP = [(0.0, '#4a0c02'), (0.22, '#c82800'), (0.50, '#ff6808'), (0.78, '#ffba28'), (1.0, '#fff8dc')]
+
+
+def _smin(a, b, k=0.05):
+    h = torch.clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+    return b * (1.0 - h) + a * h - k * h * (1.0 - h)
+
+
+def fist_sd(cv: Canvas, cx, cy, sx, sy):
+    """下向きに振り下ろされる握り拳の符号付き距離（-y が上/手首、+y が下/ナックル）。
+    戻り値: (全体距離 d, 指の溝・親指の輪郭強度 crease, 立体的な明暗 shade, 親指の距離 thumb_d, ローカルv)"""
+    u = (cv.x - cx) / max(sx, 1e-3)
+    v = (cv.y - cy) / max(sy, 1e-3)
+    # 1) 短い手首（上に向かって細くなる＋炎に溶けるため長く伸ばさない）
+    arm_hw = 0.255 - 0.045 * torch.clamp((-v - 0.18) / 0.45, 0.0, 1.0)
+    arm = sd_box(u, v + 0.38, arm_hw, 0.22, 0.10)
+    # 2) 手のひら・甲の本体（丸みのある塊）
+    palm = sd_box(u, v + 0.06, 0.345, 0.20, 0.12)
+    # 3) 握った 4 本の指（下の打撃面に向かってアーチ状に並ぶ）
+    f_specs = [
+        (-0.245, 0.24, 0.083),  # 人差し指
+        (-0.082, 0.30, 0.086),  # 中指（一番下まで出る）
+        (0.082, 0.28, 0.085),   # 薬指
+        (0.242, 0.20, 0.080),   # 小指
+    ]
+    fingers = None
+    creases = torch.zeros_like(u)
+    knuckle_lit = torch.zeros_like(u)
+    for idx, (fx_, fbot, fw) in enumerate(f_specs):
+        ftop = -0.05
+        fcy = (ftop + fbot) * 0.5
+        fhh = (fbot - ftop) * 0.5
+        fd = sd_box(u - fx_, v - fcy, fw, fhh, fw * 0.88)
+        fingers = fd if fingers is None else _smin(fingers, fd, 0.018)
+        kn = torch.exp(-((u - (fx_ - 0.015)) / (fw * 0.65)) ** 2 - ((v - (fbot - 0.10)) / 0.09) ** 2)
+        knuckle_lit = torch.maximum(knuckle_lit, kn)
+        if idx < 3:
+            nx_ = (fx_ + f_specs[idx + 1][0]) * 0.5
+            nbot = min(fbot, f_specs[idx + 1][1]) + 0.01
+            gd = sd_box(u - nx_, v - (nbot * 0.5 + 0.01), 0.014, nbot * 0.5 + 0.03, 0.01)
+            creases = torch.maximum(creases, smooth_cov(gd, cv.px / max(sx, 0.2) * 1.4))
+    # 4) 正面左から斜めに巻き込む親指
+    th_ax, th_ay = -0.34, 0.01
+    th_bx, th_by = -0.04, 0.10
+    th_px, th_py = u - th_ax, v - th_ay
+    th_dx, th_dy = th_bx - th_ax, th_by - th_ay
+    th_h = torch.clamp((th_px * th_dx + th_py * th_dy) / (th_dx * th_dx + th_dy * th_dy), 0.0, 1.0)
+    thumb = torch.sqrt((th_px - th_dx * th_h) ** 2 + (th_py - th_dy * th_h) ** 2 + 1e-12) - 0.088
+    thumb_outline = smooth_cov(thumb.abs() - 0.016, cv.px / max(sx, 0.2) * 1.3) * smoothstep(-0.28, -0.10, u)
+    thumb_lit = torch.exp(-((u + 0.18) / 0.14) ** 2 - ((v - 0.03) / 0.06) ** 2)
+    hand = _smin(palm, fingers, 0.035)
+    body = _smin(arm, hand, 0.055)
+    d_total = torch.minimum(body, thumb)
+    # 関節の折れ線（指の第2関節あたり）と手首の薄い陰影
+    joint_line = sd_box(u, v - 0.09, 0.28, 0.013, 0.01)
+    joint_groove = smooth_cov(joint_line, cv.px / max(sx, 0.2) * 1.4) * (thumb > 0.025).float()
+    wrist_line = sd_box(u, v + 0.22, 0.24, 0.014, 0.01)
+    wrist_groove = smooth_cov(wrist_line, cv.px / max(sx, 0.2) * 1.5)
+    crease = torch.clamp(torch.maximum(torch.maximum(creases, thumb_outline * 0.95), torch.maximum(wrist_groove * 0.35, joint_groove * 0.45)), 0.0, 1.0)
+    # 立体シェーディング（ナックル側が熱い橙黄〜白、手首側は燃える赤橙）
+    base_shade = 0.58 - 0.24 * u + 0.24 * torch.clamp(v + 0.15, -0.45, 0.5)
+    base_shade = base_shade + 0.36 * knuckle_lit + 0.28 * thumb_lit - 0.14 * torch.clamp(-v - 0.18, 0.0, 0.5)
+    base_shade = torch.clamp(base_shade, 0.12, 1.0)
+    s_avg = (sx + sy) * 0.5
+    return d_total * s_avg, crease, base_shade, thumb * s_avg, v
+
+
+@fx('METEOR_FIST', 'meteor_fist', frames=26, cols=7)
+def make_meteor_fist():
+    noise = Noise(2901)
+    noise2 = Noise(2902)
+    GY = 0.26
+    cracks = crack_lines(2903, 10, 0.94, branches=2)
+    cracks = [[(x, y * 0.40 + GY) for x, y in pts] for pts in cracks]
+    r = rng(2904)
+    ns = 60
+    ang = r.uniform(-math.pi * 0.96, -math.pi * 0.04, ns)
+    sp = r.uniform(1.8, 5.4, ns)
+    sparks = Sparks(
+        np.stack([r.uniform(-0.28, 0.28, ns), np.full(ns, GY) + r.uniform(-0.05, 0.05, ns)], 1),
+        np.stack([np.cos(ang) * sp, np.sin(ang) * sp - 0.6], 1),
+        r.uniform(4, 9, ns), r.uniform(8, 16, ns), r.uniform(0.009, 0.020, ns),
+        drag=2.5, grav=3.2, stretch=0.9,
+    )
+    nr = 14
+    ra = r.uniform(-math.pi * 0.90, -math.pi * 0.10, nr)
+    rsp = r.uniform(1.8, 4.2, nr)
+    rocks = dict(
+        P0=np.stack([r.uniform(-0.25, 0.25, nr), np.full(nr, GY) + r.uniform(-0.03, 0.03, nr)], 1),
+        V=np.stack([np.cos(ra) * rsp * 0.95, np.sin(ra) * rsp], 1),
+        size=r.uniform(0.026, 0.056, nr), rot=r.uniform(0, 6, nr),
+        spin=r.uniform(-0.55, 0.55, nr), seed=r.integers(0, 9999, nr), born=r.uniform(4, 6, nr),
+    )
+    SMOKE_WARM = [(0.0, '#2a1206'), (0.45, '#6e2e0c'), (0.8, '#c86c28'), (1.0, '#ffd48a')]
+
+    def frame(cv: Canvas, f, n):
+        t = f / 30.0
+        gx, gy = cv.x, (cv.y - GY) / 0.40
+        gr = torch.sqrt(gx * gx + gy * gy + 1e-12)
+        a_all = 1.0 - ease_in(seg(f, n - 6, n - 1), 1.2)
+
+        # ---- 地面の標的グロー ----
+        if f <= 6:
+            gk = seg(f, 0, 4) if f <= 4 else 1.0 - seg(f, 4, 6)
+            cv.add('#ff6808', soft(gr - (0.30 + 0.18 * gk), 0.25), 0.58 * (0.35 + 0.65 * gk))
+            cv.over('#2b0800', soft(gr - (0.25 + 0.10 * gk), 0.14), 0.28 * gk)
+
+        # ---- 落下〜着弾の豪快な彗星炎（拳を包み込んで上へ吹き抜ける） ----
+        if f <= 10:
+            pk = ease_in(seg(f, 0, 4), 1.7) if f <= 4 else 1.0
+            fcy_t = -0.78 + (0.10 - (-0.78)) * pk if f <= 4 else 0.10 - 0.04 * seg(f, 4, 10)
+            fade_tail = 1.0 if f <= 4 else max(0.0, 1.0 - ease_in(seg(f, 4, 10), 1.2))
+            if fade_tail > 0.01:
+                cone_h = max(0.18, fcy_t - (-1.05))
+                up_d = torch.clamp((fcy_t + 0.18 - cv.y) / (cone_h + 0.18), 0.0, 1.3)
+                # 下（拳の周囲）が太く、上に向かって炎が細りながら裂ける
+                cone_hw = 0.40 * (1.0 - 0.60 * torch.clamp(up_d, 0.0, 1.0)) + 0.08
+                streak_n = noise.fbm(cv.x * 6.5, cv.y * 2.6 + t * 24.0, 4)
+                lick_n = noise2.fbm(cv.x * 9.0 + 3.0, cv.y * 3.8 + t * 30.0, 3)
+                edge_d = cv.x.abs() - (cone_hw + 0.15 * streak_n + 0.06 * lick_n)
+                cone_mask = smooth_cov(edge_d, cv.px * 3.5)
+                cone_mask = cone_mask * smoothstep(-1.02, -0.72, cv.y) * smoothstep(fcy_t + 0.22, fcy_t - 0.04, cv.y)
+                cone_heat = torch.clamp(1.0 - (cv.x.abs() / (cone_hw + 0.06)) ** 1.4 + streak_n * 0.30 - 0.28 * up_d, 0.0, 1.0)
+                cv.add('#ff5000', blur(cone_mask, 0.09, cv), 1.05 * fade_tail)
+                cv.over(ramp(cone_heat, METEOR_RAMP), cone_mask * torch.clamp(0.45 + 0.55 * cone_heat, 0.0, 1.0), 0.90 * fade_tail)
+                # 縦の速さの線
+                if f <= 6:
+                    lf_ = 1.0 if f <= 4 else 0.5
+                    for i in range(13):
+                        lx = -0.58 + i * 0.096 + 0.02 * math.sin(i * 4.1 + f)
+                        ly0 = max(-1.0, fcy_t - 0.95 - (i % 3) * 0.12)
+                        ly1 = min(GY + 0.16, fcy_t + 0.18 + (i % 2) * 0.08)
+                        d_ln = sd_segment(cv, lx, ly0, lx, ly1, 0.004, 0.012)
+                        cv.add('#ffd680', smooth_cov(d_ln, cv.px), 0.60 * fade_tail * lf_)
+
+        # ---- 炎の煙と噴き上がる火柱（後ろ側、f >= 5） ----
+        if f >= 5:
+            sk = seg(f, 5, n - 1)
+            sa = 0.92 * seg(f, 5, 8) * (1.0 - ease_in(sk, 1.25))
+            for i in range(9):
+                aa = (i + 0.5) / 9.0 * 2.0 * math.pi
+                rad = 0.28 + 0.50 * ease_out(sk, 2.2)
+                px = math.cos(aa) * rad
+                py = GY + math.sin(aa) * rad * 0.36 - 0.20 * ease_out(sk) - 0.04
+                smoke(cv, noise2, px, py, 0.15 + 0.17 * ease_out(sk), sk, SMOKE_WARM, sa * 0.85,
+                      seed_off=i * 3.1, erode=0.22 + 0.68 * sk, scale=3.8)
+            if f <= 20:
+                pk2 = seg(f, 5, 20)
+                pl_hw = (0.36 - 0.14 * pk2) * (1.0 + 0.22 * math.sin(pk2 * math.pi))
+                pn = noise.fbm(cv.x * 4.5, cv.y * 3.0 + t * 15.0, 4)
+                py_top = GY - 0.92 * ease_out_expo(seg(f, 4.5, 9))
+                pm = smooth_cov(cv.x.abs() - (pl_hw + 0.17 * pn), cv.px * 3.0)
+                pm = pm * smoothstep(py_top - 0.18, py_top + 0.20, cv.y) * smoothstep(GY + 0.18, GY - 0.02, cv.y)
+                die_p = ease_in(seg(f, 10, 20), 1.3)
+                holes_p = smoothstep(die_p * 1.1 - 0.1, die_p * 1.1 + 0.1, noise2.fbm(cv.x * 3.6, cv.y * 3.2 + t * 6, 3) * 0.5 + 0.5) if die_p > 0 else 1.0
+                ph = torch.clamp(0.76 - (cv.x.abs() / max(pl_hw, 0.05)) * 0.62 + pn * 0.35 - die_p * 0.35, 0.0, 1.0)
+                glow_layer(cv, pm * holes_p, '#ff4800', 0.08, 0.72 * (1.0 - die_p))
+                cv.over(ramp(ph, METEOR_RAMP), pm * holes_p, 0.74 * (1.0 - die_p) * a_all)
+
+        # ---- 地割れ（マグマ色に光る亀裂、f >= 4） ----
+        if f >= 4:
+            prog = ease_out_expo(seg(f, 4, 7))
+            ca = 1.0 - ease_in(seg(f, 13, n - 1), 1.2)
+            cov_c = draw_lines_progress(cv, cracks, prog, 0.026)
+            cv.over('#240800', blur(cov_c, 0.011, cv), 0.70 * ca)
+            cv.over('#330b00', cov_c, ca)
+            hot = 1.0 - seg(f, 6, 19)
+            cv.add('#ff6808', blur(cov_c, 0.016, cv), ca * hot * 1.45)
+            cv.add('#ffd86a', cov_c * 0.75, ca * hot)
+
+        # ---- 地面の衝撃閃光と楕円衝撃波（f = 4..14） ----
+        if 4 <= f <= 10:
+            fk = seg(f, 4, 10)
+            cl = Canvas_like(cv, gx, gy)
+            sd_st = starburst(cl, 0, 0, 14, 0.32 * (1.0 + 0.45 * fk), 1.08 * (1.0 - 0.22 * fk), 2905, jitter=0.35, sharp=1.4) * 0.40
+            fa = 1.0 - ease_in(fk, 1.25)
+            glow_layer(cv, smooth_cov(sd_st, cv.px), '#ff6a00', 0.07, 1.05 * fa)
+            cv.over('#ff8c18', smooth_cov(sd_st, cv.px), fa)
+            cv.over('#fff4d0', smooth_cov(sd_st + 0.04, cv.px), fa)
+            if f <= 7:
+                hk = seg(f, 4, 7)
+                fl = sd_box(cv.x, (cv.y - GY) * 5.0, 0.94 * (1.0 - 0.35 * hk), 0.14 * (1.0 - hk) + 0.01, 0.08)
+                cv.add('#ffe8a8', soft(fl, 0.09), 1.15 * (1.0 - ease_in(hk)))
+        if 4 <= f <= 14:
+            rk = ease_out_expo(seg(f, 4, 14))
+            Rr = 0.24 + 0.76 * rk
+            rw = 0.095 * (1.0 - rk) + 0.012
+            rcov = smooth_cov((gr - Rr).abs() * 0.40 - rw * 0.5, cv.px * 1.6)
+            ra_ = 1.0 - ease_in(seg(f, 5, 14))
+            glow_layer(cv, rcov, '#ff6800', 0.04, 0.95 * ra_)
+            cv.over('#ffaa28', rcov, 0.95 * ra_)
+            cv.over('#fff6dc', smooth_cov((gr - Rr).abs() * 0.40 - rw * 0.22, cv.px * 1.4), ra_)
+
+        # ---- 主役の「橙の拳」（手首の上端は炎に溶けて平らな箱にならない） ----
+        if f <= 13:
+            if f < 4:
+                pk = ease_in(seg(f, 0, 4), 1.7)
+                fcy = -0.78 + (0.10 - (-0.78)) * pk
+                sx, sy = 0.84 * (0.94 + 0.02 * pk), 0.84 * (1.10 - 0.02 * pk)
+                erode = 0.0
+                fa_fist = 1.0
+            elif f == 4:
+                fcy = 0.11
+                sx, sy = 0.84 * 1.16, 0.84 * 0.84
+                erode = 0.0
+                fa_fist = 1.0
+            elif f <= 8:
+                bk = seg(f, 4, 8)
+                fcy = 0.10 - 0.02 * ease_out(bk)
+                sx = 0.84 * (1.16 - 0.14 * ease_out(bk))
+                sy = 0.84 * (0.84 + 0.16 * ease_out(bk))
+                erode = 0.0
+                fa_fist = 1.0
+            else:
+                dk = seg(f, 8, 13)
+                fcy = 0.08 - 0.09 * dk
+                sx = 0.84 * (1.02 + 0.08 * dk)
+                sy = 0.84 * (1.00 + 0.08 * dk)
+                erode = ease_in(dk, 1.15)
+                fa_fist = 1.0 - ease_in(dk, 1.2)
+
+            fd, crease, shade, _, lv = fist_sd(cv, 0.0, fcy, sx, sy)
+            en = noise.fbm(cv.x * 5.2, cv.y * 5.2 + t * 18.0, 3)
+            # 手首の上端（lv < -0.22）を炎ノイズで揺らして滑らかに炎の尾へ溶かす！
+            wrist_fade = smoothstep(-0.56, -0.18, lv + en * 0.10)
+            outline_fade = smoothstep(-0.34, -0.08, lv + en * 0.05)
+            if erode > 0:
+                holes = smoothstep(erode * 1.08 - 0.08, erode * 1.08 + 0.08, en * 0.5 + 0.5 + (0.28 - (cv.y - fcy)) * 0.35)
+                fd = fd + en * 0.045 * erode
+            else:
+                holes = 1.0
+            body_cov = smooth_cov(fd, cv.px * 1.6) * holes * wrist_fade
+            outline_cov = smooth_cov(fd - 0.020, cv.px * 1.6) * holes * outline_fade
+            # 外側に燃える橙オーラ
+            glow_layer(cv, body_cov, '#ff5500', 0.085, 1.15 * fa_fist)
+            # アニメ調の濃い焼橙輪郭（上端の炎へ自然になじんで途切れる）
+            cv.over('#4f1100', outline_cov, fa_fist)
+            # 拳本体の塗り（くっきり4段の橙〜黄白グラデ）
+            f_val = crisp_mix(torch.clamp(shade + (0.18 if f == 4 else 0.0), 0.0, 1.0), f, 4, 10, 4)
+            f_col = ramp(f_val, METEOR_RAMP)
+            cv.over(f_col, body_cov, fa_fist)
+            # 指の間・親指・関節の濃い溝
+            cv.over('#5e1200', crease * body_cov, 0.92 * fa_fist)
+            # 着弾時の熱い白橙ハイライト縁（拳の下端ナックルが閃く）
+            if 2 <= f <= 8:
+                rim_cov = smooth_cov(fd.abs() - 0.013, cv.px * 1.6) * smoothstep(-0.10, 0.25, cv.y - fcy) * body_cov
+                cv.add('#fff2b8', rim_cov, 0.95 * (1.0 - seg(f, 4, 8)))
+
+        # ---- 跳ねる焼け石の欠片 ----
+        for i in range(nr):
+            age = f - rocks['born'][i]
+            if age < 0:
+                continue
+            tt_ = age / 30.0
+            drag = 1.5
+            e = math.exp(-drag * tt_)
+            px = rocks['P0'][i, 0] + rocks['V'][i, 0] * (1.0 - e) / drag
+            py = rocks['P0'][i, 1] + rocks['V'][i, 1] * (1.0 - e) / drag + 0.5 * 7.2 * tt_ * tt_
+            a_r = 1.0 - ease_in(seg(age, 8, 17), 1.3)
+            if a_r <= 0 or py > 1.0:
+                continue
+            s = rocks['size'][i]
+            d_rk, lit = rock_sd(cv, px, py, s, rocks['rot'][i] + rocks['spin'][i] * age, int(rocks['seed'][i]))
+            cv.over('#220c04', smooth_cov(d_rk - 0.008, cv.px), a_r)
+            col_rk = ramp(lit, [(0.0, '#441a0a'), (0.5, '#964214'), (1.0, '#ffb448')])
+            cv.over(col_rk, smooth_cov(d_rk, cv.px), a_r)
+
+        # ---- 飛び散る火花 ----
+        sp_cov = sparks.cov(cv, f, fade=1.2, shrink=0.35)
+        if sp_cov is not None:
+            glow_layer(cv, sp_cov, '#ff5c00', 0.015, 1.3)
+            cv.add('#ffea9e', sp_cov)
+
+    return frame
+
+
 # 一覧の並び（attackFx.ts と同じ: 作り直した 10 種 → 新しい種類）にそろえる
 _ORDER = ['SLASH', 'IMPACT', 'FIRE', 'SHOT', 'SUMI', 'WATER', 'ICE', 'THUNDER', 'RAY', 'BLUE_FIRE',
-          'BITE', 'CLAW', 'STOMP', 'TACKLE', 'FEATHER', 'RAPID_PUNCH', 'MOMIJI_FIST', 'KICK', 'GUNFIRE', 'SNIPE',
+          'BITE', 'CLAW', 'STOMP', 'TACKLE', 'FEATHER', 'RAPID_PUNCH', 'MOMIJI_FIST', 'METEOR_FIST', 'KICK', 'GUNFIRE', 'SNIPE',
           'SPEAR', 'SHURIKEN', 'CARD_THROW', 'IAI', 'SHADOW_SLASH', 'KAGENUI', 'INK_BRUSH', 'SAKURA', 'SOUNDWAVE',
           'HOLY_PILLAR', 'MOONLIGHT', 'ALCHEMY', 'EXPLOSION', 'SNOWSTORM', 'BARRIER_BREAK']
 

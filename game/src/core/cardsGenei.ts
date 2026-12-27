@@ -103,14 +103,14 @@ export const GENEI_CARDS: Card[] = [
         }]
     },
     {
-        id: 'c_jinrai', name: '迅雷', cost: 2, type: 'FOLLOWER', attack: 1, health: 3,
-        description: '[守護]\nファンファーレ：自分のリーダーを2回復。\n進化時：自分のリーダーを2回復。',
+        id: 'c_jinrai', name: '迅雷', cost: 3, type: 'FOLLOWER', attack: 1, health: 3,
+        description: '[守護] [バリア]\nファンファーレ：自分のリーダーを2回復。1枚ドローする。\n進化時：自分のリーダーを3回復。',
         ...art('jinrai'),
-        passiveAbilities: ['WARD'],
+        passiveAbilities: ['WARD', 'BARRIER'],
         attackEffectType: 'THUNDER',
         triggers: [
-            { trigger: 'FANFARE', effects: [{ type: 'HEAL_LEADER', value: 2 }] },
-            { trigger: 'EVOLVE', effects: [{ type: 'HEAL_LEADER', value: 2 }] }
+            { trigger: 'FANFARE', effects: [{ type: 'HEAL_LEADER', value: 2 }, { type: 'DRAW', value: 1 }] },
+            { trigger: 'EVOLVE', effects: [{ type: 'HEAL_LEADER', value: 3 }] }
         ]
     },
     {

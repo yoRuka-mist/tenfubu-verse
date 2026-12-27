@@ -4,9 +4,51 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="preload" href="%BASE_URL%fonts/tamanegi.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="%BASE_URL%assets/tenfubu_mark.png" as="image" />
     <title>Tenfubu-Verse</title>
+    <style>
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #ffffff;
+        opacity: 1;
+        transition: opacity 0.35s ease;
+      }
+      #boot-splash.is-done {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #boot-splash img {
+        width: min(34vmin, 180px);
+        height: auto;
+        user-select: none;
+        -webkit-user-drag: none;
+        animation: bootSplashPulse 1.8s ease-in-out infinite;
+      }
+      @keyframes bootSplashPulse {
+        0%, 100% { opacity: 0.78; transform: scale(0.97); }
+        50% { opacity: 1; transform: scale(1.03); }
+      }
+    </style>
   </head>
   <body>
+    <div id="boot-splash" aria-label="読み込み中"><img src="%BASE_URL%assets/tenfubu_mark.png" alt="" /></div>
+    <script>
+      // main.tsx の取得・初期化に失敗してもスプラッシュが画面を塞ぎ続けないようにする保険
+      setTimeout(function () {
+        if (window.__bootSplashClosed) return;
+        var s = document.getElementById('boot-splash');
+        if (!s || s.classList.contains('is-done')) return;
+        window.__bootSplashClosed = true;
+        s.classList.add('is-done');
+        setTimeout(function () { s.remove(); }, 420);
+      }, 7000);
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

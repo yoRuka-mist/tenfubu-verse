@@ -89,7 +89,7 @@ try {
     assert.deepEqual(stat('c_soushippu'), [6, 4, 2]);
     assert.deepEqual(stat('c_masasan'), [8, 4, 4]);
     assert.deepEqual(stat('c_yuri_nt'), [4, 3, 4]);
-    assert.deepEqual(stat('c_jinrai'), [2, 1, 3]);
+    assert.deepEqual(stat('c_jinrai'), [3, 1, 3]);
     assert.deepEqual(stat('c_tsukasa'), [3, 3, 2]);
     assert.equal(getCardDefinition('TOKEN_SHINANAIYO').cost, 0);
     assert.equal(getCardDefinition('s_shindara').cost, 1);
@@ -330,12 +330,15 @@ try {
     s = evolve(setup({ mine: [boardCard('c_tsukasa', 'm1')], theirs: [boardCard('c_masasan', 'e1')] }), 'm1', false, 'e1');
     assert.equal(theirs(s, 'e1').currentHealth, getCardDefinition('c_masasan').health - 3, '進化時: 3 ダメージ');
     h = handCard('c_jinrai');
-    s = play(setup({ hand: [h], hp: 10, pp: 2 }), h.instanceId);
+    s = play(setup({ hand: [h], hp: 10, pp: 3, deck: [handCard('c_mono')] }), h.instanceId);
     assert.equal(s.players.p1.pp, 0);
-    assert.equal(s.players.p1.hp, 12);
-    assert.ok(mine(s, h.instanceId).passiveAbilities.includes('WARD'));
+    assert.equal(s.players.p1.hp, 12, 'ファンファーレ: 2 回復');
+    assert.equal(s.players.p1.hand.length, 1, 'ファンファーレ: 1 枚ドロー');
+    const jinrai = mine(s, h.instanceId);
+    assert.ok(jinrai.passiveAbilities.includes('WARD') && jinrai.passiveAbilities.includes('BARRIER'), '守護・バリアを持つ');
+    assert.equal(jinrai.hasBarrier, true, 'バリアが張られている');
     s = evolve(s, h.instanceId);
-    assert.equal(s.players.p1.hp, 14);
+    assert.equal(s.players.p1.hp, 15, '進化時: 3 回復');
 
     // ===== 9. 通信・観戦: 新しい状態は JSON で崩れず、観戦の写しにも乗る =====
     h = handCard('s_genei_jin');

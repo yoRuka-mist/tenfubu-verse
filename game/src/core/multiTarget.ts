@@ -1,6 +1,41 @@
 // 対象を複数選ぶ操作の、画面と CPU で共有する計算（エンジンの検証は engine.ts の isValidSelection）
-import { SELECT_TARGET_TYPES, selectCandidates, selectRange } from './engine';
-import type { AbilityEffect, BoardCard, Card, GameState } from './types';
+import { cappedFollowerDamage, ENEMY_LEADER_TARGET_ID, hasLeaderEffect, LEADER_DAMAGE_CAP_VALUE, SELECT_TARGET_TYPES, selectCandidates, selectRange } from './engine';
+import type { AbilityEffect, BoardCard, Card, GameState, Player } from './types';
+
+/** 1 発ずつダメージを当てた時に相手リーダーを倒せるか（シールド・上限・guts_once を消費順に計算） */
+export function canHitsKillLeader(target: Player, hits: number[]): boolean {
+    let hp = target.hp;
+    let shield = !!target.leaderDamageShield;
+    let guts = hasLeaderEffect(target, 'guts_once');
+    const followerCap = target.board.some(c => c?.passiveAbilities?.includes('LEADER_DAMAGE_CAP'));
+    const cap3 = hasLeaderEffect(target, 'damage_cap_3');
+    for (const raw of hits) {
+        if (hp <= 0) break;
+        if (shield) { shield = false; continue; }
+        let dmg = raw;
+        if (followerCap) dmg = Math.min(dmg, 1);
+        if (cap3) dmg = Math.min(dmg, LEADER_DAMAGE_CAP_VALUE);
+        hp -= dmg;
+        if (dmg > 0 && hp <= 0 && guts) { hp = 1; guts = false; }
+    }
+    return hp <= 0;
+}
+
+/** 1 発ずつダメージを当てた時に相手フォロワーを倒せるか（バリア・DAMAGE_CAP・GUTS_ONCE を消費順に計算） */
+export function canHitsKillFollower(card: BoardCard, hits: number[]): boolean {
+    if (card.immuneToEffects) return false;
+    let hp = card.currentHealth;
+    let barrier = !!card.hasBarrier;
+    let guts = !!card.passiveAbilities?.includes('GUTS_ONCE');
+    for (const raw of hits) {
+        if (hp <= 0) break;
+        if (barrier) { barrier = false; continue; }
+        const dealt = cappedFollowerDamage(card, raw);
+        hp -= dealt;
+        if (dealt > 0 && hp <= 0 && guts) { hp = 1; guts = false; }
+    }
+    return hp <= 0;
+}
 
 export interface MultiSelection {
     min: number; // 選べる数で下げた後の最小
@@ -47,7 +82,7 @@ const slotValue = (effect: AbilityEffect, index: number) => (effect.slots?.[inde
 export function pickMultiTargets(state: GameState, playerId: string, effect: AbilityEffect, sourceInstanceId?: string): string[] {
     const candidates = selectCandidates(state, playerId, effect, sourceInstanceId);
     const { max } = selectRange(effect, candidates.length);
-    const enemy = effect.targetType === 'SELECT_FOLLOWER';
+    const enemy = effect.targetType === 'SELECT_FOLLOWER' || effect.targetType === 'SELECT_ENEMY_OR_LEADER';
     const board = state.players[enemy ? (playerId === 'p1' ? 'p2' : 'p1') : playerId].board;
     const cardOf = (id: string) => board.find(card => card?.instanceId === id) as BoardCard;
     const remaining = [...candidates];
@@ -55,9 +90,15 @@ export function pickMultiTargets(state: GameState, playerId: string, effect: Abi
     for (let i = 0; i < max; i++) {
         const value = slotValue(effect, i);
         const score = (id: string) => {
+            if (id === ENEMY_LEADER_TARGET_ID) {
+                const foe = state.players[playerId === 'p1' ? 'p2' : 'p1'];
+                if (canHitsKillLeader(foe, [value])) return 1000;
+                return foe.hp <= 6 ? 14 : 6;
+            }
             const card = cardOf(id);
             if (!enemy) return card.currentAttack + card.currentHealth;
-            const kills = (effect.slots?.[i] ?? effect).type.includes('DAMAGE') && !card.hasBarrier && card.currentHealth <= value;
+            if (card.immuneToEffects) return -100;
+            const kills = (effect.slots?.[i] ?? effect).type.includes('DAMAGE') && canHitsKillFollower(card, [value]);
             return (kills ? 100 : 0) + card.currentAttack * 2 + card.currentHealth;
         };
         remaining.sort((a, b) => score(b) - score(a));
@@ -97,12 +138,30 @@ export function pickCpuTargets(
     const effect = effects[0];
     const candidates = selectCandidates(state, playerId, effect, card.instanceId);
     if (!candidates.length) return { targetIds: [] };
-    const enemy = effect.targetType === 'SELECT_FOLLOWER';
-    const board = state.players[enemy ? (playerId === 'p1' ? 'p2' : 'p1') : playerId].board;
+    const enemy = effect.targetType === 'SELECT_FOLLOWER' || effect.targetType === 'SELECT_ENEMY_OR_LEADER';
+    const enemyPlayer = state.players[playerId === 'p1' ? 'p2' : 'p1'];
+    const board = enemy ? enemyPlayer.board : state.players[playerId].board;
     const cardOf = (id: string) => board.find(c => c?.instanceId === id) as BoardCard;
-    const score = (c: BoardCard) => enemy
-        ? (c.currentAttack || 0) * 2 + (c.currentHealth || 0) + (c.passiveAbilities?.includes('BANE') ? 10 : 0) + (c.passiveAbilities?.includes('DOUBLE_ATTACK') ? 5 : 0)
-        : allyScore ? allyScore(c) : (c.currentAttack || 0) + (c.currentHealth || 0);
-    const id = best ? [...candidates].sort((a, b) => score(cardOf(b)) - score(cardOf(a)))[0] : candidates[0];
+    const allies = state.players[playerId].board.filter(c => c && c.instanceId !== card.instanceId).length;
+    const activeDamageEffects = effects.filter(e =>
+        e.type === 'DAMAGE' &&
+        (e.conditions?.allyCount === undefined || allies >= e.conditions.allyCount)
+    );
+    const myGraveyard = state.players[playerId].graveyard.length;
+    const hits = activeDamageEffects.map(e =>
+        e.graveyardOverride && myGraveyard >= e.graveyardOverride.min ? e.graveyardOverride.value : (e.value || 0)
+    );
+    const scoreId = (id: string) => {
+        if (id === ENEMY_LEADER_TARGET_ID) {
+            if (hits.length > 0 && canHitsKillLeader(enemyPlayer, hits)) return 1000;
+            return enemyPlayer.hp <= 6 ? 14 : 6;
+        }
+        const c = cardOf(id);
+        if (!enemy) return allyScore ? allyScore(c) : (c.currentAttack || 0) + (c.currentHealth || 0);
+        if (c.immuneToEffects) return -100;
+        const kills = hits.length > 0 && canHitsKillFollower(c, hits);
+        return (kills ? 35 : 0) + (c.currentAttack || 0) * 2 + (c.currentHealth || 0) + (c.passiveAbilities?.includes('BANE') ? 10 : 0) + (c.passiveAbilities?.includes('DOUBLE_ATTACK') ? 5 : 0);
+    };
+    const id = best ? [...candidates].sort((a, b) => scoreId(b) - scoreId(a))[0] : candidates[0];
     return { targetId: id, targetIds: [id] };
 }

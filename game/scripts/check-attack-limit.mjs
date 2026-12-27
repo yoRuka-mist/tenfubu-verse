@@ -157,10 +157,10 @@ try {
 
     // --- 7. [ダブル]: 2 回まで。間に進化しても 3 回目は無い ---
     s = setup([boardCard('c_senka_knuckler', 'senka_1')]);
-    [s, dmg] = hitLeader(s, 'senka_1'); assert.equal(dmg, 3, 'ダブル 1 回目');
+    [s, dmg] = hitLeader(s, 'senka_1'); assert.equal(dmg, 2, 'ダブル 1 回目');
     s = resolveAll(gameReducer(s, { type: 'EVOLVE', playerId: 'p1', payload: { followerIndex: 0, useSep: false } }));
     assert.equal(find(s, 'senka_1').canAttack, true, '1 回しか殴っていないのでまだ攻撃できる');
-    [s, dmg] = hitLeader(s, 'senka_1'); assert.equal(dmg, 5, 'ダブル 2 回目（進化で +2）');
+    [s, dmg] = hitLeader(s, 'senka_1'); assert.equal(dmg, 4, 'ダブル 2 回目（進化で +2）');
     assert.equal(find(s, 'senka_1').canAttack, false);
     s = grantDirect(s, 'senka_1', 'SELF', 'RUSH');
     [s, dmg] = hitLeader(s, 'senka_1'); assert.equal(dmg, 0, 'ダブルでも 3 回目は殴れない');

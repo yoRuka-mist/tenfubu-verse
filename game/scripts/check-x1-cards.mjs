@@ -246,7 +246,7 @@ try {
     s = evolve(before, senka.instanceId, true);
     s = attack(s, senka.instanceId);
     s = attack(s, senka.instanceId);
-    assert.equal(20 - s.players.p2.hp, 12, '超進化した盞華のダブル攻撃 6+6 = 12 点まで（21 点の即死は出ない）');
+    assert.equal(20 - s.players.p2.hp, 10, '超進化した盞華のダブル攻撃 5+5 = 10 点まで（21 点の即死は出ない）');
 
     // ===== 5. M5 ナックラーにする（〈師範〉白ツバキ） =====
     h = handCard('x1_white_tsubaki_shihan');

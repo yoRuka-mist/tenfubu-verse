@@ -22,6 +22,7 @@ export const CARD_FX_OVERRIDES: Readonly<Record<string, AttackFxId>> = {
     TOKEN_FLICKER_JAB: 'RAPID_PUNCH',     // フリッカージャブ / IMPACT / ジャブの連打
     TOKEN_QUAKE_HOWLING: 'STOMP',         // クエイクハウリング / IMPACT / 地震（全体）
     s_knuckle_four: 'RAPID_PUNCH',        // ナックル・フォー / IMPACT / 4 人の拳
+    s_meteor_fist: 'METEOR_FIST',         // メテオフィスト / IMPACT / 天から降る橙の拳
     c_potechi: 'SNIPE',                   // ぽてち / SHOT / 屋上でライフル
 
     // あじゃ
