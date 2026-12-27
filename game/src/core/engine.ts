@@ -1089,7 +1089,6 @@ export const MOCK_CARDS: Card[] = [
         description: '[突進]\n手札で働く：相手のフォロワーが破壊された時、このカードのコストを-1する。',
         passiveAbilities: ['RUSH'],
         imageUrl: '/cards/irakuma.png',
-        evolvedImageUrl: '/cards/irakuma_2.png',
         attackEffectType: 'IMPACT',
         handEffect: {
             trigger: 'ON_ENEMY_FOLLOWER_DESTROY',
