@@ -2,7 +2,7 @@ import type { AbilityEffect, Card, Player } from './types';
 
 const team = ['c_yuki', 'c_shieko', 'c_white_tsubaki'];
 const summon = (targetCardId: string): AbilityEffect => ({ type: 'SUMMON_CARD', targetCardId });
-const fullTeam = ['c_tenmuho_senka', ...team];
+const knuckleFourRelated = ['c_tenmuho_senka', 'c_shieko', 's_meteor_fist'];
 
 const options: NonNullable<Card['playChoices']> = [
     {
@@ -14,8 +14,13 @@ const options: NonNullable<Card['playChoices']> = [
         ]
     },
     {
-        text: '「〈てんむほ〉盞華」「ユキ」「しゑこ」「白ツバキ」を1体ずつ自分の場に出す。',
-        effects: fullTeam.map(summon)
+        text: '「〈てんむほ〉盞華」「しゑこ」を1体ずつ自分の場に出す。「メテオフィスト」を1枚手札に加える。超進化権を1回復する。',
+        effects: [
+            summon('c_tenmuho_senka'),
+            summon('c_shieko'),
+            { type: 'GENERATE_CARD', targetCardId: 's_meteor_fist' },
+            { type: 'RECOVER_SEP', value: 1 }
+        ]
     }
 ];
 
@@ -24,7 +29,7 @@ export const KNUCKLE_FOUR: Card = {
     description: '次のうち1つを選んで発動する。\n① ' + options[0].text + '\n② ' + options[1].text,
     flavorText: '集まれ！ナックル・フォー！',
     imageUrl: '/cards/knucklefour.png', attackEffectType: 'IMPACT',
-    relatedCards: fullTeam, playChoices: options
+    relatedCards: knuckleFourRelated, playChoices: options
 };
 
 // 返す番号はプレイヤーに表示する番号と同じ。山切れ、相手の盤面と自分の空き枠を考慮。

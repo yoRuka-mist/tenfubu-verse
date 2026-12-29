@@ -87,10 +87,73 @@ try {
     s = play(s,'s_knuckle_four',{choice:1});
     assert.equal(s.players.p1.hp,16); assert.equal(s.players.p1.hand.length,4);
     assert.equal(s.players.p1.board.length,0); assert.equal(s.players.p2.board.length,1);
-    s = play(setup(),'s_knuckle_four',{choice:2});
-    assert.equal(s.players.p1.hp,12); assert.equal(s.players.p1.pp,0); assert.equal(s.players.p1.hand.length,0);
-    assert.deepEqual(s.players.p1.board.map(c=>c.defId), ['c_tenmuho_senka','c_yuki','c_shieko','c_white_tsubaki']);
-    assert.deepEqual(stats(s.players.p1.board[0]),[7,6,6]);
+    s = setup();
+    s.players.p1.sep = 0;
+    s = play(s,'s_knuckle_four',{choice:2});
+    assert.equal(s.players.p1.hp,12); assert.equal(s.players.p1.pp,0);
+    assert.deepEqual(s.players.p1.board.map(c=>c.defId), ['c_tenmuho_senka','c_shieko']);
+    assert.deepEqual(stats(s.players.p1.board[0]),[3,2,2], '空盤面なので〈てんむほ〉盞華は連携2未達');
+    assert.deepEqual(stats(s.players.p1.board[1]),[2,1,1], 'しゑこ');
+    assert.equal(s.players.p1.hand.length, 1, 'メテオフィストを1枚手札に加える');
+    assert.equal(s.players.p1.hand[0].defId, 's_meteor_fist');
+    assert.equal(s.players.p1.sep, 1, '超進化権を 0→1 に回復');
+    const kfDef = getCardDefinition('s_knuckle_four');
+    assert.deepEqual(kfDef.relatedCards, ['c_tenmuho_senka','c_shieko','s_meteor_fist']);
+    assert.ok(kfDef.description.includes('「〈てんむほ〉盞華」「しゑこ」を1体ずつ自分の場に出す。「メテオフィスト」を1枚手札に加える。超進化権を1回復する。'));
+    // その場で場に出た〈てんむほ〉盞華を回復した超進化権で超進化できる
+    const kfSup = evolve(s, true, { targetId: s.players.p1.board[1].instanceId });
+    assert.equal(kfSup.players.p1.sep, 0, '回復した超進化権を消費');
+    assert.equal(kfSup.players.p1.board[0].hasEvolved, true, '〈てんむほ〉盞華を超進化できた');
+    // 超進化権の上限 2 を超えない（1→2、2→2）
+    for (const [startSep, expectedSep] of [[1, 2], [2, 2]]) {
+        const tmp = setup();
+        tmp.players.p1.sep = startSep;
+        const after = play(tmp, 's_knuckle_four', { choice: 2 });
+        assert.equal(after.players.p1.sep, expectedSep, `SEP ${startSep}→${expectedSep}`);
+    }
+    // 天下布舞・ファイナルキャノン: 相手リーダーの体力を5にする（最大値は変えない）
+    {
+        const fcDef = getCardDefinition('s_final_cannon');
+        assert.equal(fcDef.description, '相手のリーダーの体力を5にする。');
+        let fc = setup();
+        fc.players.p2.hp = 20; fc.players.p2.maxHp = 20;
+        fc = play(fc, 's_final_cannon');
+        assert.equal(fc.players.p2.hp, 5, '20→5');
+        assert.equal(fc.players.p2.maxHp, 20, '最大体力は20のまま');
+        // 回復できる（大盛りごはん +3 → 8）
+        const riceHeal = hand('TOKEN_OOMORI_RICE');
+        fc.players.p2.hand = [riceHeal]; fc.players.p2.pp = 0; fc.activePlayerId = 'p2';
+        fc = drain(gameReducer(fc, { type: 'PLAY_CARD', playerId: 'p2', payload: { cardIndex: 0, instanceId: riceHeal.instanceId } }));
+        assert.equal(fc.players.p2.hp, 8, '最大値20なので回復できる');
+        // 最大値10の相手にも5になる（最大値は10のまま）
+        let fc10 = setup();
+        fc10.players.p2.hp = 10; fc10.players.p2.maxHp = 10;
+        fc10 = play(fc10, 's_final_cannon');
+        assert.equal(fc10.players.p2.hp, 5);
+        assert.equal(fc10.players.p2.maxHp, 10);
+        // 体力3の相手は5になり、回復扱い（ON_LEADER_HEAL）にはならない
+        let fcLow = setup();
+        fcLow.players.p2.hp = 3; fcLow.players.p2.maxHp = 20;
+        const healWatcher = {
+            ...unit('c_yuki'),
+            id: 'test_heal_watcher',
+            instanceId: 'hw_1',
+            triggers: [{ trigger: 'ON_LEADER_HEAL', effects: [{ type: 'BUFF_STATS', value: 1, value2: 1, targetType: 'ALL_FOLLOWERS' }] }],
+        };
+        fcLow.players.p2.board = [healWatcher];
+        fcLow = play(fcLow, 's_final_cannon');
+        assert.equal(fcLow.players.p2.hp, 5);
+        assert.equal(fcLow.players.p2.maxHp, 20);
+        assert.equal(fcLow.players.p2.board[0].currentAttack, healWatcher.attack, 'ON_LEADER_HEAL を誘発しない');
+        // ゴッドあじゃ（攻撃力7）で相手HP20からファイナルキャノン→とどめ
+        let fcLethal = setup();
+        fcLethal.players.p1.board = [unit('c_god_aja')];
+        fcLethal.players.p2.hp = 20; fcLethal.players.p2.maxHp = 20;
+        fcLethal = play(fcLethal, 's_final_cannon');
+        fcLethal = drain(gameReducer(fcLethal, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: 0, targetIndex: -1, targetIsLeader: true } }));
+        assert.equal(fcLethal.players.p2.hp, -2, '5 - 7 = -2');
+        assert.equal(fcLethal.winnerId, 'p1');
+    }
     s.players.p1.board.length=1;
     s = play(s,'s_joint_training');
     assert.deepEqual(stats(s.players.p1.board[0]),[7,6,6]);

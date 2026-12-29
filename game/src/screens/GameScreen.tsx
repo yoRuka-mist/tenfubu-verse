@@ -4300,7 +4300,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const isDestroyEffect = current.effect.type === 'DESTROY' || current.effect.type === 'RANDOM_DESTROY';
             const isHealEffect = current.effect.type === 'HEAL_LEADER';
             const isSetHpEffect = current.effect.type === 'RANDOM_SET_HP';
-            const isSetMaxHpEffect = current.effect.type === 'SET_MAX_HP';
+            const isSetMaxHpEffect = current.effect.type === 'SET_MAX_HP' ||
+                (current.effect.type === 'SET_LEADER_HP' && current.effect.targetType === 'OPPONENT');
             const isBounceEffect = current.effect.type === 'RETURN_TO_HAND';
             const isSummonEffect = current.effect.type === 'SUMMON_CARD' || current.effect.type === 'SUMMON_CARD_RUSH';
             const isSummonBuffedEffect = current.effect.type === 'VISUAL_BUFF_ONLY';
@@ -6999,7 +7000,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         const needDamage = Math.max(0, playerHp - currentDamage);
                         // Cards that directly push face damage are prioritized around 9/10T
                         if (defIdOf(card) === 'c_senka_knuckler') score += Math.round(148 * aiPolicy.faceBias);
-                        if (defIdOf(card) === 's_final_cannon') score += Math.round(218 * aiPolicy.faceBias);
+                        if (defIdOf(card) === 's_final_cannon' && playerHp > 5) score += Math.round(218 * aiPolicy.faceBias);
                         if (card.passiveAbilities?.includes('STORM')) score += Math.round(64 * aiPolicy.faceBias);
                         if (needDamage <= (card.attack || 0) * (card.passiveAbilities?.includes('DOUBLE_ATTACK') ? 2 : 1)) {
                             score += Math.round(170 * aiPolicy.faceBias);
@@ -7444,6 +7445,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         .map((c, i) => ({ ...c, originalIndex: i }))
                         .filter(c => canPlayCard(state, opponentPlayerId, c))
                         .filter(c => !(needsAllyOnly(c) && aiBoard.length === 0)) // 味方がいないと空振りするスペルは出さない
+                        .filter(c => defIdOf(c) !== 's_final_cannon' || state.players[currentPlayerId].hp > 5) // 相手体力5以下では回復・浪費になるため出さない
                         .filter(c => {
                             const trade = allyEnemyDestroyTradeValue(state, opponentPlayerId, c);
                             return trade === null || trade >= 0;

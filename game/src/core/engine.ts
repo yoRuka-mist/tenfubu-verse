@@ -55,12 +55,12 @@ export const MOCK_CARDS: Card[] = [
     },
     {
         id: 's_final_cannon', name: '天下布舞・ファイナルキャノン', cost: 10, type: 'SPELL',
-        description: '相手のリーダーの最大体力を1にする。',
+        description: '相手のリーダーの体力を5にする。',
         flavorText: '盞華「では皆さん、自分が"天下布舞～"って言ったら、その後に続いて"ファイナルキャノン！"と大きな声で言ってください。その後、地球へ向けてファイナルキャノンを発射してください。」',
         imageUrl: '/cards/final_cannon.png',
         triggers: [{
             trigger: 'FANFARE', effects: [
-                { type: 'SET_MAX_HP', value: 1, targetType: 'OPPONENT' }
+                { type: 'SET_LEADER_HP', value: 5, targetType: 'OPPONENT' }
             ]
         }]
     },
@@ -3147,6 +3147,18 @@ function processSingleEffect(
             const player = newState.players[sourcePlayerId];
             player.pp = Math.min(player.maxPp, player.pp + amount);
             newState.logs.push(`${player.name} のPPが ${amount} 回復した`);
+            break;
+        }
+        case 'RECOVER_SEP': {
+            // 超進化権（SEP）回復（上限2）
+            const amount = effect.value || 1;
+            const player = newState.players[sourcePlayerId];
+            const before = player.sep;
+            player.sep = Math.min(2, player.sep + amount);
+            const recovered = player.sep - before;
+            if (recovered > 0) {
+                newState.logs.push(`${player.name} の超進化権が ${recovered} 回復した`);
+            }
             break;
         }
         case 'DRAW_UNTIL': {

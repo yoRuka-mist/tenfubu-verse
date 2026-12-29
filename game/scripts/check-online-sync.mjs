@@ -38,7 +38,7 @@ try {
         spectatorView, SpectatorFxQueue,
     } = E;
 
-    assert.equal(PROTOCOL_VERSION, 4, 'PROTOCOL_VERSION must be 4');
+    assert.equal(PROTOCOL_VERSION, 5, 'PROTOCOL_VERSION must be 5');
 
     let seqId = 0;
     const wire = v => unpack(pack(v));
@@ -185,16 +185,37 @@ try {
         assert.deepEqual(fq.release(2), ['e1', 'e2']);
     }
 
-    // 5) s_knuckle_four choice 1 / 2 と s_genei_jin + s_delete_data + c_god_aja 耐性
+    // 5) s_knuckle_four choice 1 / 2 と s_final_cannon と s_genei_jin + s_delete_data + c_god_aja 耐性
     {
         for (const choice of [1, 2]) {
             const p = makePair('SENKA', 'AJA', 9);
             const kf = card('s_knuckle_four');
             p.host.players.p1.hand = [kf];
+            p.host.players.p1.sep = 0;
             p.guest = wire(p.host);
             applyBoth(p, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: kf.instanceId, choice } });
             if (choice === 1) assert.equal(p.host.players.p1.hand.length, 4, 'knuckle four choice 1 draws 4');
-            else assert.equal(p.host.players.p1.board.filter(Boolean).length, 4, 'knuckle four choice 2 summons 4');
+            else {
+                assert.equal(p.host.players.p1.board.filter(Boolean).length, 2, 'knuckle four choice 2 summons 2');
+                assert.equal(p.host.players.p1.hand[0]?.defId, 's_meteor_fist', 'knuckle four choice 2 adds meteor fist');
+                assert.equal(p.host.players.p1.sep, 1, 'knuckle four choice 2 recovers 1 sep');
+                assert.equal(p.guest.players.p1.sep, 1, 'guest sep matches host');
+                assert.equal(p.guest.players.p1.hand[0]?.defId, 's_meteor_fist', 'guest hand matches host');
+            }
+        }
+        {
+            const p = makePair('AJA', 'SENKA', 11);
+            const fc = card('s_final_cannon');
+            p.host.players.p1.hand = [fc];
+            p.host.players.p1.pp = 10;
+            p.host.players.p2.hp = 20;
+            p.host.players.p2.maxHp = 20;
+            p.guest = wire(p.host);
+            applyBoth(p, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: fc.instanceId } });
+            assert.equal(p.host.players.p2.hp, 5, 'final cannon sets opponent hp to 5');
+            assert.equal(p.host.players.p2.maxHp, 20, 'final cannon keeps opponent maxHp 20');
+            assert.equal(p.guest.players.p2.hp, 5, 'guest hp matches host');
+            assert.equal(p.guest.players.p2.maxHp, 20, 'guest maxHp matches host');
         }
         const p = makePair('AJA', 'GENEI', 10);
         const god = unit('c_god_aja', { immuneToEffects: true });

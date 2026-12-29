@@ -29,7 +29,7 @@ export type EffectType =
     | 'SET_MAX_HP' | 'SET_LEADER_HP' // 最大体力を N に（targetType OPPONENT・SELF）、リーダーの体力を N に（幻影の陣）
     | 'HEAL_LEADER' | 'HEAL_FOLLOWER' | 'BUFF_STATS' | 'GENERATE_CARD' | 'COST_REDUCTION' | 'CUSTOM' | 'RANDOM_SET_HP'
     | 'REDUCE_HAND_COST' | 'GRANT_LEADER_DAMAGE_SHIELD' | 'VISUAL_BUFF_ONLY'
-    | 'RETURN_TO_HAND_SELF' | 'PP_RESTORE' | 'DRAW_UNTIL' | 'REDUCE_ALL_HAND_COST' | 'TRANSFORM' | 'GRANT_LEADER_EFFECT' | 'COMBO_BUFF_SELF' | 'RANDOM_DAMAGE_BY_HAND' // つぶまるデッキ用: バウンス(自), PP回復, N枚までドロー, 全手札コスト減, 変化, リーダー効果付与, コンボバフ, 手札枚数分ランダムダメージ
+    | 'RETURN_TO_HAND_SELF' | 'PP_RESTORE' | 'RECOVER_SEP' | 'DRAW_UNTIL' | 'REDUCE_ALL_HAND_COST' | 'TRANSFORM' | 'GRANT_LEADER_EFFECT' | 'COMBO_BUFF_SELF' | 'RANDOM_DAMAGE_BY_HAND' // つぶまるデッキ用: バウンス(自), PP回復, 超進化権回復(上限2), N枚までドロー, 全手札コスト減, 変化, リーダー効果付与, コンボバフ, 手札枚数分ランダムダメージ
     | 'GRANT_TAG'; // 場の味方にタグ（ナックラー等）を付ける
 
 export interface AbilityEffect {
