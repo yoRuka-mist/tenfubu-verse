@@ -1,0 +1,420 @@
+/* ゴージャスUI（v2/battle-ux 承認素材）共通スタイル */
+
+.g-badge {
+    position: relative;
+    display: inline-block;
+    flex: none;
+    line-height: 0;
+    user-select: none;
+    pointer-events: none;
+}
+
+.g-badge > img,
+.g-badge > svg {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.g-badge > img {
+    object-fit: contain;
+    pointer-events: none;
+    -webkit-user-drag: none;
+    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.75));
+}
+
+.g-badge > svg {
+    overflow: visible;
+    pointer-events: none;
+}
+
+.g-badge text {
+    font-family: "Yu Mincho", "游明朝", "Hiragino Mincho ProN", serif;
+    font-weight: 900;
+    paint-order: stroke fill;
+}
+
+.g-stat text {
+    fill: #fff8ea;
+    stroke: rgba(5, 6, 12, 0.92);
+    stroke-width: 5px;
+    stroke-linejoin: round;
+}
+
+.g-stat.is-buff text {
+    fill: #faf089;
+}
+
+.g-stat.is-hurt text {
+    fill: #fc8181;
+}
+
+.g-cost > img {
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.82));
+}
+
+.g-cost > img.g-cost-bad {
+    filter: hue-rotate(-140deg) saturate(1.6) brightness(1.9) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.82));
+}
+
+.g-cost text {
+    fill: #fff8ea;
+    stroke: rgba(4, 10, 8, 0.88);
+    stroke-width: 5.5px;
+    stroke-linejoin: round;
+}
+
+.g-cost.is-short text {
+    fill: #ffe3e3;
+    stroke: rgba(36, 4, 6, 0.92);
+}
+
+/* リーダー体力アイコン（王冠と月桂樹の紅玉） */
+.g-leader-hp {
+    position: relative;
+    pointer-events: none;
+    user-select: none;
+}
+
+.g-leader-hp > img {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    -webkit-user-drag: none;
+    filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.72));
+}
+
+.g-leader-hp-num {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.g-leader-hp-num > svg {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.g-leader-hp-num text {
+    font-family: "Yu Mincho", "游明朝", "Hiragino Mincho ProN", serif;
+    font-weight: 900;
+    fill: #fff8ea;
+    stroke: rgba(60, 4, 8, 0.92);
+    stroke-width: 2.2px;
+    stroke-linejoin: round;
+    paint-order: stroke fill;
+    /* 上下左右均等の放射影のみ（下ずらし影だと数字が下に沈んで見えるため） */
+    filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.85));
+}
+
+/* リーダー枠（ノーマル漆＆真鍮枠） */
+.g-leader-frame {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    transition: filter 0.3s ease, opacity 0.5s ease;
+    filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
+}
+
+.g-leader-frame.is-my-turn {
+    filter: drop-shadow(0 0 10px rgba(99, 179, 237, 0.55)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
+}
+
+.g-leader-frame.is-targetable {
+    filter: drop-shadow(0 0 14px rgba(245, 101, 101, 0.88)) drop-shadow(0 0 26px rgba(245, 101, 101, 0.45));
+}
+
+.g-leader-frame.is-aura-cyan {
+    filter: drop-shadow(0 0 14px rgba(103, 232, 249, 0.72)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
+}
+
+.g-leader-frame.is-aura-green {
+    filter: drop-shadow(0 0 14px rgba(72, 187, 120, 0.72)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
+}
+
+/* 漆＆金の HUD プレート（手札・墓地・コンボ） */
+.g-hud-plate {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.36em;
+    border-radius: 8px;
+    color: #e9dcb6;
+    font-family: "Yu Mincho", "游明朝", "Hiragino Mincho ProN", serif;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+    background: linear-gradient(180deg, #1d2438 0%, #0c101b 100%);
+    box-shadow:
+        inset 0 0 0 1.5px rgba(214, 178, 94, 0.76),
+        inset 0 0 0 3.5px rgba(10, 13, 22, 0.9),
+        inset 0 0 0 4.5px rgba(214, 178, 94, 0.25),
+        0 4px 10px rgba(0, 0, 0, 0.6);
+}
+
+.g-hud-plate b {
+    font-weight: 900;
+    font-size: 1.18em;
+    line-height: 1;
+    color: #f6e05e;
+    text-shadow: 0 0 8px rgba(246, 224, 94, 0.35);
+}
+
+.g-hud-plate svg {
+    width: 1.05em;
+    height: 1.05em;
+    flex: none;
+}
+
+/* 漆＆金のヘルプ「？」丸ボタン */
+.g-help-btn {
+    border: none;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+    font-family: "Yu Mincho", "游明朝", "Hiragino Mincho ProN", serif;
+    font-weight: 900;
+    color: #f6e05e;
+    text-shadow: 0 0 10px rgba(246, 224, 94, 0.42);
+    background: radial-gradient(circle at 40% 30%, #26304d 0%, #0d1220 75%);
+    box-shadow:
+        inset 0 0 0 2px rgba(214, 178, 94, 0.82),
+        inset 0 0 0 4.5px rgba(10, 13, 22, 0.9),
+        inset 0 0 0 5.5px rgba(214, 178, 94, 0.3),
+        0 4px 10px rgba(0, 0, 0, 0.62);
+    transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.g-help-btn:hover {
+    transform: scale(1.08);
+    filter: brightness(1.12);
+    box-shadow:
+        inset 0 0 0 2px rgba(246, 224, 94, 0.95),
+        inset 0 0 0 4.5px rgba(10, 13, 22, 0.9),
+        inset 0 0 0 5.5px rgba(246, 224, 94, 0.4),
+        0 0 16px rgba(246, 224, 94, 0.45);
+}
+
+/* 焦げ茶漆＆金の「PP ＋1」プレートボタン */
+.g-pp-plate {
+    border: none;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "Yu Mincho", "游明朝", "Hiragino Mincho ProN", serif;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    color: #f6e05e;
+    text-shadow: 0 0 8px rgba(246, 224, 94, 0.35);
+    background: linear-gradient(180deg, #4a3413 0%, #20160a 100%);
+    box-shadow:
+        inset 0 0 0 1.5px rgba(246, 224, 94, 0.86),
+        inset 0 0 0 4px rgba(26, 17, 6, 0.9),
+        inset 0 0 0 5px rgba(246, 224, 94, 0.3),
+        0 4px 10px rgba(0, 0, 0, 0.6),
+        0 0 14px rgba(246, 190, 60, 0.25);
+    transition: transform 0.2s ease, box-shadow 0.25s ease, filter 0.25s ease, opacity 0.25s ease;
+}
+
+.g-pp-plate:hover:not(:disabled) {
+    transform: scale(1.03);
+    filter: brightness(1.1);
+}
+
+.g-pp-plate.is-active {
+    color: #fff8dc;
+    text-shadow: 0 0 10px rgba(255, 224, 130, 0.7);
+    background: linear-gradient(180deg, #9c5b15 0%, #4b2608 100%);
+    box-shadow:
+        inset 0 0 0 2px rgba(255, 232, 148, 0.96),
+        inset 0 0 0 4.5px rgba(48, 22, 4, 0.9),
+        0 0 20px rgba(246, 173, 85, 0.72),
+        0 4px 10px rgba(0, 0, 0, 0.6);
+}
+
+.g-pp-plate.is-disabled {
+    color: #8b93a7;
+    text-shadow: none;
+    background: linear-gradient(180deg, #252b3b 0%, #121622 100%);
+    box-shadow:
+        inset 0 0 0 1.5px rgba(139, 147, 167, 0.4),
+        inset 0 0 0 4px rgba(10, 13, 22, 0.9),
+        0 4px 10px rgba(0, 0, 0, 0.5);
+}
+
+/* ターン終了の東洋風魔法陣 */
+.g-turn-circle {
+    position: relative;
+    user-select: none;
+}
+
+.g-turn-circle svg.g-turn-svg {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    overflow: visible;
+    pointer-events: none;
+}
+
+.g-turn-circle .g-turn-body {
+    transform-origin: 125px 125px;
+    transition: transform 0.14s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+
+.g-turn-circle.is-pressed .g-turn-body {
+    transform: scale(0.91);
+    transition: transform 0.08s cubic-bezier(0.6, 0, 0.9, 0.3);
+}
+
+.g-turn-circle .g-turn-glyph .g-turn-gi rect {
+    fill: #46557e;
+    transition: fill 0.26s ease;
+}
+
+.g-turn-circle .g-turn-glyph .g-turn-gi {
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+.g-turn-circle .g-turn-glyph.is-on .g-turn-gi {
+    filter: drop-shadow(0 0 3px #ffb020) drop-shadow(0 0 7px rgba(255, 170, 40, 0.78));
+    animation: gTurnGlyphPop 0.26s cubic-bezier(0.6, 0, 0.9, 0.3) both;
+}
+
+.g-turn-circle .g-turn-glyph.is-on .g-turn-gi rect {
+    fill: #ffe9a6;
+}
+
+.g-turn-circle .g-turn-glyph.is-on.is-red .g-turn-gi {
+    filter: drop-shadow(0 0 3px #ff4a2a) drop-shadow(0 0 8px rgba(255, 60, 30, 0.88));
+}
+
+.g-turn-circle .g-turn-glyph.is-on.is-red .g-turn-gi rect {
+    fill: #ffd0c0;
+}
+
+.g-turn-circle .g-turn-mark {
+    opacity: 0.26;
+    transition: opacity 0.25s ease;
+}
+
+.g-turn-circle.is-off .g-turn-mark {
+    opacity: 0.16;
+}
+
+.g-turn-circle .g-turn-label {
+    font-family: "Yu Mincho", "游明朝", "Hiragino Mincho ProN", serif;
+    font-weight: 900;
+    font-size: 34px;
+    fill: #fff6dc;
+    text-anchor: middle;
+    letter-spacing: 0.08em;
+    filter: drop-shadow(0 2px 0 #060a18) drop-shadow(0 0 8px rgba(120, 170, 255, 0.6));
+}
+
+.g-turn-circle.is-off .g-turn-label {
+    fill: #8d9ab8;
+    font-size: 24px;
+    filter: drop-shadow(0 2px 0 #060a18);
+}
+
+.g-turn-circle.is-busy .g-turn-label {
+    fill: #f0e4ff;
+    font-size: 24px;
+}
+
+.g-turn-circle.is-off .g-turn-disc {
+    filter: saturate(0.32) brightness(0.62);
+}
+
+.g-turn-circle .g-turn-lat {
+    transform-origin: 125px 125px;
+    animation: gTurnSpin 60s linear infinite;
+}
+
+.g-turn-circle .g-turn-lat2 {
+    transform-origin: 125px 125px;
+    animation: gTurnSpin 40s linear infinite reverse;
+}
+
+.g-turn-circle.is-urgent .g-turn-lat {
+    animation-duration: 12s;
+}
+
+.g-turn-circle.is-urgent .g-turn-lat2 {
+    animation-duration: 8s;
+}
+
+.g-turn-circle .g-turn-warn {
+    opacity: 0;
+}
+
+.g-turn-circle.is-urgent .g-turn-warn {
+    animation: gTurnUrgent 1s ease-in-out infinite;
+}
+
+.g-turn-circle.is-urgent-shake .g-turn-svg {
+    animation: gTurnShake 0.14s ease-in-out infinite;
+}
+
+.g-turn-circle.is-light .g-turn-lat,
+.g-turn-circle.is-light .g-turn-lat2,
+.g-turn-circle.is-light .g-turn-glyph.is-on .g-turn-gi {
+    animation: none;
+}
+
+.g-turn-circle.is-light .g-turn-glyph.is-on .g-turn-gi {
+    filter: none;
+}
+
+@keyframes gTurnSpin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes gTurnUrgent {
+    0%, 100% { opacity: 0.12; }
+    50% { opacity: 0.56; }
+}
+
+@keyframes gTurnGlyphPop {
+    0% { transform: scale(1.65); opacity: 0.5; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes gTurnShake {
+    0%, 100% { transform: translate(-50%, -50%) translate(0, 0); }
+    25% { transform: translate(-50%, -50%) translate(1.5px, -1.5px); }
+    50% { transform: translate(-50%, -50%) translate(-1.5px, 1.5px); }
+    75% { transform: translate(-50%, -50%) translate(1.5px, 1px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .g-turn-circle .g-turn-lat,
+    .g-turn-circle .g-turn-lat2,
+    .g-turn-circle.is-urgent .g-turn-warn,
+    .g-turn-circle.is-urgent-shake .g-turn-svg,
+    .g-turn-circle .g-turn-glyph.is-on .g-turn-gi {
+        animation: none !important;
+    }
+    .g-turn-circle.is-urgent .g-turn-warn {
+        opacity: 0.34;
+    }
+}

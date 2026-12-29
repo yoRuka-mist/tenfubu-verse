@@ -4,6 +4,7 @@ import { getDeckLimit, type DeckList } from '../core/engine';
 import { DECK_SIZE, tagLabel } from '../core/cardPool';
 import { deleteDeck, saveDeckDraft, DECK_NAME_MAX } from '../core/deckStorage';
 import { CardViewer } from '../components/CardViewer';
+import { CostBadge, StatBadge } from '../components/GorgeousBadges';
 import { renderEffectText, KeywordNotes } from '../components/EffectText';
 import { CLASS_INFO, assetUrl, isPhoneLayout, useV2Rem } from '../ui/classInfo';
 import { canAdd, cardById, countsFromList, fitDeckToRules, cardImage, isClassCard, isExpansion, isRestricted, poolFor, sortedEntries, summarize } from '../ui/deckUtil';
@@ -307,7 +308,7 @@ export const DeckBuilderScreen: React.FC<{
                     {shown && <>
                         <div className="art">
                             <img key={`${shown.id}${evolved}`} onClick={() => setViewing(true)} src={assetUrl(evolved && evolvedUrl ? resolveCardArt(evolvedUrl) : cardImage(shown))} alt="" draggable={false} />
-                            <div className="v-cost">{shown.cost}</div>
+                            <div className="v-cost"><CostBadge value={shown.cost} fill /></div>
                             {evolvedUrl && (
                                 <div className="evo">
                                     <button type="button" className={evolved ? '' : 'on'} onClick={() => setEvolved(false)}>通常</button>
@@ -315,8 +316,8 @@ export const DeckBuilderScreen: React.FC<{
                                 </div>
                             )}
                             {shown.type === 'FOLLOWER' && <>
-                                <div className="v-stat atk">{shown.attack}</div>
-                                <div className="v-stat hp">{shown.health}</div>
+                                <div className="v-stat atk"><StatBadge kind="atk" value={shown.attack} fill /></div>
+                                <div className="v-stat hp"><StatBadge kind="def" value={shown.health} fill /></div>
                             </>}
                             <button type="button" className="v-btn big" onClick={() => setViewing(true)}><Icon name="expand" />拡大</button>
                             {pinButton}
@@ -388,14 +389,14 @@ export const DeckBuilderScreen: React.FC<{
                                         style={{ '--c': isClassCard(card.id) ? info.color : '#b9b2a5' } as React.CSSProperties}
                                         {...cardHandlers(card)}>
                                         <img src={assetUrl(cardImage(card))} alt="" loading="lazy" draggable={false} />
-                                        <div className="v-cost">{card.cost}</div>
+                                        <div className="v-cost"><CostBadge value={card.cost} fill /></div>
                                         {isExpansion(card) && <div className="ex">拡張</div>}
                                         <div className="have">{pips(limit, have, false)}</div>
                                         <button type="button" className={`out${have > 0 ? ' on' : ''}`} aria-label={`${card.name}を 1 枚抜く`} onClick={event => onMinus(event, card)}><Icon name="minus" /></button>
                                         <button type="button" className="zoom" aria-label={`${card.name}を拡大して見る`} title="詳細・拡大" onClick={event => onZoom(event, card)}><Icon name="expand" /></button>
                                         {limit === 1 && <div className="lk"><Icon name="lock" /></div>}
                                         {card.type === 'FOLLOWER'
-                                            ? <><div className="v-stat atk">{card.attack}</div><div className="v-stat hp">{card.health}</div></>
+                                            ? <><div className="v-stat atk"><StatBadge kind="atk" value={card.attack} fill /></div><div className="v-stat hp"><StatBadge kind="def" value={card.health} fill /></div></>
                                             : <div className="spell">スペル</div>}
                                         <div className="nm">{card.name}</div>
                                     </div>
@@ -428,7 +429,7 @@ export const DeckBuilderScreen: React.FC<{
                                     select(card.id);
                                 }}>
                                 <div className="th" style={{ backgroundImage: `url(${assetUrl(cardImage(card))})` }} />
-                                <div className="v-cost">{card.cost}</div>
+                                <div className="v-cost"><CostBadge value={card.cost} fill /></div>
                                 <div className="nm">{card.name}</div>
                                 {isRestricted(card.id, cls) && <Icon name="lock" className="lk" />}
                                 <div className="n t"><span key={count}>×{count}</span></div>

@@ -2,6 +2,7 @@ import React from 'react';
 import { Card as CardType } from '../core/types';
 import './Card.css';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
+import { CostBadge, StatBadge, statNumDy } from './GorgeousBadges';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
 const getAssetUrl = (path: string): string => {
@@ -17,6 +18,7 @@ interface CardProps {
     style?: React.CSSProperties;
     isSelected?: boolean;
     isPlayable?: boolean;
+    isCostShort?: boolean;
     variant?: 'normal' | 'art-only' | 'mobile-hand';
     canAttack?: boolean; // For manual override if needed
     isOnBoard?: boolean; // New prop to distinguish Board vs Hand context
@@ -25,10 +27,11 @@ interface CardProps {
     className?: string; // For custom animations
     suppressPassives?: boolean; // Explicitly hide passive effects (for play animation etc)
     isMyTurn?: boolean; // Current player's turn?
+    isLightMode?: boolean; // 軽量モード時の描画負荷軽減
     scale?: number; // Scale factor for responsive sizing (default: 1)
 }
 
-export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, isPlayable, variant = 'normal', turnCount, isOnBoard, isSpecialSummoning, className, suppressPassives, isMyTurn, scale = 1 }) => {
+export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, isPlayable, isCostShort, variant = 'normal', turnCount, isOnBoard, isSpecialSummoning, className, suppressPassives, isMyTurn, isLightMode, scale = 1 }) => {
     // Determine stats to show
     const attack = 'currentAttack' in card ? (card as any).currentAttack : card.attack;
     const health = 'currentHealth' in card ? (card as any).currentHealth : card.health;
@@ -74,6 +77,9 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
     // 幻影の陣: 1度だけ体力1で耐える（GUTS_ONCE）・受けるダメージは最大で3（DAMAGE_CAP）。場では右上の印で見分ける
     const hasGutsOnce = abilities.includes('GUTS_ONCE');
     const hasDamageCap = abilities.includes('DAMAGE_CAP');
+    // 〈ゴッド〉あじゃ超進化: すべてのカード効果とダメージを無効化する無敵状態
+    const isDivineImmune = (card as any).immuneToEffects === true;
+    const showDivineImmune = Boolean(isOnBoard && isDivineImmune && !playSummonAnim && !suppressPassives);
     // hasBarrier: true if hasBarrier property is true, OR if passiveAbilities includes BARRIER and hasBarrier is not explicitly false
     // This ensures consistency when either property is set
     const hasBarrier = (card as any).hasBarrier === true ||
@@ -151,11 +157,10 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
     if (variant === 'mobile-hand') {
         const isSpell = card.type === 'SPELL';
         const topRadius = isSpell ? 16 : 6;
-        // Larger icons to utilize full card height (3 icons + gaps must fit in ~115px card)
-        const iconSize = 28 * scale;
-        const fontSize = 0.85 * scale;
-        // For Follower cards: 3 icons + 2 gaps = 28*3 + 6*2 = 96px fits well in 115px card
-        // For Spell cards: 1 icon = 28px, plenty of space
+        const costSize = 28 * scale;
+        const statSize = 30 * scale;
+        const atkState = isAttackBuffed ? 'buff' : 'normal';
+        const defState = isHealthBuffed ? 'buff' : isDamaged ? 'hurt' : 'normal';
 
         return (
             <div
@@ -191,50 +196,20 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
                 {/* Stats Column - Left Side, Vertical: Cost, Attack, Health */}
                 <div style={{
                     position: 'absolute',
-                    top: 3,
-                    left: 4,
+                    top: 3 * scale,
+                    left: 3 * scale,
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 2,
+                    alignItems: 'center',
+                    gap: 2 * scale,
                     zIndex: 10
                 }}>
-                    {/* Cost - thin border */}
-                    <div style={{
-                        width: iconSize, height: iconSize, borderRadius: '50%',
-                        background: '#48bb78', border: '1px solid rgba(255,255,255,0.8)',
-                        color: 'white', fontSize: `${fontSize}rem`, fontWeight: 900,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        boxShadow: '0 1px 3px rgba(0,0,0,0.6)'
-                    }}>
-                        {card.cost}
-                    </div>
-
-                    {/* Attack (Followers only) */}
+                    <CostBadge value={card.cost} size={costSize} isShort={isCostShort} />
                     {card.type === 'FOLLOWER' && (
-                        <div style={{
-                            width: iconSize, height: iconSize,
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            position: 'relative'
-                        }}>
-                            <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="none" style={{ position: 'absolute', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.8))' }}>
-                                <polygon points="12,2 22,22 2,22" fill="#4299e1" stroke="rgba(255,255,255,0.8)" strokeWidth="1" strokeLinejoin="round" />
-                            </svg>
-                            <span style={{ zIndex: 1, color: isAttackBuffed ? '#faf089' : 'white', fontWeight: 'bold', fontSize: `${fontSize}rem`, textShadow: '0 1px 2px black' }}>{attack}</span>
-                        </div>
+                        <StatBadge kind="atk" value={attack} size={statSize} state={atkState} />
                     )}
-
-                    {/* Health (Followers only) */}
                     {card.type === 'FOLLOWER' && (
-                        <div style={{
-                            width: iconSize, height: iconSize,
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            position: 'relative'
-                        }}>
-                            <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" style={{ position: 'absolute', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.8))' }}>
-                                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" fill="#c53030" stroke="rgba(255,255,255,0.8)" strokeWidth="1" />
-                            </svg>
-                            <span style={{ zIndex: 1, color: isHealthBuffed ? '#faf089' : isDamaged ? '#fc8181' : 'white', fontWeight: 'bold', fontSize: `${fontSize}rem`, textShadow: '0 1px 2px black' }}>{health}</span>
-                        </div>
+                        <StatBadge kind="def" value={health} size={statSize} state={defState} />
                     )}
                 </div>
             </div>
@@ -248,7 +223,7 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
     // --- Normal Variant (On Board / Hand) ---
     return (
         <div
-            className={`card card-container ${isReady ? 'ready' : ''} ${isOnBoard ? 'on-board' : ''} ${className || ''}`}
+            className={`card card-container ${isReady ? 'ready' : ''} ${isOnBoard ? 'on-board' : ''} ${showDivineImmune ? 'divine-immune' : ''} ${isLightMode ? 'divine-light' : ''} ${className || ''}`}
             style={{
                 width: 140, height: 200, // Default size
                 ...style,
@@ -261,7 +236,7 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
                 border: borderColor || (isPlayable ? '2px solid #48bb78' : undefined),
                 transition: 'transform 0.2s, box-shadow 0.2s',
                 display: 'flex', flexDirection: 'column',
-                background: '#1a202c', // Fallback bg
+                background: (isOnBoard && isDivineImmune) ? 'transparent' : '#1a202c', // Fallback bg (transparent for divine halo)
                 overflow: 'visible', // Allow effects to render outside card bounds
                 animation: playSummonAnim ? 'cardSummonAppear 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards' : style?.animation,
                 // 3D flip animation support - ALWAYS hide backface to prevent mirror image during rotation
@@ -272,6 +247,13 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
             }}
             onClick={onClick}
         >
+            {/* 〈ゴッド〉あじゃ 無敵時の背後回転後光（表示制御と呼吸アニメ要素を分離） */}
+            {isOnBoard && isDivineImmune && (
+                <div className="card-divine-halo-wrap" style={{ opacity: showDivineImmune ? 1 : 0 }}>
+                    <div className="card-divine-halo" />
+                </div>
+            )}
+
             {/* 1. Name Bar (Top, Thin) - Valid only when NOT on Board */}
             {!isOnBoard && (
                 <div style={{
@@ -292,7 +274,7 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
             )}
 
             {/* 2. Content Area (Contains image, cost, stats, and effects) */}
-            <div style={{ flex: 1, position: 'relative', width: '100%', background: '#2d3748', borderRadius: isOnBoard ? '8px' : '0 0 8px 8px', minHeight: 0 }}>
+            <div style={{ flex: 1, position: 'relative', zIndex: 1, width: '100%', background: '#2d3748', borderRadius: isOnBoard ? '8px' : '0 0 8px 8px', minHeight: 0 }}>
                 {/* 2a. Visual Content (Clipped) */}
                 <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden', borderRadius: isOnBoard ? '8px' : '0 0 8px 8px', zIndex: 1 }}>
                     {displayImageUrl ? (
@@ -311,70 +293,70 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
                         </div>
                     )}
 
+                    {/* 〈ゴッド〉あじゃ 無敵時の柔らかな光ベール */}
+                    {isOnBoard && isDivineImmune && (
+                        <div className="card-divine-veil" style={{ opacity: showDivineImmune ? 1 : 0 }} />
+                    )}
+
                     {/* Overlaid Description Gradient */}
                     <div style={{ position: 'absolute', bottom: 0, left: 0, width: '100%', height: 40, background: 'linear-gradient(to top, rgba(0,0,0,0.8), transparent)', pointerEvents: 'none', zIndex: 3 }} />
                 </div>
 
                 {/* 2b. Overlaid Cost (Not Clipped) - Valid only when NOT on Board */}
                 {!isOnBoard && (
-                    <div style={{
-                        position: 'absolute', top: 2 * scale, left: 2 * scale,
-                        width: 24 * scale, height: 24 * scale, borderRadius: '50%',
-                        background: '#48bb78', border: `${Math.max(1, 2 * scale)}px solid #fff`,
-                        color: 'white', fontSize: `${0.9 * scale}rem`, fontWeight: 900,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        boxShadow: '0 2px 4px rgba(0,0,0,0.5), inset 0 2px 5px rgba(255,255,255,0.3)',
-                        zIndex: 10
-                    }}>
-                        {card.cost}
-                    </div>
+                    <CostBadge
+                        value={card.cost}
+                        size={26 * scale}
+                        isShort={isCostShort}
+                        style={{
+                            position: 'absolute',
+                            top: 2 * scale,
+                            left: 2 * scale,
+                            zIndex: 10,
+                        }}
+                    />
                 )}
 
                 {/* 2c. Stats (Bottom Corners, Not Clipped) */}
-                {card.type === 'FOLLOWER' && (
-                    <>
-                        {/* Attack */}
-                        <div style={{
-                            position: 'absolute',
-                            bottom: isOnBoard ? 2 * scale : 40 * scale,
-                            left: 2 * scale,
-                            width: 32 * scale, height: 32 * scale, zIndex: 10,
-                            display: 'flex', alignItems: 'center', justifyContent: 'center'
-                        }}>
-                            <svg width={40 * scale} height={40 * scale} viewBox="0 0 24 24" fill="none" style={{ position: 'absolute', filter: 'drop-shadow(0 2px 2px rgba(0,0,0,0.8))' }}>
-                                <defs>
-                                    <linearGradient id="blueGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                                        <stop offset="0%" stopColor="#63b3ed" />
-                                        <stop offset="100%" stopColor="#4299e1" />
-                                    </linearGradient>
-                                </defs>
-                                <polygon points="12,2 22,22 2,22" fill="url(#blueGrad)" stroke="white" strokeWidth="1" strokeLinejoin="round" />
-                            </svg>
-                            <span style={{ zIndex: 11, color: isAttackBuffed ? '#faf089' : 'white', fontWeight: 'bold', fontSize: `${1.2 * scale}rem`, textShadow: '0 2px 2px black' }}>{attack}</span>
-                        </div>
-
-                        {/* Health */}
-                        <div style={{
-                            position: 'absolute',
-                            bottom: 2 * scale,
-                            right: isOnBoard ? 2 * scale : 'auto',
-                            left: isOnBoard ? 'auto' : 2 * scale,
-                            width: 32 * scale, height: 32 * scale, zIndex: 10,
-                            display: 'flex', alignItems: 'center', justifyContent: 'center'
-                        }}>
-                            <svg width={36 * scale} height={36 * scale} viewBox="0 0 24 24" style={{ position: 'absolute', filter: 'drop-shadow(0 2px 2px rgba(0,0,0,0.8))' }}>
-                                <defs>
-                                    <linearGradient id="redGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                                        <stop offset="0%" stopColor="#f56565" />
-                                        <stop offset="100%" stopColor="#c53030" />
-                                    </linearGradient>
-                                </defs>
-                                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" fill="url(#redGrad)" stroke="white" strokeWidth="1.5" />
-                            </svg>
-                            <span style={{ zIndex: 11, color: isHealthBuffed ? '#faf089' : isDamaged ? '#fc8181' : 'white', fontWeight: 'bold', fontSize: `${1.2 * scale}rem`, textShadow: '0 2px 2px black' }}>{health}</span>
-                        </div>
-                    </>
-                )}
+                {card.type === 'FOLLOWER' && (() => {
+                    const boardStatSize = 34 * scale;
+                    const handStatSize = 28 * scale;
+                    const atkState = isAttackBuffed ? 'buff' : 'normal';
+                    const defState = isHealthBuffed ? 'buff' : isDamaged ? 'hurt' : 'normal';
+                    const atkBottom = isOnBoard
+                        ? 1 * scale - statNumDy(boardStatSize, boardStatSize)
+                        : 34 * scale;
+                    const defBottom = isOnBoard ? 1 * scale : 2 * scale;
+                    return (
+                        <>
+                            <StatBadge
+                                kind="atk"
+                                value={attack}
+                                size={isOnBoard ? boardStatSize : handStatSize}
+                                state={atkState}
+                                style={{
+                                    position: 'absolute',
+                                    bottom: atkBottom,
+                                    left: 1 * scale,
+                                    zIndex: 10,
+                                }}
+                            />
+                            <StatBadge
+                                kind="def"
+                                value={health}
+                                size={isOnBoard ? boardStatSize : handStatSize}
+                                state={defState}
+                                style={{
+                                    position: 'absolute',
+                                    bottom: defBottom,
+                                    right: isOnBoard ? 1 * scale : 'auto',
+                                    left: isOnBoard ? 'auto' : 1 * scale,
+                                    zIndex: 10,
+                                }}
+                            />
+                        </>
+                    );
+                })()}
 
                 {/* 2c'. 幻影の陣の印（右上）: 耐 = 1度だけ体力1で耐える、≤3 = 受けるダメージは最大で3 */}
                 {isOnBoard && card.type === 'FOLLOWER' && (hasGutsOnce || hasDamageCap) && !suppressPassives && (
@@ -506,6 +488,52 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
                                     fill="rgba(255, 204, 0, 0.2)" stroke="#f6ad55" strokeWidth="2.5" filter="url(#auraGlow)" />
                             </svg>
                         </div>
+                    </div>
+                )}
+
+                {/* DIVINE IMMUNE EFFECT (〈ゴッド〉あじゃ 超進化無敵 v3: ふわ〜っと) */}
+                {isOnBoard && isDivineImmune && (
+                    <div className="card-divine-overlay" style={{ opacity: showDivineImmune ? 1 : 0 }}>
+                        <div className="card-divine-aura" />
+                        <div className="card-divine-bloom" />
+                        {!isLightMode && ([
+                            { left: '12%', top: '8%', s: 32, d: '6.2s', dl: '0s' },
+                            { left: '90%', top: '14%', s: 28, d: '6.8s', dl: '-1.6s' },
+                            { left: '6%', top: '56%', s: 26, d: '7.4s', dl: '-2.8s' },
+                            { left: '94%', top: '62%', s: 30, d: '5.8s', dl: '-0.9s' },
+                        ] as const).map((orb, idx) => (
+                            <span
+                                key={`do-${idx}`}
+                                className="card-divine-orb"
+                                style={{
+                                    left: orb.left,
+                                    top: orb.top,
+                                    ['--s' as any]: `${orb.s * scale}px`,
+                                    ['--d' as any]: orb.d,
+                                    ['--dl' as any]: orb.dl,
+                                }}
+                            />
+                        ))}
+                        {!isLightMode && ([
+                            { left: '16%', bottom: '18%', ms: 8, md: '6.8s', mdl: '0s' },
+                            { left: '34%', bottom: '12%', ms: 6, md: '7.8s', mdl: '-1.5s' },
+                            { left: '64%', bottom: '16%', ms: 7, md: '7.2s', mdl: '-2.9s' },
+                            { left: '84%', bottom: '20%', ms: 8, md: '6.5s', mdl: '-0.8s' },
+                            { left: '6%', bottom: '36%', ms: 6, md: '8.4s', mdl: '-3.6s' },
+                            { left: '94%', bottom: '32%', ms: 7, md: '7.6s', mdl: '-4.4s' },
+                        ] as const).map((mote, idx) => (
+                            <span
+                                key={`dm-${idx}`}
+                                className="card-divine-mote"
+                                style={{
+                                    left: mote.left,
+                                    bottom: mote.bottom,
+                                    ['--ms' as any]: `${mote.ms * scale}px`,
+                                    ['--md' as any]: mote.md,
+                                    ['--mdl' as any]: mote.mdl,
+                                }}
+                            />
+                        ))}
                     </div>
                 )}
 

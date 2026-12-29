@@ -77,14 +77,10 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-btn.pressed { animation: v-press .3s var(--ease); }
 @keyframes v-press { 0% { transform: translateY(.14rem) scale(.96); filter: brightness(1.5); } 100% { transform: none; filter: none; } }
 
-/* コスト・攻撃・体力: 対戦中のカード（components/Card.tsx）と同じ緑の丸・青い三角・赤いハート。片方を変えたらもう片方も変える */
-.v-cost {
-    display: grid; place-items: center; border-radius: 50%; color: #fff; font-weight: 900; flex: none; box-sizing: border-box;
-    background: #48bb78; border: .12rem solid #fff; box-shadow: 0 .12rem .25rem rgba(0,0,0,.5), inset 0 .12rem .3rem rgba(255,255,255,.3);
-}
-.v-stat { display: grid; place-items: center; flex: none; color: #fff; font-weight: 800; text-shadow: 0 .12rem .12rem #000; background: center / 100% 100% no-repeat; filter: drop-shadow(0 .12rem .12rem rgba(0,0,0,.8)); }
-.v-stat.atk { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%2363b3ed'/%3E%3Cstop offset='1' stop-color='%234299e1'/%3E%3C/linearGradient%3E%3Cpath d='M12 2 22 22H2z' fill='url(%23g)' stroke='white' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-.v-stat.hp { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%23f56565'/%3E%3Cstop offset='1' stop-color='%23c53030'/%3E%3C/linearGradient%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z' fill='url(%23g)' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E"); }
+/* コスト・攻撃・体力: 対戦中のカード（components/GorgeousBadges.tsx）と同じ翠の宝石・西洋の剣・西洋の盾 */
+.v-cost { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; }
+.v-stat { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; }
+.v-stat.atk { transform: translateY(-3%); }
 
 /* カード（縦 3:4） */
 .v-card {
@@ -98,8 +94,8 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
     position: absolute; left: 0; right: 0; bottom: 0; padding: 1.1rem .3rem .28rem; text-align: center; font-size: .78rem; line-height: 1.1;
     background: linear-gradient(180deg, transparent, rgba(6,5,10,.92) 55%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.v-card .v-cost { position: absolute; left: .2rem; top: .2rem; width: 1.7rem; height: 1.7rem; font-size: 1.05rem; }
-.v-card .v-stat { position: absolute; bottom: 1.45rem; width: 2rem; height: 2rem; font-size: 1rem; }
+.v-card .v-cost { position: absolute; left: .15rem; top: .15rem; width: 1.95rem; height: 1.95rem; }
+.v-card .v-stat { position: absolute; bottom: 1.45rem; width: 2.35rem; height: 2.35rem; }
 .v-card .v-stat.atk { left: .05rem; } .v-card .v-stat.hp { right: .05rem; }
 .v-card .spell { position: absolute; left: .25rem; bottom: 1.5rem; font-size: .62rem; padding: .08rem .35rem; border-radius: .3rem; background: rgba(60,30,110,.9); border: 1px solid #b794f4; color: #e9dcff; }
 .v-card.sel { transform: translateY(-.3rem) scale(1.04); box-shadow: 0 0 0 .14rem #fff1c2, 0 0 1.3rem rgba(255,214,120,.85); z-index: 2; }
@@ -123,9 +119,9 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-card .out.on svg { scale: 1; }
 .v-card .out.on:hover svg { scale: 1.12; filter: brightness(1.2); }
 .v-card .out.on:active svg { scale: .9; }
-/* 一覧のカードから直接拡大（詳細）を開くボタン。ホバー時・選択中のみ表示して絵を邪魔しない */
+/* 一覧のカードから直接拡大（詳細）を開くボタン。剣・盾と重ならないよう少し上に逃がす */
 .v-card .zoom {
-    position: absolute; left: 50%; bottom: 1.55rem; translate: -50% 0; width: 1.85rem; height: 1.85rem; padding: 0; border-radius: 50%;
+    position: absolute; left: 50%; bottom: 3.15rem; translate: -50% 0; width: 1.7rem; height: 1.7rem; padding: 0; border-radius: 50%;
     border: .08rem solid rgba(255,241,194,.85); background: rgba(14,12,20,.82); color: #fff1c2;
     display: grid; place-items: center; cursor: pointer; box-shadow: 0 .12rem .35rem rgba(0,0,0,.75);
     opacity: 0; pointer-events: none; transition: opacity .16s var(--ease), transform .15s var(--ease), background .15s;
@@ -336,8 +332,8 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-detail { padding: .9rem; gap: .6rem; }
 .v-detail .art { position: relative; aspect-ratio: 1 / .92; border-radius: .6rem; overflow: hidden; border: .125rem solid color-mix(in srgb, var(--cc) 55%, #fff1c2); flex: none; background: #0e0c14; }
 .v-detail .art img { cursor: zoom-in; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; animation: v-fade .25s ease; }
-.v-detail .art .v-cost { position: absolute; left: .4rem; top: .4rem; width: 2.8rem; height: 2.8rem; font-size: 1.7rem; }
-.v-detail .art .v-stat { position: absolute; bottom: .3rem; width: 3.2rem; height: 3.2rem; font-size: 1.6rem; pointer-events: none; } .v-detail .art .atk { left: .25rem; } .v-detail .art .hp { right: .25rem; }
+.v-detail .art .v-cost { position: absolute; left: .35rem; top: .35rem; width: 3.1rem; height: 3.1rem; }
+.v-detail .art .v-stat { position: absolute; bottom: .25rem; width: 3.6rem; height: 3.6rem; pointer-events: none; } .v-detail .art .atk { left: .2rem; } .v-detail .art .hp { right: .2rem; }
 .v-detail .evo { position: absolute; right: .4rem; top: .4rem; display: flex; border-radius: 1rem; overflow: hidden; border: 1px solid var(--gold); font-size: .72rem; }
 .v-detail .evo button { padding: .2rem .6rem; background: rgba(0,0,0,.7); color: #e9dfc8; border: 0; border-radius: 0; cursor: pointer; transition: background .2s, color .2s; } .v-detail .evo button.on { background: #c8933a; color: #1a1206; }
 .v-detail .pin { position: absolute; left: 50%; bottom: .4rem; translate: -50% 0; height: 1.9rem; padding: 0 .7rem; font-size: .72rem; border-radius: 1rem; --c: #c9a24d; }
@@ -385,7 +381,7 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-viewer .side h2 { margin: 0; padding-right: 4.4rem; font-size: 2.7rem; font-weight: 400; line-height: 1.2; overflow-wrap: anywhere; }
 .v-viewer .shut { position: absolute; right: 0; top: 0; width: 2.9rem; height: 2.9rem; padding: 0; --c: #888; z-index: 1; }
 .v-viewer .stats { display: flex; align-items: center; gap: .7rem; flex: none; }
-.v-viewer .stats .v-cost { width: 3.3rem; height: 3.3rem; font-size: 2rem; } .v-viewer .stats .v-stat { width: 4rem; height: 4rem; font-size: 2rem; }
+.v-viewer .stats .v-cost { width: 3.5rem; height: 3.5rem; } .v-viewer .stats .v-stat { width: 4.3rem; height: 4.3rem; }
 .v-viewer .stats .v-tags { margin-left: .5rem; flex: 1; min-width: 0; }
 .v-viewer .v-fx { flex: 0 1 auto; font-size: 1.15rem; line-height: 1.6; background: rgba(0,0,0,.5); }
 .v-viewer .rel { display: flex; gap: .6rem; flex: none; overflow-x: auto; scrollbar-width: none; }
@@ -429,7 +425,7 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v-rw { position: relative; display: flex; align-items: center; gap: .45rem; height: 1.78rem; flex: none; border-radius: .9rem .35rem .35rem .9rem; overflow: hidden; background: #15111c; border: 1px solid rgba(232,200,119,.28); cursor: pointer; color: inherit; text-align: left; animation: v-rowin .22s var(--ease); transition: border-color .2s, box-shadow .2s; }
 @keyframes v-rowin { from { height: 0; opacity: 0; } }
 .v-rw .th { position: absolute; right: 2rem; top: 0; bottom: 0; width: 46%; background-size: cover; background-position: 50% 24%; mask-image: linear-gradient(90deg, transparent, #000 60%); -webkit-mask-image: linear-gradient(90deg, transparent, #000 60%); opacity: .85; }
-.v-rw .v-cost { width: 1.6rem; height: 1.6rem; font-size: .92rem; margin-left: .05rem; position: relative; }
+.v-rw .v-cost { width: 1.85rem; height: 1.85rem; margin-left: .02rem; position: relative; }
 .v-rw .nm { position: relative; flex: 1; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 .3rem #000, 0 1px 2px #000; }
 .v-rw .n { position: relative; width: 2rem; height: 100%; display: grid; place-items: center; font-size: .95rem; background: rgba(0,0,0,.72); color: #ffe9a8; border-left: 1px solid rgba(232,200,119,.35); flex: none; }
 .v-rw .n span { display: inline-block; animation: v-pop .28s var(--ease); }
@@ -531,9 +527,9 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
     .v-tabbody { bottom: 4.4rem; }
     .v-ver { display: none; }
     .v-card .nm { font-size: .95rem; padding-bottom: .2rem; }
-    .v-card .v-cost { width: 2rem; height: 2rem; font-size: 1.25rem; }
-    .v-card .v-stat { width: 2.3rem; height: 2.3rem; font-size: 1.15rem; bottom: 1.55rem; }
-    .v-card .have i { width: .5rem; height: .75rem; } .v-card .out { width: 2.7rem; height: 2.7rem; } .v-card .out svg { width: 2.1rem; height: 2.1rem; padding: .42rem; } .v-card .zoom { width: 2.3rem; height: 2.3rem; bottom: 1.65rem; } .v-card .zoom svg { width: 1.25rem; height: 1.25rem; } .v-card .lk { top: 2.7rem; width: 1.5rem; height: 1.5rem; } .v-card .lk svg { width: .9rem; height: .9rem; }
+    .v-card .v-cost { width: 2.25rem; height: 2.25rem; }
+    .v-card .v-stat { width: 2.65rem; height: 2.65rem; bottom: 1.55rem; }
+    .v-card .have i { width: .5rem; height: .75rem; } .v-card .out { width: 2.7rem; height: 2.7rem; } .v-card .out svg { width: 2.1rem; height: 2.1rem; padding: .42rem; } .v-card .zoom { width: 2.15rem; height: 2.15rem; bottom: 3.45rem; } .v-card .zoom svg { width: 1.15rem; height: 1.15rem; } .v-card .lk { top: 2.7rem; width: 1.5rem; height: 1.5rem; } .v-card .lk svg { width: .9rem; height: .9rem; }
     .v-card .spell { font-size: .8rem; bottom: 1.7rem; }
     .v-card .ex { font-size: .85rem; top: 2.4rem; }
     .v-support { height: 2.8rem; font-size: 1.1rem; }
@@ -597,7 +593,7 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
     .v-deck { padding: .5rem .5rem; gap: .35rem; }
     .v-curve.big { height: 4.3rem; gap: .16rem; } .v-curve.big u { font-size: .9rem; } .v-curve.big s { font-size: .85rem; } .v-curve.big i { padding-bottom: 1.2rem; }
     .v-split { display: none; }
-    .v-rw { height: 2.55rem; } .v-rw .v-cost { width: 2.2rem; height: 2.2rem; font-size: 1.25rem; } .v-rw .nm { font-size: 1.15rem; } .v-rw .n { width: 2.7rem; font-size: 1.3rem; } .v-rw .th { right: 2.7rem; }
+    .v-rw { height: 2.55rem; } .v-rw .v-cost { width: 2.4rem; height: 2.4rem; } .v-rw .nm { font-size: 1.15rem; } .v-rw .n { width: 2.7rem; font-size: 1.3rem; } .v-rw .th { right: 2.7rem; }
     .v-rw .lk { width: 1.3rem; height: 1.3rem; }
     .v-toast { font-size: 1.3rem; top: 5.4rem; }
     .v-menu { top: 5rem; right: .8rem; min-width: 17rem; } .v-menu .v-btn { height: 4rem; font-size: 1.3rem; }
@@ -613,7 +609,7 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
     .v-rel button { height: 2.8rem; font-size: 1.05rem; } .v-rel button img { width: 2.3rem; height: 2.3rem; }
     .v-qty .v-btn { height: 4.6rem; font-size: 1.3rem; } .v-qty .cl { display: flex; }
     .v-pips i { width: 2rem; height: 2.7rem; }
-    .v-detail .art .v-cost { width: 3.4rem; height: 3.4rem; font-size: 2rem; } .v-detail .art .v-stat { width: 3.8rem; height: 3.8rem; font-size: 1.9rem; }
+    .v-detail .art .v-cost { width: 3.7rem; height: 3.7rem; } .v-detail .art .v-stat { width: 4.2rem; height: 4.2rem; }
     .v-detail .art .big { height: 2.8rem; top: 3rem; font-size: 1.05rem; } .v-detail .art .big svg { width: 1.3rem; height: 1.3rem; }
 
     .v-viewer { --pad: .6rem; gap: 1rem; }
@@ -621,7 +617,7 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
     .v-viewer .evo { font-size: 1.15rem; }
     .v-viewer .side { padding: .4rem .4rem .4rem 0; gap: .5rem; }
     .v-viewer .side h2 { font-size: 2.2rem; } .v-viewer .shut { width: 3.5rem; height: 3.5rem; }
-    .v-viewer .stats .v-cost { width: 3rem; height: 3rem; font-size: 1.8rem; } .v-viewer .stats .v-stat { width: 3.5rem; height: 3.5rem; font-size: 1.8rem; }
+    .v-viewer .stats .v-cost { width: 3.3rem; height: 3.3rem; } .v-viewer .stats .v-stat { width: 3.9rem; height: 3.9rem; }
     .v-viewer .v-fx { font-size: 1.3rem; }
     .v-viewer .rel button { width: 6.4rem; font-size: .95rem; } .v-viewer .rel button img { height: 4.6rem; }
     .v-viewer .pin { height: 3rem; font-size: 1.1rem; }

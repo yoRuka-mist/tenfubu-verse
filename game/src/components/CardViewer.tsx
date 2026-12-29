@@ -4,6 +4,7 @@ import { resolveCardArt } from '../core/cardArt';
 import { assetUrl } from '../ui/classInfo';
 import { cardById, cardImage } from '../ui/deckUtil';
 import { Icon } from '../ui/Icon';
+import { CostBadge, StatBadge } from './GorgeousBadges';
 
 const SWIPE_PX = 50;
 
@@ -111,8 +112,8 @@ export const CardViewer: React.FC<{
                 <button type="button" className="v-btn shut" aria-label="とじる" onClick={close}><Icon name="close" /></button>
                 <h2 className="t">{card.name}</h2>
                 <div className="stats">
-                    <div className="v-cost">{card.cost}</div>
-                    {card.type === 'FOLLOWER' && <><div className="v-stat atk">{card.attack}</div><div className="v-stat hp">{card.health}</div></>}
+                    <div className="v-cost"><CostBadge value={card.cost} fill /></div>
+                    {card.type === 'FOLLOWER' && <><div className="v-stat atk"><StatBadge kind="atk" value={card.attack} fill /></div><div className="v-stat hp"><StatBadge kind="def" value={card.health} fill /></div></>}
                     <div className="v-tags">{tags}</div>
                 </div>
                 <div className="v-fx">{text}</div>

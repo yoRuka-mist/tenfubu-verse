@@ -1,4 +1,40 @@
-import React, { useEffect, useState, useRef, useCallback, useId } from 'react';
+import React, { useEffect, useState, useRef, useCallback, useId, useMemo } from 'react';
+import { getUiAssetUrl } from './GorgeousBadges';
+
+const GLYPH_COUNT = 12;
+const GLYPH_SIZE = 25;
+const GAUGE_R = 84;
+const GAUGE_CIRC = 2 * Math.PI * GAUGE_R;
+const MARK_RADIUS = 70;
+
+// 12個の目盛り・刻印座標と画像パスをモジュール定数として事前計算（16ms更新時の再計算回避）
+const TICK_POINTS = Array.from({ length: GLYPH_COUNT }, (_, i) => {
+    const a = ((i * 30 - 75) * Math.PI) / 180;
+    return { cx: 125 + Math.cos(a) * 99, cy: 125 + Math.sin(a) * 99 };
+});
+
+const GLYPH_POINTS = Array.from({ length: GLYPH_COUNT }, (_, i) => {
+    const a = ((i * 30 - 90) * Math.PI) / 180;
+    return {
+        index: i,
+        x: (125 + Math.cos(a) * 99).toFixed(2),
+        y: (125 + Math.sin(a) * 99).toFixed(2),
+        rot: i * 30,
+        src: getUiAssetUrl(`/ui/glyph_${String(i + 1).padStart(2, '0')}.png`),
+    };
+});
+
+const starPath = (r: number): string => {
+    let p = '';
+    for (let i = 0; i < 8; i++) {
+        const a = (i * 45 * Math.PI) / 180;
+        p += `${i ? 'L' : 'M'}${(125 + Math.cos(a) * r).toFixed(2)} ${(125 + Math.sin(a) * r).toFixed(2)}`;
+    }
+    return `${p}Z`;
+};
+
+const SQUARE_OUTER = `M${125 - 52} ${125 - 52}h104v104h-104Z`;
+const STAR_INNER = starPath(62);
 
 interface TurnTimerProps {
     isMyTurn: boolean;           // 自分のターンかどうか
@@ -12,6 +48,16 @@ interface TurnTimerProps {
     scale?: number;              // スケールファクター
     buttonSize?: number;         // ボタンサイズ（デフォルト160）
     timerDuration?: number;      // タイマー秒数（デフォルト60）
+    // 東洋風魔法陣ボタン描画モード（指定時はボタンとタイマーを一体描画）
+    variant?: 'ring' | 'magic-circle';
+    isEndingTurn?: boolean;
+    isPressed?: boolean;
+    isDisabled?: boolean;
+    isLightMode?: boolean;
+    buttonRef?: React.Ref<HTMLButtonElement>;
+    onButtonMouseDown?: (e: React.MouseEvent<HTMLButtonElement>) => void;
+    onButtonMouseUp?: (e: React.MouseEvent<HTMLButtonElement>) => void;
+    onButtonMouseLeave?: () => void;
 }
 
 export const TurnTimer: React.FC<TurnTimerProps> = ({
@@ -25,7 +71,16 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
     isPaused = false,
     scale = 1,
     buttonSize = 160,
-    timerDuration = 60
+    timerDuration = 60,
+    variant = 'ring',
+    isEndingTurn = false,
+    isPressed = false,
+    isDisabled = true,
+    isLightMode = false,
+    buttonRef,
+    onButtonMouseDown,
+    onButtonMouseUp,
+    onButtonMouseLeave,
 }) => {
     // 小数点以下の精度で残り時間を管理（滑らかなゲージ用）
     const [timeRemaining, setTimeRemaining] = useState(timerDuration);
@@ -41,6 +96,91 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
 
     // ユニークIDでスタイル名の衝突を回避
     const uniqueId = useId().replace(/:/g, '_');
+
+    // 魔法陣の静止部分（12マスク・目盛り・回転格子・紋章）をメモ化し、16ms更新の負荷を抑える
+    const magicStaticDefs = useMemo(() => {
+        const discGradId = `tbDisc_${uniqueId}`;
+        const bandGradId = `tbBand_${uniqueId}`;
+        const glowFilterId = `tbGlow_${uniqueId}`;
+        const h = GLYPH_SIZE / 2;
+        return (
+            <defs>
+                <radialGradient id={discGradId} cx="0.42" cy="0.32">
+                    <stop offset="0" stopColor={isEndingTurn ? '#7c5cd6' : '#3b62c4'} />
+                    <stop offset="0.55" stopColor={isEndingTurn ? '#4f2fa3' : '#1a2f72'} />
+                    <stop offset="1" stopColor={isEndingTurn ? '#201048' : '#090f2a'} />
+                </radialGradient>
+                <radialGradient id={bandGradId}>
+                    <stop offset="0.72" stopColor="#05070f" />
+                    <stop offset="0.9" stopColor="#121a33" />
+                    <stop offset="1" stopColor="#05070f" />
+                </radialGradient>
+                {!isLightMode && (
+                    <filter id={glowFilterId} x="-50%" y="-50%" width="200%" height="200%">
+                        <feGaussianBlur stdDeviation="3" />
+                    </filter>
+                )}
+                {GLYPH_POINTS.map((gp) => (
+                    <mask
+                        key={`m-${gp.index}`}
+                        id={`gm_${uniqueId}_${gp.index}`}
+                        maskUnits="userSpaceOnUse"
+                        x={-h}
+                        y={-h}
+                        width={GLYPH_SIZE}
+                        height={GLYPH_SIZE}
+                    >
+                        <image
+                            href={gp.src}
+                            x={-h}
+                            y={-h}
+                            width={GLYPH_SIZE}
+                            height={GLYPH_SIZE}
+                        />
+                    </mask>
+                ))}
+            </defs>
+        );
+    }, [uniqueId, isEndingTurn, isLightMode]);
+
+    const magicOuterBand = useMemo(() => (
+        <>
+            <circle cx="125" cy="125" r="118" fill={`url(#tbBand_${uniqueId})`} stroke="#d6b25e" strokeWidth="2" />
+            <circle cx="125" cy="125" r="112.5" fill="none" stroke="#d6b25e" strokeWidth="0.8" opacity="0.6" />
+            <circle cx="125" cy="125" r={GAUGE_R} fill="none" stroke="#0a0f20" strokeWidth="5" />
+        </>
+    ), [uniqueId]);
+
+    const magicTicks = useMemo(() => (
+        <>
+            {TICK_POINTS.map((pt, i) => (
+                <circle key={`t-${i}`} cx={pt.cx} cy={pt.cy} r="1.8" fill="#8a7440" />
+            ))}
+        </>
+    ), []);
+
+    const magicInnerDisc = useMemo(() => (
+        <>
+            <circle cx="125" cy="125" r="79" fill={`url(#tbDisc_${uniqueId})`} stroke="#d6b25e" strokeWidth="2" />
+            <g className="g-turn-lat">
+                <path d={SQUARE_OUTER} fill="none" stroke="#d6b25e" strokeWidth="1.4" opacity="0.32" />
+                <path d={SQUARE_OUTER} transform="rotate(45 125 125)" fill="none" stroke="#d6b25e" strokeWidth="1.4" opacity="0.32" />
+                <circle cx="125" cy="125" r="73.5" fill="none" stroke="#d6b25e" strokeWidth="1" opacity="0.5" strokeDasharray="2 6" />
+            </g>
+            <g className="g-turn-lat2">
+                <path d={STAR_INNER} fill="none" stroke="#9fc2ff" strokeWidth="1" opacity="0.28" />
+            </g>
+            <circle className="g-turn-warn" cx="125" cy="125" r="78" fill="#c21a12" />
+            <image
+                className="g-turn-mark"
+                href={getUiAssetUrl('/assets/tenfubu_mark.png')}
+                x={125 - MARK_RADIUS}
+                y={125 - MARK_RADIUS}
+                width={MARK_RADIUS * 2}
+                height={MARK_RADIUS * 2}
+            />
+        </>
+    ), [uniqueId]);
 
     // 一時停止状態を追跡（解除時に終了時刻を再計算するため）
     const wasPausedRef = useRef(isPaused);
@@ -145,9 +285,141 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
         };
     }, [timerEnabled, isMyTurn, isGameOver, isPaused, timerDuration, turnKey]);
 
-    // タイマー無効時 or 一時停止中は何も表示しない
-    if (!timerEnabled || isPaused) {
+    // タイマー無効時 or 一時停止中は何も表示しない（magic-circle モードは静止した陣を表示する）
+    const showProgress = timerEnabled && isMyTurn && !isPaused && !isGameOver;
+    const clampedRemaining = showProgress ? Math.max(0, Math.min(timerDuration, timeRemaining)) : timerDuration;
+    const elapsedFraction = showProgress ? 1 - clampedRemaining / Math.max(1, timerDuration) : 0;
+    const litCount = showProgress ? Math.min(GLYPH_COUNT, Math.floor(elapsedFraction * GLYPH_COUNT + 1e-6)) : 0;
+
+    // 12個の刻印要素をメモ化し、点灯数 litCount が変わった時だけ再生成する（Hooks順を保つため分岐前に配置）
+    const magicGlyphs = useMemo(() => {
+        const h = GLYPH_SIZE / 2;
+        return GLYPH_POINTS.map((gp) => {
+            const isOn = gp.index < litCount;
+            const isRed = gp.index >= 9;
+            return (
+                <g
+                    key={`g-${gp.index}`}
+                    className={`g-turn-glyph${isOn ? ' is-on' : ''}${isRed ? ' is-red' : ''}`}
+                    transform={`translate(${gp.x} ${gp.y}) rotate(${gp.rot})`}
+                >
+                    <g className="g-turn-gi">
+                        <rect
+                            x={-h}
+                            y={-h}
+                            width={GLYPH_SIZE}
+                            height={GLYPH_SIZE}
+                            mask={`url(#gm_${uniqueId}_${gp.index})`}
+                        />
+                    </g>
+                </g>
+            );
+        });
+    }, [uniqueId, litCount]);
+
+    if (variant !== 'magic-circle' && (!timerEnabled || isPaused)) {
         return null;
+    }
+
+    if (variant === 'magic-circle') {
+        const isCircleUrgent = showProgress && elapsedFraction >= 0.75 && elapsedFraction < 1;
+        const isCircleShake = showProgress && isUrgent;
+        const svgSize = Math.round(buttonSize * 1.25) * scale;
+        const hitSize = svgSize * (236 / 250);
+        const dashOffset = GAUGE_CIRC * elapsedFraction;
+        const gaugeStroke = isCircleUrgent ? '#ff6a4a' : '#ffd166';
+        const glowFilterId = `tbGlow_${uniqueId}`;
+        const rootClass = [
+            'g-turn-circle',
+            !isMyTurn && !isEndingTurn ? 'is-off' : '',
+            isEndingTurn ? 'is-busy' : '',
+            isPressed && !isDisabled ? 'is-pressed' : '',
+            isCircleUrgent ? 'is-urgent' : '',
+            isCircleShake ? 'is-urgent-shake' : '',
+            isLightMode ? 'is-light' : '',
+        ].filter(Boolean).join(' ');
+
+        return (
+            <div className={rootClass} style={{ width: buttonSize * scale, height: buttonSize * scale }}>
+                <svg className="g-turn-svg" width={svgSize} height={svgSize} viewBox="0 0 250 250" aria-hidden="true">
+                    {magicStaticDefs}
+                    <g className="g-turn-body">
+                        <g className="g-turn-disc">
+                            {magicOuterBand}
+                            {showProgress && (
+                                <circle
+                                    cx="125"
+                                    cy="125"
+                                    r={GAUGE_R}
+                                    fill="none"
+                                    stroke={gaugeStroke}
+                                    strokeWidth="3.2"
+                                    strokeLinecap="round"
+                                    strokeDasharray={GAUGE_CIRC}
+                                    strokeDashoffset={dashOffset}
+                                    transform="rotate(-90 125 125)"
+                                    filter={isLightMode ? undefined : `url(#${glowFilterId})`}
+                                    style={{ opacity: 0.9 }}
+                                />
+                            )}
+                            {showProgress && (
+                                <circle
+                                    cx="125"
+                                    cy="125"
+                                    r={GAUGE_R}
+                                    fill="none"
+                                    stroke={gaugeStroke}
+                                    strokeWidth="2.6"
+                                    strokeLinecap="round"
+                                    strokeDasharray={GAUGE_CIRC}
+                                    strokeDashoffset={dashOffset}
+                                    transform="rotate(-90 125 125)"
+                                />
+                            )}
+                            {magicTicks}
+                            {magicGlyphs}
+                            {magicInnerDisc}
+                        </g>
+                        {isEndingTurn ? (
+                            <text className="g-turn-label" x="125" y="134">処理中...</text>
+                        ) : isMyTurn ? (
+                            <>
+                                <text className="g-turn-label" x="125" y="116">ターン</text>
+                                <text className="g-turn-label" x="125" y="154">終了</text>
+                            </>
+                        ) : (
+                            <>
+                                <text className="g-turn-label" x="125" y="118">相手の</text>
+                                <text className="g-turn-label" x="125" y="149">ターン</text>
+                            </>
+                        )}
+                    </g>
+                </svg>
+                <button
+                    ref={buttonRef}
+                    type="button"
+                    aria-label={isEndingTurn ? '処理中' : isMyTurn ? 'ターン終了' : '相手のターン'}
+                    disabled={isDisabled}
+                    onMouseDown={onButtonMouseDown}
+                    onMouseUp={onButtonMouseUp}
+                    onMouseLeave={onButtonMouseLeave}
+                    style={{
+                        position: 'absolute',
+                        left: '50%',
+                        top: '50%',
+                        transform: 'translate(-50%, -50%)',
+                        width: hitSize,
+                        height: hitSize,
+                        borderRadius: '50%',
+                        background: 'transparent',
+                        border: 'none',
+                        padding: 0,
+                        cursor: isDisabled ? 'default' : 'pointer',
+                        zIndex: 2,
+                    }}
+                />
+            </div>
+        );
     }
 
     // ゲージの計算（小数点以下の精度で滑らかに）

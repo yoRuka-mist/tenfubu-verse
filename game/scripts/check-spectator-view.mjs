@@ -240,4 +240,39 @@ console.log('PASS: spectatorView (hands shown): board, numbers, deck/graveyard c
     console.log('PASS: spectator SET_HP events use live board aliases and drop invalid/off-board entries');
 }
 
+// 9) 〈ゴッド〉あじゃ超進化無敵（immuneToEffects）が観戦スナップショット経由で保持され、不正値は無視される
+{
+    const st = quiet(() => initializeGame('ホスト', 'AJA', 'ゲスト', 'SENKA', 101));
+    const god = { ...getCardDefinition('c_god_aja'), instanceId: 'real_god', currentAttack: 10, currentHealth: 10, maxHealth: 10, canAttack: true, hasEvolved: true, immuneToEffects: true, attacksMade: 0, turnPlayed: 7 };
+    const normal = { ...getCardDefinition('c_yuki'), instanceId: 'real_norm', currentAttack: 2, currentHealth: 2, maxHealth: 2, canAttack: true, hasEvolved: false, attacksMade: 0, turnPlayed: 7 };
+    st.players.p1.board = [god, normal, null, null, null];
+    const snap = JSON.parse(JSON.stringify(createSpectatorSnapshot(st, 1, 'normal', true, { alias: createSpectatorAliases(), handsVisible: false })));
+    assert.equal(snap.players.p1.board[0].immuneToEffects, true);
+    assert.equal(snap.players.p1.board[1].immuneToEffects, undefined);
+    snap.players.p1.board[1].immuneToEffects = 'yes';
+    const cleaned = sanitizeSpectatorSnapshot(snap);
+    const viewed = spectatorView(cleaned);
+    assert.equal(viewed.players.p1.board[0].immuneToEffects, true, 'immuneToEffects preserved');
+    assert.equal(viewed.players.p1.board[1].immuneToEffects, undefined, 'invalid immuneToEffects dropped');
+    console.log('PASS: spectator preserves immuneToEffects boolean and drops invalid values');
+}
+
+// 10. baseAttack / baseHealth が未設定なら undefined のままにし、明示的な 0 は 0 で保つ
+{
+    const st = quiet(() => initializeGame('ホスト', 'AJA', 'ゲスト', 'SENKA', 102));
+    const unset = { ...getCardDefinition('c_yuki'), instanceId: 'b1', currentAttack: 3, currentHealth: 1, maxHealth: 2, canAttack: true, hasEvolved: false, attacksMade: 0, turnPlayed: 1 };
+    const zero = { ...getCardDefinition('c_yuki'), instanceId: 'b2', currentAttack: 0, currentHealth: 0, maxHealth: 2, baseAttack: 0, baseHealth: 0, canAttack: false, hasEvolved: false, attacksMade: 0, turnPlayed: 1 };
+    delete unset.baseAttack;
+    delete unset.baseHealth;
+    st.players.p1.board = [unset, zero, null, null, null];
+    const snap = JSON.parse(JSON.stringify(createSpectatorSnapshot(st, 1, 'normal', true, { alias: createSpectatorAliases(), handsVisible: false })));
+    const cleaned = sanitizeSpectatorSnapshot(snap);
+    const viewed = spectatorView(cleaned);
+    assert.equal(viewed.players.p1.board[0].baseAttack, undefined, 'unset baseAttack must remain undefined');
+    assert.equal(viewed.players.p1.board[0].baseHealth, undefined, 'unset baseHealth must remain undefined');
+    assert.equal(viewed.players.p1.board[1].baseAttack, 0, 'explicit 0 baseAttack preserved');
+    assert.equal(viewed.players.p1.board[1].baseHealth, 0, 'explicit 0 baseHealth preserved');
+    console.log('PASS: spectator preserves undefined vs 0 for baseAttack and baseHealth');
+}
+
 console.log('check-spectator-view PASS');

@@ -14,6 +14,7 @@ import { BattleIntro } from '../components/BattleIntro';
 import { BattleOutro, OutroPhase } from '../components/BattleOutro';
 import { TurnTimer } from '../components/TurnTimer';
 import { LeaderEffectMarks } from '../components/LeaderEffectMarks';
+import { CostBadge, HudFlameIcon, HudSkullIcon, LeaderFrame, LeaderHpBadge, StatBadge, statNumDy } from '../components/GorgeousBadges';
 import { useGameNetwork } from '../network/hooks';
 import { P2PAdapter } from '../network/P2PAdapter';
 import { battleReducer, getStateCheck, queueBattleAction, refreshQueuedAction, unsentOutbox, type BattleAction, type QueuedBattleAction, type StateCheck } from '../network/battleSync';
@@ -10082,48 +10083,40 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     )}
 
                                     {/* Stats Row: Cost + Attack/Health */}
-                                    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: (isMobile ? 10 : 15) * scale, marginBottom: (isMobile ? 6 : 10) * scale }}>
-                                        {/* Cost - Green Circle */}
-                                        <div style={{
-                                            width: 24 * scale,
-                                            height: 24 * scale,
-                                            borderRadius: '50%',
-                                            background: 'radial-gradient(circle at 30% 30%, #68d391, #276749)',
-                                            border: '1px solid #fff',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            fontSize: `${0.85 * scale}rem`,
-                                            fontWeight: 900,
-                                            color: 'white',
-                                            textShadow: '0 1px 2px rgba(0,0,0,0.5)',
-                                            boxShadow: '0 2px 4px rgba(0,0,0,0.3)'
-                                        }}>
-                                            {selectedCard.card.cost}
-                                        </div>
-                                        {/* Attack - only for followers */}
-                                        {selectedCard.card.type === 'FOLLOWER' && (
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 3 * scale }}>
-                                                <svg width={18 * scale} height={18 * scale} viewBox="0 0 24 24" fill="none">
-                                                    <polygon points="12,2 22,22 2,22" fill="#63b3ed" stroke="none" />
-                                                </svg>
-                                                <span style={{ fontSize: `${0.95 * scale}rem`, fontWeight: 'bold', color: '#4299e1' }}>
-                                                    {'currentAttack' in selectedCard.card ? (selectedCard.card as any).currentAttack : selectedCard.card.attack}
-                                                </span>
+                                    {(() => {
+                                        const sc = selectedCard.card as any;
+                                        const curAtk = 'currentAttack' in sc ? sc.currentAttack : sc.attack;
+                                        const curHp = 'currentHealth' in sc ? sc.currentHealth : sc.health;
+                                        const maxHp = 'maxHealth' in sc ? sc.maxHealth : sc.health;
+                                        const bAtk = 'baseAttack' in sc ? sc.baseAttack : undefined;
+                                        const bHp = 'baseHealth' in sc ? sc.baseHealth : undefined;
+                                        const atkState = bAtk !== undefined && curAtk > bAtk ? 'buff' : 'normal';
+                                        const defState = bHp !== undefined && (curHp > bHp || maxHp > bHp) ? 'buff' : curHp < maxHp ? 'hurt' : 'normal';
+                                        const infoCostShort = selectedCard.owner === 'PLAYER' && selectedCard.source === 'HAND' && gameState.activePlayerId === currentPlayerId && selectedCard.card.cost > player.pp;
+                                        const statSize = 36 * scale;
+                                        return (
+                                            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: (isMobile ? 10 : 14) * scale, marginBottom: (isMobile ? 6 : 10) * scale }}>
+                                                <CostBadge value={selectedCard.card.cost} size={30 * scale} isShort={infoCostShort} />
+                                                {selectedCard.card.type === 'FOLLOWER' && (
+                                                    <StatBadge
+                                                        kind="atk"
+                                                        value={curAtk}
+                                                        size={statSize}
+                                                        state={atkState}
+                                                        style={{ transform: `translateY(${statNumDy(statSize, statSize)}px)` }}
+                                                    />
+                                                )}
+                                                {selectedCard.card.type === 'FOLLOWER' && (
+                                                    <StatBadge
+                                                        kind="def"
+                                                        value={curHp}
+                                                        size={statSize}
+                                                        state={defState}
+                                                    />
+                                                )}
                                             </div>
-                                        )}
-                                        {/* Health - only for followers */}
-                                        {selectedCard.card.type === 'FOLLOWER' && (
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 3 * scale }}>
-                                                <svg width={18 * scale} height={18 * scale} viewBox="0 0 24 24" fill="#f56565">
-                                                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                                                </svg>
-                                                <span style={{ fontSize: `${0.95 * scale}rem`, fontWeight: 'bold', color: '#f56565' }}>
-                                                    {'currentHealth' in selectedCard.card ? (selectedCard.card as any).currentHealth : selectedCard.card.health}
-                                                </span>
-                                            </div>
-                                        )}
-                                    </div>
+                                        );
+                                    })()}
 
                                     {/* Description - dynamic font size based on length */}
                                     <div style={{
@@ -10181,77 +10174,92 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         style={{
                             position: 'absolute', top: -20 * scale, left: '50%', transform: 'translateX(-50%)', // Adjusted translateY
                             width: LEADER_SIZE * scale, height: LEADER_SIZE * scale, borderRadius: '50%',
-                            zIndex: 100,
+                            // カード（zIndex: 10）より奥に描いて、枠・体力飾り・はみ出しがカードの上に被らないようにする
+                            zIndex: 8,
                             cursor: (targetingState && targetingState.allowLeader && targetingState.allowedTargetPlayerId === opponentPlayerId) ? 'crosshair' : 'default',
                         }}>
                         {/* リーダー画像部分（終了演出のフィルター対象） */}
-                        <div data-fx-face="" style={{
-                            position: 'absolute',
-                            inset: 0,
-                            borderRadius: '50%',
-                            background: opponent.class === 'AJA'
-                                ? `url(${getLeaderImg(opponent.class)}) center top/cover`
-                                : `url(${getLeaderImg(opponent.class)}) center/cover`,
-                            border: (targetingState && targetingState.allowLeader && targetingState.allowedTargetPlayerId === opponentPlayerId)
-                                ? '4px solid #f56565'
-                                : opponentHasLeaderDamageCap
-                                ? '4px solid #67e8f9'
-                                : opponentHasHamuchanStorm
-                                ? '4px solid #48bb78'
-                                : (hoveredTarget?.type === 'LEADER' && hoveredTarget.playerId === opponentPlayerId && !targetingState) ? '4px solid #f56565' : '4px solid #4a5568',
-                            boxShadow: (targetingState && targetingState.allowLeader && targetingState.allowedTargetPlayerId === opponentPlayerId)
-                                ? '0 0 24px rgba(245, 101, 101, 0.85)'
-                                : opponentHasLeaderDamageCap
-                                ? '0 0 20px rgba(103, 232, 249, 0.4), 0 0 40px rgba(103, 232, 249, 0.2)'
-                                : opponentHasHamuchanStorm
-                                ? '0 0 20px rgba(72, 187, 120, 0.4), 0 0 40px rgba(72, 187, 120, 0.2)'
-                                : '0 0 20px rgba(0,0,0,0.5)',
-                            transition: 'border-color 0.3s, box-shadow 0.3s, filter 0.5s, opacity 0.5s',
-                            animation: opponentHasCyanEffect ? 'leaderDamageCapPulse 2s ease-in-out infinite'
-                                : opponentHasHamuchanStorm ? 'leaderHamuchanStormPulse 2s ease-in-out infinite' : 'none',
-                            // 終了演出: 自分の勝利時（相手が敗者）にフェーズに応じてスタイル変更
-                            // outroCompletedがtrueの場合も敗者リーダーは非表示を維持（復活防止）
-                            ...(gameState.winnerId === currentPlayerId && (outroPhase || outroCompleted) ? {
+                        {(() => {
+                            const oppOutroStyle: React.CSSProperties | undefined = gameState.winnerId === currentPlayerId && (outroPhase || outroCompleted) ? {
                                 filter: outroPhase === 'white-fade' ? 'brightness(2) saturate(0.3)'
                                     : (outroPhase === 'explode' || outroPhase === 'result-text' || outroPhase === 'fade-out' || outroCompleted) ? 'brightness(3) saturate(0) blur(10px)'
                                     : 'none',
                                 opacity: (outroPhase === 'explode' || outroPhase === 'result-text' || outroPhase === 'fade-out' || outroCompleted) ? 0 : 1,
-                            } : {})
-                        }}>
-                            {/* Cyan overlay for LEADER_DAMAGE_CAP or leaderDamageShield effect */}
-                            {opponentHasCyanEffect && (
-                                <div style={{
-                                    position: 'absolute',
-                                    inset: 0,
-                                    borderRadius: '50%',
-                                    background: 'radial-gradient(circle, rgba(103, 232, 249, 0.5) 0%, rgba(103, 232, 249, 0.2) 70%, rgba(103, 232, 249, 0.1) 100%)',
-                                    pointerEvents: 'none',
-                                    animation: 'leaderDamageCapOverlay 2s ease-in-out infinite',
-                                    zIndex: 1
-                                }} />
-                            )}
-                            {/* Green overlay for hamuchan_storm leader effect */}
-                            {opponentHasHamuchanStorm && (
-                                <div style={{
-                                    position: 'absolute',
-                                    inset: 0,
-                                    borderRadius: '50%',
-                                    background: 'radial-gradient(circle, rgba(72, 187, 120, 0.4) 0%, rgba(72, 187, 120, 0.15) 70%, rgba(72, 187, 120, 0.05) 100%)',
-                                    pointerEvents: 'none',
-                                    animation: 'leaderHamuchanStormOverlay 2s ease-in-out infinite',
-                                    zIndex: 1
-                                }} />
-                            )}
-                        </div>
-                        {/* Opponent HP - Mirrored Player Position (Screen Left relative to center) */}
-                        <div data-fx-hp="" style={{
-                            position: 'absolute', bottom: 0, left: '50%', transform: `translateX(-50%) translateX(${-140 * scale}px)`,
-                            width: 55 * scale, height: 55 * scale, background: 'radial-gradient(circle at 30% 30%, #feb2b2, #c53030)', borderRadius: '50%',
-                            border: `${Math.max(2, 3 * scale)}px solid #fff`, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            fontSize: `${1.2 * scale}rem`, fontWeight: 900, color: 'white', textShadow: '0 2px 2px rgba(0,0,0,0.5)', zIndex: 10,
-                            boxShadow: '0 4px 6px rgba(0,0,0,0.4)',
-                            opacity: leaderUiFadeIn ? 1 : 0, transition: 'opacity 0.3s ease-in'
-                        }}><span data-fx-hp-number="" style={{ display: 'inline-block' }}>{shownLeaderHp(opponentPlayerId)}</span></div>
+                            } : undefined;
+                            const oppTargetable = !!(targetingState && targetingState.allowLeader && targetingState.allowedTargetPlayerId === opponentPlayerId);
+                            const oppHovered = hoveredTarget?.type === 'LEADER' && hoveredTarget.playerId === opponentPlayerId && !targetingState;
+                            const oppAuraColor = opponentHasLeaderDamageCap ? 'cyan' : opponentHasHamuchanStorm ? 'green' : null;
+                            return (
+                                <>
+                                    <div data-fx-face="" style={{
+                                        position: 'absolute',
+                                        inset: 0,
+                                        borderRadius: '50%',
+                                        background: opponent.class === 'AJA'
+                                            ? `url(${getLeaderImg(opponent.class)}) center top/cover`
+                                            : `url(${getLeaderImg(opponent.class)}) center/cover`,
+                                        border: 'none',
+                                        boxShadow: oppTargetable
+                                            ? '0 0 24px rgba(245, 101, 101, 0.85)'
+                                            : opponentHasLeaderDamageCap
+                                            ? '0 0 20px rgba(103, 232, 249, 0.4), 0 0 40px rgba(103, 232, 249, 0.2)'
+                                            : opponentHasHamuchanStorm
+                                            ? '0 0 20px rgba(72, 187, 120, 0.4), 0 0 40px rgba(72, 187, 120, 0.2)'
+                                            : '0 0 20px rgba(0,0,0,0.5)',
+                                        transition: 'box-shadow 0.3s, filter 0.5s, opacity 0.5s',
+                                        animation: opponentHasCyanEffect ? 'leaderDamageCapPulse 2s ease-in-out infinite'
+                                            : opponentHasHamuchanStorm ? 'leaderHamuchanStormPulse 2s ease-in-out infinite' : 'none',
+                                        ...oppOutroStyle,
+                                    }}>
+                                        {/* Cyan overlay for LEADER_DAMAGE_CAP or leaderDamageShield effect */}
+                                        {opponentHasCyanEffect && (
+                                            <div style={{
+                                                position: 'absolute',
+                                                inset: 0,
+                                                borderRadius: '50%',
+                                                background: 'radial-gradient(circle, rgba(103, 232, 249, 0.5) 0%, rgba(103, 232, 249, 0.2) 70%, rgba(103, 232, 249, 0.1) 100%)',
+                                                pointerEvents: 'none',
+                                                animation: 'leaderDamageCapOverlay 2s ease-in-out infinite',
+                                                zIndex: 1
+                                            }} />
+                                        )}
+                                        {/* Green overlay for hamuchan_storm leader effect */}
+                                        {opponentHasHamuchanStorm && (
+                                            <div style={{
+                                                position: 'absolute',
+                                                inset: 0,
+                                                borderRadius: '50%',
+                                                background: 'radial-gradient(circle, rgba(72, 187, 120, 0.4) 0%, rgba(72, 187, 120, 0.15) 70%, rgba(72, 187, 120, 0.05) 100%)',
+                                                pointerEvents: 'none',
+                                                animation: 'leaderHamuchanStormOverlay 2s ease-in-out infinite',
+                                                zIndex: 1
+                                            }} />
+                                        )}
+                                    </div>
+                                    <LeaderFrame
+                                        leaderSizePx={LEADER_SIZE * scale}
+                                        isTargetable={oppTargetable}
+                                        isHovered={oppHovered}
+                                        auraColor={oppAuraColor}
+                                        outroStyle={oppOutroStyle}
+                                    />
+                                </>
+                            );
+                        })()}
+                        {/* Opponent HP - 王冠と月桂樹の紅玉（カードから8px離す） */}
+                        <LeaderHpBadge
+                            value={shownLeaderHp(opponentPlayerId)}
+                            size={83 * scale}
+                            style={{
+                                position: 'absolute',
+                                bottom: -7 * scale,
+                                left: '50%',
+                                transform: `translateX(-50%) translateX(${-140 * scale}px)`,
+                                zIndex: 10,
+                                opacity: leaderUiFadeIn ? 1 : 0,
+                                transition: 'opacity 0.3s ease-in',
+                            }}
+                        />
                         {/* リーダー効果の印（幻影の陣など）: 体力の反対側 */}
                         <LeaderEffectMarks effects={opponent.leaderEffects} scale={scale}
                             style={{ bottom: 12 * scale, left: '50%', marginLeft: 115 * scale, opacity: leaderUiFadeIn ? 1 : 0 }} />
@@ -10410,81 +10418,41 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         );
                     })()}
 
-                    {/* Opponent Hand & Graveyard Count - Top Right (墓地の近くに手札を配置) */}
-                    <div style={{ position: 'absolute', top: 20 * scale, right: 20 * scale, display: 'flex', alignItems: 'center', gap: 8, zIndex: 50, pointerEvents: 'none' }}>
-                        {/* Opponent Hand Icon - Stacked Cards (自分の手札アイコンと同じスタイル) */}
-                        <div style={{ position: 'relative', width: 24, height: 30 }}>
-                            <div style={{ position: 'absolute', inset: 0, background: '#4a192c', borderRadius: 2, border: '1px solid #742a3a', transform: 'rotate(-15deg) translate(-3px, 0)' }} />
-                            <div style={{ position: 'absolute', inset: 0, background: '#3d1525', borderRadius: 2, border: '1px solid #742a3a', transform: 'rotate(-5deg) translate(-1px, 0)' }} />
-                            <div style={{ position: 'absolute', inset: 0, background: '#2d1a20', borderRadius: 2, border: '1px solid #8b3a4a', transform: 'rotate(5deg)' }} />
+                    {/* Opponent Hand & Graveyard Count - Top Right (漆＆金のプレート統一) */}
+                    <div style={{ position: 'absolute', top: 20 * scale, right: 20 * scale, display: 'flex', alignItems: 'center', gap: 8 * scale, zIndex: 50, pointerEvents: 'none' }}>
+                        <div className="g-hud-plate" style={{ padding: `${4 * scale}px ${10 * scale}px`, fontSize: `${Math.max(0.68, 0.72 * scale)}rem` }}>
+                            <span>手札</span><b>{opponent.hand.length}</b>
                         </div>
-                        <div style={{
-                            background: 'linear-gradient(135deg, rgba(74, 25, 44, 0.8), rgba(45, 26, 32, 0.9))',
-                            padding: '3px 8px',
-                            borderRadius: 5,
-                            color: '#f0b8c4',
-                            fontSize: '0.64rem',
-                            fontWeight: 'bold',
-                            border: '1px solid rgba(116, 42, 58, 0.5)',
-                            boxShadow: '0 2px 4px rgba(0,0,0,0.4)'
-                        }}>
-                            手札 {opponent.hand.length}
-                        </div>
-                        {/* Opponent Graveyard Count */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginLeft: 6 }}>
-                            <div style={{
-                                fontSize: '0.9rem',
-                                filter: 'drop-shadow(0 0 2px rgba(128, 90, 213, 0.6)) grayscale(30%)'
-                            }}>
-                                💀
-                            </div>
-                            <div style={{
-                                background: 'linear-gradient(135deg, rgba(128, 90, 213, 0.7), rgba(76, 29, 149, 0.8))',
-                                padding: '3px 8px',
-                                borderRadius: 5,
-                                color: '#c4b5fd',
-                                fontSize: '0.64rem',
-                                fontWeight: 'bold',
-                                border: '1px solid rgba(167, 139, 250, 0.4)',
-                                boxShadow: '0 2px 4px rgba(0,0,0,0.4)',
-                                position: 'relative'
-                            }}>
-                                墓地 {opponent.graveyard.length}
-                                {/* Necromance Effect - Purple -X animation */}
-                                {necromanceEffects.filter(e => e.playerId === opponentPlayerId).map(effect => (
-                                    <div
-                                        key={effect.key}
-                                        style={{
-                                            position: 'absolute',
-                                            bottom: -25,
-                                            left: '50%',
-                                            transform: 'translateX(-50%)',
-                                            color: '#d946ef',
-                                            fontSize: '1.2rem',
-                                            fontWeight: 'bold',
-                                            textShadow: '0 0 8px #d946ef, 0 0 15px #a855f7, 0 0 25px #7c3aed',
-                                            animation: 'necromanceFloatOpponent 1.5s ease-out forwards',
-                                            pointerEvents: 'none',
-                                            whiteSpace: 'nowrap'
-                                        }}
-                                    >
-                                        -{effect.amount}
-                                    </div>
-                                ))}
-                            </div>
+                        <div className="g-hud-plate" style={{ padding: `${4 * scale}px ${10 * scale}px`, fontSize: `${Math.max(0.68, 0.72 * scale)}rem`, position: 'relative' }}>
+                            <HudSkullIcon />
+                            <span>墓地</span><b>{opponent.graveyard.length}</b>
+                            {/* Necromance Effect - Purple -X animation */}
+                            {necromanceEffects.filter(e => e.playerId === opponentPlayerId).map(effect => (
+                                <div
+                                    key={effect.key}
+                                    style={{
+                                        position: 'absolute',
+                                        bottom: -25,
+                                        left: '50%',
+                                        transform: 'translateX(-50%)',
+                                        color: '#d946ef',
+                                        fontSize: '1.2rem',
+                                        fontWeight: 'bold',
+                                        textShadow: '0 0 8px #d946ef, 0 0 15px #a855f7, 0 0 25px #7c3aed',
+                                        animation: 'necromanceFloatOpponent 1.5s ease-out forwards',
+                                        pointerEvents: 'none',
+                                        whiteSpace: 'nowrap'
+                                    }}
+                                >
+                                    -{effect.amount}
+                                </div>
+                            ))}
                         </div>
                         {/* Combo Counter - つぶまるデッキ限定 (Opponent) */}
                         {opponent.class === 'TSUBUMARU' && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 3, marginLeft: 4 }}>
-                                <div style={{ fontSize: '0.9rem', filter: 'drop-shadow(0 0 2px rgba(255, 165, 0, 0.6))' }}>🔥</div>
-                                <div style={{
-                                    background: 'linear-gradient(135deg, rgba(255, 165, 0, 0.7), rgba(200, 100, 0, 0.8))',
-                                    padding: '3px 8px', borderRadius: 5, color: '#fef3c7', fontSize: '0.64rem',
-                                    fontWeight: 'bold', border: '1px solid rgba(255, 200, 100, 0.4)',
-                                    boxShadow: '0 2px 4px rgba(0,0,0,0.4)'
-                                }}>
-                                    コンボ {opponent.comboCount || 0}
-                                </div>
+                            <div className="g-hud-plate" style={{ padding: `${4 * scale}px ${10 * scale}px`, fontSize: `${Math.max(0.68, 0.72 * scale)}rem` }}>
+                                <HudFlameIcon />
+                                <span>コンボ</span><b>{opponent.comboCount || 0}</b>
                             </div>
                         )}
                     </div>
@@ -10557,7 +10525,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                     backfaceVisibility: 'hidden',
                                                     WebkitBackfaceVisibility: 'hidden'
                                                 }}>
-                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(opponentPlayerId, c)} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (hoveredTarget?.type === 'FOLLOWER' && hoveredTarget.index === i && dragState?.sourceType === 'BOARD') ? '0 0 20px #f56565' : (dragState?.sourceType === 'BOARD' ? '0 0 20px #f6e05e' : undefined) }} isOnBoard={true} isSpecialSummoning={summonedCardIds.has((c as any).instanceId)} /> : <div style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, border: '1px dashed rgba(255,255,255,0.1)', borderRadius: 8 }} />}
+                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(opponentPlayerId, c)} scale={scale} isLightMode={isLightMode} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (hoveredTarget?.type === 'FOLLOWER' && hoveredTarget.index === i && dragState?.sourceType === 'BOARD') ? '0 0 20px #f56565' : (dragState?.sourceType === 'BOARD' ? '0 0 20px #f6e05e' : undefined) }} isOnBoard={true} isSpecialSummoning={summonedCardIds.has((c as any).instanceId)} /> : <div style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, border: '1px dashed rgba(255,255,255,0.1)', borderRadius: 8 }} />}
                                                 </div>
                                                 {/* Back - Sleeve (opponent's cards use opponent's class sleeve) */}
                                                 {c && (
@@ -10726,7 +10694,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                     backfaceVisibility: 'hidden',
                                                     WebkitBackfaceVisibility: 'hidden'
                                                 }}>
-                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(currentPlayerId, c)} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId && hoveredTarget?.type === 'FOLLOWER') ? '0 0 30px #f56565' : (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? '0 20px 30px rgba(0,0,0,0.6)' : undefined), pointerEvents: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 'none' : 'auto' }} isSelected={selectedCard?.card === c} isOnBoard={true} isSpecialSummoning={summonedCardIds.has((c as any).instanceId)} isMyTurn={gameState.activePlayerId === currentPlayerId} /> : <div style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, border: '1px dashed rgba(255,255,255,0.2)', borderRadius: 8 }} />}
+                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(currentPlayerId, c)} scale={scale} isLightMode={isLightMode} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId && hoveredTarget?.type === 'FOLLOWER') ? '0 0 30px #f56565' : (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? '0 20px 30px rgba(0,0,0,0.6)' : undefined), pointerEvents: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 'none' : 'auto' }} isSelected={selectedCard?.card === c} isOnBoard={true} isSpecialSummoning={summonedCardIds.has((c as any).instanceId)} isMyTurn={gameState.activePlayerId === currentPlayerId} /> : <div style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, border: '1px dashed rgba(255,255,255,0.2)', borderRadius: 8 }} />}
                                                 </div>
                                                 {/* Back - Sleeve (only for player's cards) */}
                                                 {c && (
@@ -10845,10 +10813,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 return <div key={ignite.key} className={ignite.className} style={{ width: 10 * scale, height: 10 * scale, borderRadius: '50%', background: i < opponent.pp ? '#f6e05e' : '#2d3748', animationDelay: ignite.delay }} />;
                             })}</div>
                         </div>
-                        {/* End Turn Button with Timer */}
+                        {/* End Turn Button with Magic Circle Timer */}
                         <div style={{ position: 'relative', width: 160 * scale, height: 160 * scale }}>
-                            {/* Turn Timer (circular gauge around button) */}
                             <TurnTimer
+                                variant="magic-circle"
                                 isMyTurn={gameState.activePlayerId === currentPlayerId}
                                 turnCount={gameState.turnCount}
                                 activePlayerId={gameState.activePlayerId}
@@ -10860,85 +10828,31 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 scale={scale}
                                 buttonSize={160}
                                 timerDuration={gameState.turnCount >= (isFirstPlayer ? 7 : 6) ? 90 : gameState.turnCount >= (isFirstPlayer ? 5 : 4) ? 75 : 60}
-                            />
-                            <button
-                                ref={endTurnButtonRef}
-                                disabled={isEndTurnDisabled}
-                                onMouseDown={(e) => {
+                                isEndingTurn={isEndingTurn}
+                                isPressed={isEndTurnPressed}
+                                isDisabled={isEndTurnDisabled}
+                                isLightMode={isLightMode}
+                                buttonRef={endTurnButtonRef}
+                                onButtonMouseDown={(e) => {
                                     e.stopPropagation();
                                     if (!isEndTurnDisabled) {
                                         setIsEndTurnPressed(true);
                                     }
                                 }}
-                                onMouseUp={(e) => {
+                                onButtonMouseUp={(e) => {
                                     e.stopPropagation();
                                     if (isEndTurnPressed && !isEndTurnDisabled) {
                                         setIsEndTurnPressed(false);
-                                        // SE再生
                                         playSE('sisiodosi.mp3', 0.6);
-                                        // ボタン中央の座標を取得してエフェクト発火
-                                        const rect = (e.target as HTMLElement).closest('button')?.getBoundingClientRect();
-                                        if (rect) {
-                                            triggerEndTurnEffect(rect.left + rect.width / 2, rect.top + rect.height / 2);
-                                        }
+                                        const rect = e.currentTarget.getBoundingClientRect();
+                                        triggerEndTurnEffect(rect.left + rect.width / 2, rect.top + rect.height / 2);
                                         handleEndTurn();
                                     }
                                 }}
-                                onMouseLeave={() => {
-                                    // マウスがボタン外に出たら押下状態をリセット
+                                onButtonMouseLeave={() => {
                                     setIsEndTurnPressed(false);
                                 }}
-                                style={{
-                                    width: 160 * scale,
-                                    height: 160 * scale,
-                                    borderRadius: '50%',
-                                    border: '4px solid rgba(255,255,255,0.2)',
-                                    background: isEndingTurn
-                                        ? 'linear-gradient(135deg, #805ad5, #6b46c1)'
-                                        : isEndTurnPressed
-                                            ? 'linear-gradient(135deg, #5a9bd5, #4a7fb0)' // 押下中は明るめに
-                                            : (gameState.activePlayerId === currentPlayerId ? 'linear-gradient(135deg, #3182ce, #2b6cb0)' : '#2d3748'),
-                                    color: 'white',
-                                    fontWeight: 900,
-                                    fontSize: `${2 * scale}rem`,
-                                    fontFamily: '"游明朝", "Yu Mincho", "ヒラギノ明朝 ProN", "Hiragino Mincho ProN", serif',
-                                    boxShadow: gameState.activePlayerId === currentPlayerId
-                                        ? (isEndTurnPressed ? '0 0 20px rgba(66, 153, 225, 0.5)' : '0 0 40px rgba(66, 153, 225, 0.8)')
-                                        : 'none',
-                                    opacity: isEndTurnPressed ? 0.8 : 1, // 押下中は少し薄く
-                                    cursor: (gameState.activePlayerId === currentPlayerId && !isEndingTurn) ? 'pointer' : 'default',
-                                    transition: 'all 0.1s', // 押下反応を早くする
-                                    position: 'relative',
-                                    overflow: 'hidden',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    lineHeight: 1.2
-                                }}
-                            >
-                                {/* 紋章背景 */}
-                                <img
-                                    src={getAssetUrl('/assets/tenfubu_mark.png')}
-                                    alt=""
-                                    style={{
-                                        position: 'absolute',
-                                        width: '80%',
-                                        height: '80%',
-                                        objectFit: 'contain',
-                                        opacity: 0.25, // 0.15 → 0.25 くっきり表示
-                                        pointerEvents: 'none'
-                                    }}
-                                />
-                                {isEndingTurn ? (
-                                    <span style={{ position: 'relative', zIndex: 1, whiteSpace: 'nowrap' }}>処理中...</span>
-                                ) : (
-                                    <>
-                                        <span style={{ position: 'relative', zIndex: 1, whiteSpace: 'nowrap' }}>ターン</span>
-                                        <span style={{ position: 'relative', zIndex: 1, whiteSpace: 'nowrap' }}>終了</span>
-                                    </>
-                                )}
-                            </button>
+                            />
                         </div>
                         {/* Player PP */}
                         <div style={{ textAlign: 'center' }}>
@@ -11002,6 +10916,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             return (
                                 <button
                                     disabled={isDisabled}
+                                    className={`g-pp-plate${isActive ? ' is-active' : isDisabled ? ' is-disabled' : ''}`}
                                     onClick={(e) => {
                                         e.stopPropagation(); // 手札折りたたみを防止
                                         if (!isDisabled && !isAwaitingEcho()) {
@@ -11012,28 +10927,16 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     style={{
                                         width: 160 * scale, // ターン終了ボタンと同じ横幅
                                         height: 45 * scale,
-                                        borderRadius: 12 * scale,
-                                        border: isActive ? '3px solid #ed8936' : '3px solid rgba(255,255,255,0.2)',
-                                        background: isActive
-                                            ? 'linear-gradient(135deg, #ed8936, #dd6b20)'
-                                            : (canUse ? 'linear-gradient(135deg, #744210, #5a3510)' : '#2d3748'),
-                                        color: isActive ? 'white' : (canUse ? '#f6e05e' : '#718096'),
-                                        fontWeight: 700,
-                                        fontSize: '1rem',
-                                        boxShadow: isActive ? '0 0 20px rgba(237, 137, 54, 0.6)' : 'none',
+                                        fontSize: `${1.05 * scale}rem`,
                                         cursor: isDisabled ? 'default' : 'pointer',
-                                        transition: 'all 0.3s',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
                                         gap: 6 * scale,
-                                        opacity: isFullyUsed && !isActive ? 0.5 : 1
+                                        opacity: isFullyUsed && !isActive ? 0.55 : 1,
                                     }}
                                 >
                                     <span>PP</span>
-                                    <span style={{ fontSize: '1.3rem' }}>+1</span>
-                                    {isActive && <span style={{ fontSize: '0.8rem' }}>ON</span>}
-                                    {isFullyUsed && !isActive && <span style={{ fontSize: '0.7rem', marginLeft: 2 }}>済</span>}
+                                    <span style={{ fontSize: `${1.25 * scale}rem` }}>＋1</span>
+                                    {isActive && <span style={{ fontSize: `${0.75 * scale}rem` }}>ON</span>}
+                                    {isFullyUsed && !isActive && <span style={{ fontSize: `${0.7 * scale}rem`, marginLeft: 2 }}>済</span>}
                                 </button>
                             );
                         })()}
@@ -11046,43 +10949,25 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         /* Mobile: Keep original absolute positioning */
                         <>
                             <button
+                                className="g-help-btn"
+                                aria-label="ヘルプ"
                                 onClick={(e) => { e.stopPropagation(); setShowHelp(true); }}
                                 style={{
                                     position: 'absolute',
                                     left: 15 * scale,
-                                    top: 120 * scale,
+                                    top: 138 * scale,
                                     width: 64 * scale,
                                     height: 64 * scale,
                                     minWidth: 64 * scale,
                                     maxWidth: 64 * scale,
                                     minHeight: 64 * scale,
                                     maxHeight: 64 * scale,
-                                    borderRadius: '50%',
-                                    background: 'linear-gradient(135deg, #4a5568 0%, #2d3748 100%)',
-                                    border: '3px solid #63b3ed',
-                                    color: '#63b3ed',
-                                    fontSize: `${1.8 * scale}rem`,
-                                    fontWeight: 'bold',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
+                                    fontSize: `${1.85 * scale}rem`,
                                     flexShrink: 0,
-                                    padding: 0,
                                     zIndex: 16,
-                                    boxShadow: '0 2px 8px rgba(0,0,0,0.4)',
-                                    transition: 'all 0.2s ease',
-                                }}
-                                onMouseEnter={e => {
-                                    e.currentTarget.style.transform = 'scale(1.1)';
-                                    e.currentTarget.style.boxShadow = '0 0 15px rgba(99, 179, 237, 0.5)';
-                                }}
-                                onMouseLeave={e => {
-                                    e.currentTarget.style.transform = 'scale(1)';
-                                    e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.4)';
                                 }}
                             >
-                                ?
+                                ？
                             </button>
                             <BattleLog logs={gameState.logs || []} onCardNameClick={handleCardNameClickFromLog} scale={scale} isMobile={isMobile} />
                         </>
@@ -11092,7 +10977,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             position: 'absolute',
                             left: 15,
                             top: '50%',
-                            transform: 'translateY(-50%)',
+                            // 左上の相手デッキ枚数表示とヘルプ「？」ボタンが触れないよう少し下へ寄せる
+                            transform: 'translateY(-43%)',
                             display: 'flex',
                             flexDirection: 'column',
                             alignItems: 'flex-start',
@@ -11102,35 +10988,17 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         }}>
                             {/* Help Button */}
                             <button
+                                className="g-help-btn"
+                                aria-label="ヘルプ"
                                 onClick={(e) => { e.stopPropagation(); setShowHelp(true); }}
                                 style={{
-                                    width: 36,
-                                    height: 36,
-                                    borderRadius: '50%',
-                                    background: 'linear-gradient(135deg, #4a5568 0%, #2d3748 100%)',
-                                    border: '2px solid #63b3ed',
-                                    color: '#63b3ed',
+                                    width: 38,
+                                    height: 38,
                                     fontSize: '1.2rem',
-                                    fontWeight: 'bold',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    padding: 0,
-                                    boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
-                                    transition: 'all 0.2s ease',
-                                    pointerEvents: 'auto'
-                                }}
-                                onMouseEnter={e => {
-                                    e.currentTarget.style.transform = 'scale(1.1)';
-                                    e.currentTarget.style.boxShadow = '0 0 15px rgba(99, 179, 237, 0.5)';
-                                }}
-                                onMouseLeave={e => {
-                                    e.currentTarget.style.transform = 'scale(1)';
-                                    e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.4)';
+                                    pointerEvents: 'auto',
                                 }}
                             >
-                                ?
+                                ？
                             </button>
 
                             {/* Battle Log - Inline instead of absolute, fixed height to prevent layout shift */}
@@ -11174,69 +11042,41 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 </div>
                             </div>
 
-                            {/* Hand Count & Graveyard Count */}
+                            {/* Hand Count & Graveyard Count（漆＆金プレート統一） */}
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, pointerEvents: 'none' }}>
-                                {/* Hand Icon - Stacked Cards */}
-                                <div style={{ position: 'relative', width: 32, height: 40 }}>
-                                    <div style={{ position: 'absolute', inset: 0, background: '#4a5568', borderRadius: 4, border: '1px solid #718096', transform: 'rotate(-15deg) translate(-5px, 0)' }} />
-                                    <div style={{ position: 'absolute', inset: 0, background: '#2d3748', borderRadius: 4, border: '1px solid #718096', transform: 'rotate(-5deg) translate(-2px, 0)' }} />
-                                    <div style={{ position: 'absolute', inset: 0, background: '#1a202c', borderRadius: 4, border: '1px solid #cbd5e0', transform: 'rotate(5deg)' }} />
+                                <div className="g-hud-plate" style={{ padding: '4px 12px', fontSize: '0.92rem' }}>
+                                    <span>手札</span><b>{player.hand.length}</b>
                                 </div>
-                                <div style={{ background: 'rgba(0,0,0,0.7)', padding: '4px 12px', borderRadius: 8, color: '#e2e8f0', fontSize: '0.9rem', fontWeight: 'bold', boxShadow: '0 2px 5px rgba(0,0,0,0.5)' }}>
-                                    手札 {player.hand.length}
-                                </div>
-                                {/* Graveyard Count */}
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 6 }}>
-                                    <div style={{ fontSize: '1.2rem', filter: 'drop-shadow(0 0 3px rgba(128, 90, 213, 0.8))' }}>
-                                        💀
-                                    </div>
-                                    <div style={{
-                                        background: 'linear-gradient(135deg, rgba(128, 90, 213, 0.8), rgba(76, 29, 149, 0.9))',
-                                        padding: '4px 12px',
-                                        borderRadius: 8,
-                                        color: '#e2e8f0',
-                                        fontSize: '0.9rem',
-                                        fontWeight: 'bold',
-                                        boxShadow: '0 2px 5px rgba(0,0,0,0.5), inset 0 1px rgba(255,255,255,0.1)',
-                                        border: '1px solid rgba(167, 139, 250, 0.5)',
-                                        position: 'relative'
-                                    }}>
-                                        墓地 {player.graveyard.length}
-                                        {/* Necromance Effect */}
-                                        {necromanceEffects.filter(e => e.playerId === currentPlayerId).map(effect => (
-                                            <div
-                                                key={effect.key}
-                                                style={{
-                                                    position: 'absolute',
-                                                    top: -30,
-                                                    left: '50%',
-                                                    transform: 'translateX(-50%)',
-                                                    color: '#d946ef',
-                                                    fontSize: '1.5rem',
-                                                    fontWeight: 'bold',
-                                                    textShadow: '0 0 10px #d946ef, 0 0 20px #a855f7, 0 0 30px #7c3aed',
-                                                    animation: 'necromanceFloat 1.5s ease-out forwards',
-                                                    pointerEvents: 'none',
-                                                    whiteSpace: 'nowrap'
-                                                }}
-                                            >
-                                                -{effect.amount}
-                                            </div>
-                                        ))}
-                                    </div>
+                                <div className="g-hud-plate" style={{ padding: '4px 12px', fontSize: '0.92rem', position: 'relative' }}>
+                                    <HudSkullIcon />
+                                    <span>墓地</span><b>{player.graveyard.length}</b>
+                                    {/* Necromance Effect */}
+                                    {necromanceEffects.filter(e => e.playerId === currentPlayerId).map(effect => (
+                                        <div
+                                            key={effect.key}
+                                            style={{
+                                                position: 'absolute',
+                                                top: -30,
+                                                left: '50%',
+                                                transform: 'translateX(-50%)',
+                                                color: '#d946ef',
+                                                fontSize: '1.5rem',
+                                                fontWeight: 'bold',
+                                                textShadow: '0 0 10px #d946ef, 0 0 20px #a855f7, 0 0 30px #7c3aed',
+                                                animation: 'necromanceFloat 1.5s ease-out forwards',
+                                                pointerEvents: 'none',
+                                                whiteSpace: 'nowrap'
+                                            }}
+                                        >
+                                            -{effect.amount}
+                                        </div>
+                                    ))}
                                 </div>
                                 {/* Combo Counter - つぶまるデッキ限定 (Player Board Info) */}
                                 {player.class === 'TSUBUMARU' && (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 6 }}>
-                                        <div style={{ fontSize: '1.2rem', filter: 'drop-shadow(0 0 3px rgba(255, 165, 0, 0.8))' }}>🔥</div>
-                                        <div style={{
-                                            background: 'linear-gradient(135deg, rgba(255, 165, 0, 0.8), rgba(200, 100, 0, 0.9))',
-                                            padding: '4px 12px', borderRadius: 8, color: '#fef3c7', fontSize: '0.9rem',
-                                            fontWeight: 'bold', border: '1px solid rgba(255, 200, 100, 0.5)',
-                                            boxShadow: '0 2px 5px rgba(0,0,0,0.5), inset 0 1px rgba(255,255,255,0.1)'
-                                        }}>
-                                            コンボ {player.comboCount || 0}
-                                        </div>
+                                    <div className="g-hud-plate" style={{ padding: '4px 12px', fontSize: '0.92rem' }}>
+                                        <HudFlameIcon />
+                                        <span>コンボ</span><b>{player.comboCount || 0}</b>
                                     </div>
                                 )}
                             </div>
@@ -11420,76 +11260,92 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     <div ref={playerLeaderRef} style={{
                         position: 'absolute', bottom: -20 * scale, left: '50%', transform: 'translateX(-50%)', // Adjusted translateY
                         width: LEADER_SIZE * scale, height: LEADER_SIZE * scale, borderRadius: '50%',
-                        zIndex: 200,
+                        // カード（zIndex: 10）より奥に描いて、枠・体力飾りがカードの上に被らないようにする
+                        zIndex: 8,
                     }}>
-                        <div
-                            data-fx-face=""
-                            onMouseDown={handleLeaderMouseDown}
-                            style={{
-                                width: '100%', height: '100%', borderRadius: '50%', overflow: 'hidden',
-                                border: playerHasLeaderDamageCap ? '4px solid #67e8f9'
-                                    : playerHasHamuchanStorm ? '4px solid #48bb78'
-                                    : '4px solid #3182ce',
-                                boxShadow: playerHasLeaderDamageCap
-                                    ? '0 0 20px rgba(103, 232, 249, 0.4), 0 0 40px rgba(103, 232, 249, 0.2)'
-                                    : playerHasHamuchanStorm
-                                    ? '0 0 20px rgba(72, 187, 120, 0.4), 0 0 40px rgba(72, 187, 120, 0.2)'
-                                    : '0 0 20px rgba(49, 130, 206, 0.4)',
-                                background: '#1a202c',
-                                cursor: 'grab',
-                                transition: 'border-color 0.3s, box-shadow 0.3s, filter 0.5s, opacity 0.5s',
-                                animation: playerHasCyanEffect ? 'leaderDamageCapPulse 2s ease-in-out infinite'
-                                    : playerHasHamuchanStorm ? 'leaderHamuchanStormPulse 2s ease-in-out infinite' : 'none',
-                                position: 'relative',
-                                // 終了演出: 相手の勝利時（自分が敗者）にフェーズに応じてスタイル変更
-                                // outroCompletedがtrueの場合も敗者リーダーは非表示を維持（復活防止）
-                                ...(gameState.winnerId && gameState.winnerId !== currentPlayerId && (outroPhase || outroCompleted) ? {
-                                    filter: outroPhase === 'white-fade' ? 'brightness(2) saturate(0.3)'
-                                        : (outroPhase === 'explode' || outroPhase === 'result-text' || outroPhase === 'fade-out' || outroCompleted) ? 'brightness(3) saturate(0) blur(10px)'
-                                        : 'none',
-                                    opacity: (outroPhase === 'explode' || outroPhase === 'result-text' || outroPhase === 'fade-out' || outroCompleted) ? 0 : 1,
-                                } : {})
-                            }}
-                        >
-                            <img src={getLeaderImg(player.class)} style={player.class === 'AJA'
-                                ? { width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top', pointerEvents: 'none' }
-                                : { width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }
-                            } />
-                            {/* Cyan overlay for LEADER_DAMAGE_CAP or leaderDamageShield effect */}
-                            {playerHasCyanEffect && (
-                                <div style={{
-                                    position: 'absolute',
-                                    inset: 0,
-                                    borderRadius: '50%',
-                                    background: 'radial-gradient(circle, rgba(103, 232, 249, 0.5) 0%, rgba(103, 232, 249, 0.2) 70%, rgba(103, 232, 249, 0.1) 100%)',
-                                    pointerEvents: 'none',
-                                    animation: 'leaderDamageCapOverlay 2s ease-in-out infinite',
-                                    zIndex: 1
-                                }} />
-                            )}
-                            {/* Green overlay for hamuchan_storm leader effect */}
-                            {playerHasHamuchanStorm && (
-                                <div style={{
-                                    position: 'absolute',
-                                    inset: 0,
-                                    borderRadius: '50%',
-                                    background: 'radial-gradient(circle, rgba(72, 187, 120, 0.4) 0%, rgba(72, 187, 120, 0.15) 70%, rgba(72, 187, 120, 0.05) 100%)',
-                                    pointerEvents: 'none',
-                                    animation: 'leaderHamuchanStormOverlay 2s ease-in-out infinite',
-                                    zIndex: 1
-                                }} />
-                            )}
-                        </div>
+                        {(() => {
+                            const myOutroStyle: React.CSSProperties | undefined = gameState.winnerId && gameState.winnerId !== currentPlayerId && (outroPhase || outroCompleted) ? {
+                                filter: outroPhase === 'white-fade' ? 'brightness(2) saturate(0.3)'
+                                    : (outroPhase === 'explode' || outroPhase === 'result-text' || outroPhase === 'fade-out' || outroCompleted) ? 'brightness(3) saturate(0) blur(10px)'
+                                    : 'none',
+                                opacity: (outroPhase === 'explode' || outroPhase === 'result-text' || outroPhase === 'fade-out' || outroCompleted) ? 0 : 1,
+                            } : undefined;
+                            const myAuraColor = playerHasLeaderDamageCap ? 'cyan' : playerHasHamuchanStorm ? 'green' : null;
+                            return (
+                                <>
+                                    <div
+                                        data-fx-face=""
+                                        onMouseDown={handleLeaderMouseDown}
+                                        style={{
+                                            width: '100%', height: '100%', borderRadius: '50%', overflow: 'hidden',
+                                            border: 'none',
+                                            boxShadow: playerHasLeaderDamageCap
+                                                ? '0 0 20px rgba(103, 232, 249, 0.4), 0 0 40px rgba(103, 232, 249, 0.2)'
+                                                : playerHasHamuchanStorm
+                                                ? '0 0 20px rgba(72, 187, 120, 0.4), 0 0 40px rgba(72, 187, 120, 0.2)'
+                                                : '0 0 20px rgba(49, 130, 206, 0.4)',
+                                            background: '#1a202c',
+                                            cursor: 'grab',
+                                            transition: 'box-shadow 0.3s, filter 0.5s, opacity 0.5s',
+                                            animation: playerHasCyanEffect ? 'leaderDamageCapPulse 2s ease-in-out infinite'
+                                                : playerHasHamuchanStorm ? 'leaderHamuchanStormPulse 2s ease-in-out infinite' : 'none',
+                                            position: 'relative',
+                                            ...myOutroStyle,
+                                        }}
+                                    >
+                                        <img src={getLeaderImg(player.class)} style={player.class === 'AJA'
+                                            ? { width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top', pointerEvents: 'none' }
+                                            : { width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }
+                                        } />
+                                        {/* Cyan overlay for LEADER_DAMAGE_CAP or leaderDamageShield effect */}
+                                        {playerHasCyanEffect && (
+                                            <div style={{
+                                                position: 'absolute',
+                                                inset: 0,
+                                                borderRadius: '50%',
+                                                background: 'radial-gradient(circle, rgba(103, 232, 249, 0.5) 0%, rgba(103, 232, 249, 0.2) 70%, rgba(103, 232, 249, 0.1) 100%)',
+                                                pointerEvents: 'none',
+                                                animation: 'leaderDamageCapOverlay 2s ease-in-out infinite',
+                                                zIndex: 1
+                                            }} />
+                                        )}
+                                        {/* Green overlay for hamuchan_storm leader effect */}
+                                        {playerHasHamuchanStorm && (
+                                            <div style={{
+                                                position: 'absolute',
+                                                inset: 0,
+                                                borderRadius: '50%',
+                                                background: 'radial-gradient(circle, rgba(72, 187, 120, 0.4) 0%, rgba(72, 187, 120, 0.15) 70%, rgba(72, 187, 120, 0.05) 100%)',
+                                                pointerEvents: 'none',
+                                                animation: 'leaderHamuchanStormOverlay 2s ease-in-out infinite',
+                                                zIndex: 1
+                                            }} />
+                                        )}
+                                    </div>
+                                    <LeaderFrame
+                                        leaderSizePx={LEADER_SIZE * scale}
+                                        isMyActiveTurn={gameState.activePlayerId === currentPlayerId}
+                                        auraColor={myAuraColor}
+                                        outroStyle={myOutroStyle}
+                                    />
+                                </>
+                            );
+                        })()}
 
-                        {/* Player HP - Top Left (Center - 140px) */}
-                        <div data-fx-hp="" style={{
-                            position: 'absolute', top: 0, left: '50%', transform: `translateX(-50%) translateX(${-140 * scale}px)`,
-                            width: 55 * scale, height: 55 * scale, background: 'radial-gradient(circle at 30% 30%, #feb2b2, #c53030)', borderRadius: '50%',
-                            border: `${Math.max(2, 3 * scale)}px solid #fff`, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            fontSize: `${1.2 * scale}rem`, fontWeight: 900, color: 'white', textShadow: '0 2px 2px rgba(0,0,0,0.5)',
-                            boxShadow: '0 4px 6px rgba(0,0,0,0.4)', zIndex: 10,
-                            opacity: leaderUiFadeIn ? 1 : 0, transition: 'opacity 0.3s ease-in'
-                        }}><span data-fx-hp-number="" style={{ display: 'inline-block' }}>{shownLeaderHp(currentPlayerId)}</span></div>
+                        {/* Player HP - 王冠と月桂樹の紅玉（カードから8px離す） */}
+                        <LeaderHpBadge
+                            value={shownLeaderHp(currentPlayerId)}
+                            size={83 * scale}
+                            style={{
+                                position: 'absolute',
+                                top: -7 * scale,
+                                left: '50%',
+                                transform: `translateX(-50%) translateX(${-140 * scale}px)`,
+                                zIndex: 10,
+                                opacity: leaderUiFadeIn ? 1 : 0,
+                                transition: 'opacity 0.3s ease-in',
+                            }}
+                        />
                         {/* リーダー効果の印（幻影の陣など）: 体力の反対側 */}
                         <LeaderEffectMarks effects={player.leaderEffects} scale={scale}
                             style={{ top: 12 * scale, left: '50%', marginLeft: 115 * scale, opacity: leaderUiFadeIn ? 1 : 0 }} />
@@ -11722,6 +11578,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         turnCount={gameState.turnCount}
                                         isMyTurn={gameState.activePlayerId === currentPlayerId}
                                         isPlayable={isPlayable} // Make sure Green Glow shows!
+                                        isCostShort={!isHiddenCard && gameState.activePlayerId === currentPlayerId && c.cost > player.pp}
                                         scale={scale}
                                         variant={isMobile ? 'mobile-hand' : 'normal'}
                                         style={{
@@ -11735,77 +11592,42 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         })}
                     </div>
 
-                    {/* Hand Count Badge & Graveyard Count - Mobile only (PC uses unified container) */}
+                    {/* Hand Count Badge & Graveyard Count - Mobile only (漆＆金プレート統一) */}
                     {isMobile && (
                         <div style={{ position: 'absolute', bottom: 200 * scale, left: 15 * scale, display: 'flex', alignItems: 'center', gap: 10 * scale, zIndex: 601, pointerEvents: 'none' }}>
-                            {/* Hand Icon - Stacked Cards */}
-                            <div style={{ position: 'relative', width: 50 * scale, height: 62 * scale }}>
-                                <div style={{ position: 'absolute', inset: 0, background: '#4a5568', borderRadius: 6 * scale, border: '1px solid #718096', transform: 'rotate(-15deg) translate(-5px, 0)' }} />
-                                <div style={{ position: 'absolute', inset: 0, background: '#2d3748', borderRadius: 6 * scale, border: '1px solid #718096', transform: 'rotate(-5deg) translate(-2px, 0)' }} />
-                                <div style={{ position: 'absolute', inset: 0, background: '#1a202c', borderRadius: 6 * scale, border: '1px solid #cbd5e0', transform: 'rotate(5deg)' }} />
+                            <div className="g-hud-plate" style={{ padding: `${6 * scale}px ${14 * scale}px`, fontSize: `${1.32 * scale}rem` }}>
+                                <span>手札</span><b>{player.hand.length}</b>
                             </div>
-                            <div style={{ background: 'rgba(0,0,0,0.7)', padding: `${6 * scale}px ${16 * scale}px`, borderRadius: 10 * scale, color: '#e2e8f0', fontSize: `${1.32 * scale}rem`, fontWeight: 'bold', boxShadow: '0 2px 5px rgba(0,0,0,0.5)' }}>
-                                手札 {player.hand.length}
-                            </div>
-                            {/* Graveyard Count - 墓地枚数表示 (手札の右に配置) */}
-                            <div style={{
-                                display: 'flex', alignItems: 'center', gap: 6 * scale,
-                                marginLeft: 10 * scale
-                            }}>
-                                <div style={{
-                                    fontSize: `${1.87 * scale}rem`,
-                                    filter: 'drop-shadow(0 0 3px rgba(128, 90, 213, 0.8))'
-                                }}>
-                                    💀
-                                </div>
-                                <div style={{
-                                    background: 'linear-gradient(135deg, rgba(128, 90, 213, 0.8), rgba(76, 29, 149, 0.9))',
-                                    padding: `${6 * scale}px ${16 * scale}px`,
-                                    borderRadius: 10 * scale,
-                                    color: '#e2e8f0',
-                                    fontSize: `${1.32 * scale}rem`,
-                                    fontWeight: 'bold',
-                                    boxShadow: '0 2px 5px rgba(0,0,0,0.5), inset 0 1px rgba(255,255,255,0.1)',
-                                    border: '1px solid rgba(167, 139, 250, 0.5)',
-                                    position: 'relative'
-                                }}>
-                                    墓地 {player.graveyard.length}
-                                    {/* Necromance Effect - Purple -X animation */}
-                                    {necromanceEffects.filter(e => e.playerId === currentPlayerId).map(effect => (
-                                        <div
-                                            key={effect.key}
-                                            style={{
-                                                position: 'absolute',
-                                                top: -30,
-                                                left: '50%',
-                                                transform: 'translateX(-50%)',
-                                                color: '#d946ef',
-                                                fontSize: '1.5rem',
-                                                fontWeight: 'bold',
-                                                textShadow: '0 0 10px #d946ef, 0 0 20px #a855f7, 0 0 30px #7c3aed',
-                                                animation: 'necromanceFloat 1.5s ease-out forwards',
-                                                pointerEvents: 'none',
-                                                whiteSpace: 'nowrap'
-                                            }}
-                                        >
-                                            -{effect.amount}
-                                        </div>
-                                    ))}
-                                </div>
+                            <div className="g-hud-plate" style={{ padding: `${6 * scale}px ${14 * scale}px`, fontSize: `${1.32 * scale}rem`, position: 'relative' }}>
+                                <HudSkullIcon />
+                                <span>墓地</span><b>{player.graveyard.length}</b>
+                                {/* Necromance Effect - Purple -X animation */}
+                                {necromanceEffects.filter(e => e.playerId === currentPlayerId).map(effect => (
+                                    <div
+                                        key={effect.key}
+                                        style={{
+                                            position: 'absolute',
+                                            top: -30,
+                                            left: '50%',
+                                            transform: 'translateX(-50%)',
+                                            color: '#d946ef',
+                                            fontSize: '1.5rem',
+                                            fontWeight: 'bold',
+                                            textShadow: '0 0 10px #d946ef, 0 0 20px #a855f7, 0 0 30px #7c3aed',
+                                            animation: 'necromanceFloat 1.5s ease-out forwards',
+                                            pointerEvents: 'none',
+                                            whiteSpace: 'nowrap'
+                                        }}
+                                    >
+                                        -{effect.amount}
+                                    </div>
+                                ))}
                             </div>
                             {/* Combo Counter - つぶまるデッキ限定 (Player Hand Area) */}
                             {player.class === 'TSUBUMARU' && (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 * scale, marginLeft: 10 * scale }}>
-                                    <div style={{ fontSize: `${1.87 * scale}rem`, filter: 'drop-shadow(0 0 3px rgba(255, 165, 0, 0.8))' }}>🔥</div>
-                                    <div style={{
-                                        background: 'linear-gradient(135deg, rgba(255, 165, 0, 0.8), rgba(200, 100, 0, 0.9))',
-                                        padding: `${6 * scale}px ${16 * scale}px`, borderRadius: 10 * scale, color: '#fef3c7',
-                                        fontSize: `${1.32 * scale}rem`, fontWeight: 'bold',
-                                        border: '1px solid rgba(255, 200, 100, 0.5)',
-                                        boxShadow: '0 2px 5px rgba(0,0,0,0.5), inset 0 1px rgba(255,255,255,0.1)'
-                                    }}>
-                                        コンボ {player.comboCount || 0}
-                                    </div>
+                                <div className="g-hud-plate" style={{ padding: `${6 * scale}px ${14 * scale}px`, fontSize: `${1.32 * scale}rem` }}>
+                                    <HudFlameIcon />
+                                    <span>コンボ</span><b>{player.comboCount || 0}</b>
                                 </div>
                             )}
                         </div>
@@ -12390,7 +12212,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         <defs>
                             <filter id="endTurnGlow" x="-100%" y="-100%" width="300%" height="300%">
                                 <feGaussianBlur stdDeviation="6" result="blur" />
-                                <feFlood floodColor="rgba(100, 200, 255, 0.8)" result="color" />
+                                <feFlood floodColor="rgba(255, 186, 60, 0.85)" result="color" />
                                 <feComposite in="color" in2="blur" operator="in" result="glow" />
                                 <feMerge>
                                     <feMergeNode in="glow" />
@@ -12398,13 +12220,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 </feMerge>
                             </filter>
                         </defs>
-                        {/* 拡散する光の輪 */}
+                        {/* 拡散する光の輪（金系） */}
                         <circle
                             cx={endTurnEffect.x}
                             cy={endTurnEffect.y}
                             r={endTurnEffect.ringRadius}
                             fill="none"
-                            stroke={`rgba(100, 200, 255, ${Math.max(0, 1 - endTurnEffect.ringRadius / 120) * 0.8})`}
+                            stroke={`rgba(255, 224, 130, ${Math.max(0, 1 - endTurnEffect.ringRadius / 120) * 0.88})`}
                             strokeWidth="4"
                             filter="url(#endTurnGlow)"
                         />
@@ -12413,7 +12235,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             cy={endTurnEffect.y}
                             r={endTurnEffect.ringRadius * 0.8}
                             fill="none"
-                            stroke={`rgba(255, 255, 255, ${Math.max(0, 1 - endTurnEffect.ringRadius / 120) * 0.6})`}
+                            stroke={`rgba(255, 248, 220, ${Math.max(0, 1 - endTurnEffect.ringRadius / 120) * 0.65})`}
                             strokeWidth="2"
                         />
                         {/* 中央の光 */}
@@ -12421,7 +12243,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             cx={endTurnEffect.x}
                             cy={endTurnEffect.y}
                             r={20}
-                            fill={`rgba(255, 255, 255, ${Math.max(0, 1 - endTurnEffect.ringRadius / 120) * 0.9})`}
+                            fill={`rgba(255, 244, 200, ${Math.max(0, 1 - endTurnEffect.ringRadius / 120) * 0.85})`}
                         />
                         {/* パーティクル */}
                         {endTurnEffect.particles.map(p => (
@@ -12430,7 +12252,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 cx={p.x}
                                 cy={p.y}
                                 r={4}
-                                fill={`rgba(255, 255, 255, ${p.opacity * 0.8})`}
+                                fill={`rgba(255, 232, 150, ${p.opacity * 0.85})`}
                             />
                         ))}
                     </svg>

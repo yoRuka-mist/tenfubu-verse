@@ -197,3 +197,243 @@
         transform: scale(0.9);
     }
 }
+
+/* ---- 〈ゴッド〉あじゃ 超進化無敵（immuneToEffects）ふわ〜っと輝く豪華オーラ v3 ---- */
+.card-divine-halo-wrap {
+    position: absolute;
+    inset: -28% -34%;
+    z-index: 0;
+    pointer-events: none;
+    transition: opacity 0.5s ease-in-out;
+}
+.card-divine-halo {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    will-change: opacity, transform;
+    animation: godAjaHaloBreathe 6.4s ease-in-out infinite;
+}
+.card-divine-halo::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    /* 極低コントラストの柔らかな金光条（チカチカ感を出さずふんわり回る） */
+    background: conic-gradient(
+        from 0deg,
+        rgba(255, 240, 170, 0.08) 0deg,
+        rgba(255, 232, 140, 0.34) 18deg,
+        rgba(255, 244, 190, 0.08) 36deg,
+        rgba(255, 222, 120, 0.28) 54deg,
+        rgba(255, 244, 190, 0.08) 72deg,
+        rgba(255, 238, 160, 0.36) 90deg,
+        rgba(255, 244, 190, 0.08) 108deg,
+        rgba(255, 220, 115, 0.28) 126deg,
+        rgba(255, 244, 190, 0.08) 144deg,
+        rgba(255, 236, 155, 0.34) 162deg,
+        rgba(255, 244, 190, 0.08) 180deg,
+        rgba(255, 224, 125, 0.28) 198deg,
+        rgba(255, 244, 190, 0.08) 216deg,
+        rgba(255, 238, 160, 0.35) 234deg,
+        rgba(255, 244, 190, 0.08) 252deg,
+        rgba(255, 222, 118, 0.28) 270deg,
+        rgba(255, 244, 190, 0.08) 288deg,
+        rgba(255, 238, 158, 0.34) 306deg,
+        rgba(255, 244, 190, 0.08) 324deg,
+        rgba(255, 224, 124, 0.28) 342deg,
+        rgba(255, 240, 170, 0.08) 360deg
+    );
+    filter: blur(4px);
+    -webkit-mask-image: radial-gradient(circle, #000 18%, rgba(0, 0, 0, 0.65) 46%, rgba(0, 0, 0, 0.2) 66%, transparent 80%);
+    mask-image: radial-gradient(circle, #000 18%, rgba(0, 0, 0, 0.65) 46%, rgba(0, 0, 0, 0.2) 66%, transparent 80%);
+    animation: godAjaHaloSpin 36s linear infinite;
+}
+.card-divine-halo::after {
+    content: '';
+    position: absolute;
+    inset: 6%;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        rgba(255, 250, 220, 0.72) 0%,
+        rgba(255, 220, 112, 0.44) 36%,
+        rgba(255, 196, 68, 0.16) 62%,
+        transparent 80%
+    );
+    filter: blur(14px);
+}
+
+/* カード面を優しく包む柔らかな光のベール（速い斜め帯スイープは廃止） */
+.card-divine-veil {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    overflow: hidden;
+    mix-blend-mode: screen;
+    transition: opacity 0.5s ease-in-out;
+}
+.card-divine-veil::before {
+    content: '';
+    position: absolute;
+    inset: -12%;
+    background: radial-gradient(
+        ellipse at 50% 38%,
+        rgba(255, 252, 224, 0.65) 0%,
+        rgba(255, 228, 128, 0.28) 42%,
+        rgba(255, 200, 74, 0.08) 70%,
+        transparent 90%
+    );
+    will-change: opacity, transform;
+    animation: godAjaVeilBreathe 6.4s ease-in-out infinite;
+}
+.card-divine-veil::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    box-shadow: inset 0 0 20px rgba(255, 240, 172, 0.48), inset 0 0 38px rgba(255, 206, 78, 0.24);
+}
+
+.card-divine-overlay {
+    position: absolute;
+    inset: -6px;
+    z-index: 24;
+    pointer-events: none;
+    transition: opacity 0.5s ease-in-out;
+}
+
+/* 常時灯り続ける暖かな金の縁（絶対に消灯しない） */
+.card-divine-aura {
+    position: absolute;
+    inset: 0;
+    border-radius: 11px;
+    border: 1.5px solid rgba(255, 236, 158, 0.72);
+    box-shadow:
+        0 0 12px 1px rgba(255, 212, 92, 0.42),
+        0 0 24px 3px rgba(255, 198, 68, 0.22),
+        inset 0 0 10px rgba(255, 240, 176, 0.26);
+}
+
+/* 事前ぼかし済みブルーム層（opacity + 微細 scale だけでふわ〜っと膨らんで戻る） */
+.card-divine-bloom {
+    position: absolute;
+    inset: -10px;
+    border-radius: 18px;
+    border: 2px solid rgba(255, 248, 212, 0.85);
+    box-shadow:
+        0 0 18px 6px rgba(255, 238, 165, 0.72),
+        0 0 40px 14px rgba(255, 210, 82, 0.52),
+        inset 0 0 24px rgba(255, 248, 210, 0.55);
+    filter: blur(4px);
+    will-change: opacity, transform;
+    animation: godAjaBloomBreathe 6.4s ease-in-out infinite;
+}
+
+/* 鋭角を持たない柔らかな円形ボケ光玉 */
+.card-divine-orb {
+    position: absolute;
+    width: var(--s, 28px);
+    height: var(--s, 28px);
+    margin-left: calc(var(--s, 28px) * -0.5);
+    margin-top: calc(var(--s, 28px) * -0.5);
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        rgba(255, 253, 232, 0.92) 0%,
+        rgba(255, 230, 134, 0.52) 38%,
+        rgba(255, 200, 74, 0.16) 66%,
+        rgba(255, 196, 68, 0) 100%
+    );
+    filter: blur(3.5px);
+    will-change: opacity, transform;
+    animation: godAjaOrbBreathe var(--d, 6.4s) var(--dl, 0s) ease-in-out infinite backwards;
+    z-index: 25;
+}
+
+/* ゆっくり漂い昇る柔らかな金粉 */
+.card-divine-mote {
+    position: absolute;
+    width: var(--ms, 8px);
+    height: var(--ms, 8px);
+    margin-left: calc(var(--ms, 8px) * -0.5);
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        rgba(255, 252, 224, 0.92) 0%,
+        rgba(255, 224, 122, 0.52) 48%,
+        rgba(255, 198, 68, 0) 100%
+    );
+    filter: blur(1.4px);
+    will-change: opacity, transform;
+    animation: godAjaMoteFloat var(--md, 7.2s) var(--mdl, 0s) ease-in-out infinite backwards;
+    z-index: 25;
+}
+
+@keyframes godAjaHaloSpin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+@keyframes godAjaHaloBreathe {
+    0%, 100% { opacity: 0.56; transform: scale(0.97); }
+    20%, 80% { opacity: 0.68; transform: scale(1); }
+    42%, 58% { opacity: 0.94; transform: scale(1.055); }
+    50% { opacity: 0.98; transform: scale(1.065); }
+}
+@keyframes godAjaBloomBreathe {
+    0%, 100% { opacity: 0.14; transform: scale(0.99); }
+    20%, 80% { opacity: 0.36; transform: scale(1.005); }
+    42%, 58% { opacity: 0.86; transform: scale(1.022); }
+    50% { opacity: 0.94; transform: scale(1.026); }
+}
+@keyframes godAjaVeilBreathe {
+    0%, 100% { opacity: 0.18; transform: scale(0.98); }
+    20%, 80% { opacity: 0.3; transform: scale(1); }
+    42%, 58% { opacity: 0.6; transform: scale(1.03); }
+    50% { opacity: 0.66; transform: scale(1.04); }
+}
+@keyframes godAjaOrbBreathe {
+    0%, 100% { opacity: 0.08; transform: scale(0.85); }
+    25%, 75% { opacity: 0.28; transform: scale(0.98); }
+    45%, 55% { opacity: 0.62; transform: scale(1.15); }
+}
+@keyframes godAjaMoteFloat {
+    0% { opacity: 0; transform: translateY(8px) scale(0.75); }
+    28% { opacity: 0.78; transform: translateY(-6px) scale(1); }
+    72% { opacity: 0.65; transform: translateY(-28px) scale(0.9); }
+    100% { opacity: 0; transform: translateY(-42px) scale(0.65); }
+}
+
+/* 軽量モード: 回転・ぼかし負荷を抑えつつ暖かな金縁と緩やかなブルーム呼吸を維持 */
+.card.divine-light .card-divine-halo::before {
+    animation: none;
+    filter: none;
+    opacity: 0.45;
+}
+.card.divine-light .card-divine-halo::after {
+    filter: none;
+    opacity: 0.65;
+}
+.card.divine-light .card-divine-bloom {
+    filter: none;
+    will-change: opacity;
+}
+.card.divine-light .card-divine-halo,
+.card.divine-light .card-divine-veil::before {
+    will-change: opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .card-divine-halo,
+    .card-divine-halo::before,
+    .card-divine-veil::before,
+    .card-divine-bloom,
+    .card-divine-orb,
+    .card-divine-mote {
+        animation: none !important;
+    }
+    .card-divine-halo { opacity: 0.78; }
+    .card-divine-bloom { opacity: 0.45; }
+    .card-divine-veil::before { opacity: 0.35; }
+    .card-divine-orb { opacity: 0.32; }
+    .card-divine-mote { display: none; }
+}
