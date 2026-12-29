@@ -55,6 +55,7 @@ export const DeckBuilderScreen: React.FC<{
     const [changed, setChanged] = useState(false);
 
     const [selId, setSelId] = useState<string>(() => pool.find(card => counts.has(card.id))?.id ?? pool[0]?.id ?? '');
+    const [hasExplicitSelection, setHasExplicitSelection] = useState(false);
     const [viewId, setViewId] = useState<string | null>(null); // 関連カード（デッキには入れられない）を見ている時
     const [evolved, setEvolved] = useState(false);
     const [detailOpen, setDetailOpen] = useState(false); // スマホ: 説明の重ね
@@ -104,7 +105,7 @@ export const DeckBuilderScreen: React.FC<{
     }, [pool, costFilter, types, owns, packs, query]);
 
     const say = useCallback((text: string) => setToast({ text, key: Date.now() }), []);
-    const select = (id: string) => { setSelId(id); setViewId(null); setEvolved(false); };
+    const select = (id: string) => { setHasExplicitSelection(true); setSelId(id); setViewId(null); setEvolved(false); };
 
     // 入れたカードが一覧からデッキの行へ飛ぶ（0.25 秒）
     const fly = (cardId: string) => {
@@ -179,7 +180,7 @@ export const DeckBuilderScreen: React.FC<{
     }, [findOpen]);
     useEffect(() => () => clearTimeout(press.current.timer), []);
 
-    // 一覧のカード: クリック/タップで 1 枚入れる・右クリックで 1 枚抜く・拡大ボタンで詳細/拡大・スマホは長押しで説明
+    // 一覧のカード: 1 回目のクリック/タップで選択・すでに選択中のカードを再クリックで 1 枚入れる・右クリックで 1 枚抜く・拡大ボタンで詳細/拡大・スマホは長押しで説明
     // マウスオーバーで左の説明を上書きすると、中央のカードから左の「拡大」「進化後」ボタンへカーソルを運べないため固定選択にする
     const cardHandlers = (card: Card) => ({
         onPointerDown: (event: React.PointerEvent) => {
@@ -204,8 +205,11 @@ export const DeckBuilderScreen: React.FC<{
         onPointerCancel: () => clearTimeout(press.current.timer),
         onPointerLeave: () => clearTimeout(press.current.timer),
         onClick: () => {
-            select(card.id);
-            add(card.id);
+            if (hasExplicitSelection && selId === card.id && viewId === null) {
+                add(card.id);
+            } else {
+                select(card.id);
+            }
         },
         onContextMenu: (event: React.MouseEvent) => {
             event.preventDefault();

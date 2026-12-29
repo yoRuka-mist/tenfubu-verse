@@ -34,18 +34,23 @@ export function cpuPlayChoice(card: Card, self: Player, enemy: Player): number |
     return self.deck.length < 4 || (!crowded && self.board.filter(Boolean).length <= 2 && self.hp > 6) ? 2 : 1;
 }
 
-// カードリストで効果が決まった7枚。夢の残り火のみ既存絵を共用。
+// カードリストで効果が決まった8枚。夢の残り火・道連れの鬼火も専用絵を使用。
 export const APPROVED_CARDS: Card[] = [
     {
         id: 'c_tenmuho_senka', name: '〈てんむほ〉盞華', character: '盞華', baseCardId: 'c_senka_knuckler',
-        cost: 5, type: 'FOLLOWER', attack: 3, health: 2, attackEffectType: 'IMPACT',
+        cost: 6, type: 'FOLLOWER', attack: 3, health: 2, attackEffectType: 'IMPACT',
         imageUrl: '/cards/tenmuho_senka.png', evolvedImageUrl: '/cards/tenmuho_senka_2.png',
-        description: '[突進]\n連携 1：このフォロワーを+2/+2する。\n連携 3：さらに、このフォロワーを+2/+2する。\n進化時：「ユキ」1体を自分の場に出す。\n超進化時：「白ツバキ」と「しゑこ」を1体ずつ自分の場に出す。',
-        passiveAbilities: ['RUSH'], relatedCards: team,
-        rally: [{ allies: 1, attack: 2, health: 2 }, { allies: 3, attack: 2, health: 2 }],
+        description: '[突進]\nファンファーレ：「しゑこ」1体を自分の場に出す。「メテオフィスト」1枚を手札に加える。\n連携 2：このフォロワーを+2/+2する。\n連携 3：さらに、このフォロワーを+2/+2する。\n進化時：「ユキ」1体を自分の場に出す。\n超進化時：このフォロワー以外の自分のフォロワー1体を選び、[疾走]を付与する。「白ツバキ」1体を自分の場に出す。このフォロワー以外の自分のフォロワーすべてを+1/+1する。',
+        passiveAbilities: ['RUSH'], relatedCards: [...team, 's_meteor_fist'],
+        rally: [{ allies: 2, attack: 2, health: 2 }, { allies: 3, attack: 2, health: 2 }],
         triggers: [
+            { trigger: 'FANFARE', effects: [summon('c_shieko'), { type: 'GENERATE_CARD', targetCardId: 's_meteor_fist' }] },
             { trigger: 'EVOLVE', effects: [summon('c_yuki')] },
-            { trigger: 'SUPER_EVOLVE', effects: [summon('c_white_tsubaki'), summon('c_shieko')] }
+            { trigger: 'SUPER_EVOLVE', effects: [
+                { type: 'GRANT_PASSIVE', targetPassive: 'STORM', targetType: 'SELECT_OTHER_ALLY_FOLLOWER' },
+                summon('c_white_tsubaki'),
+                { type: 'BUFF_STATS', value: 1, value2: 1, targetType: 'ALL_OTHER_FOLLOWERS' }
+            ] }
         ]
     },
     {
@@ -94,10 +99,19 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 's_dream_ember', name: '夢の残り火', cost: 2, type: 'SPELL',
         description: '相手のフォロワー1体に2ダメージ。\n残夢 5：2ダメージではなく5ダメージ。\nその後、自分の墓地を1増やす。',
-        imageUrl: '/cards/nightparade.png', attackEffectType: 'BLUE_FIRE',
+        imageUrl: '/cards/dream_ember.png', attackEffectType: 'BLUE_FIRE',
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'DAMAGE', targetType: 'SELECT_FOLLOWER', value: 2, graveyardOverride: { min: 5, value: 5 } },
             { type: 'ADD_GRAVEYARD', value: 1 }
+        ] }]
+    },
+    {
+        id: 's_michizure_onibi', name: '道連れの鬼火', cost: 2, type: 'SPELL',
+        description: '自分のフォロワー1体と相手のフォロワー1体を選び、破壊する。',
+        imageUrl: '/cards/michizure_onibi.png', attackEffectType: 'FIRE',
+        triggers: [{ trigger: 'FANFARE', effects: [
+            { type: 'DESTROY', targetType: 'SELECT_ALLY_FOLLOWER', targetSlot: 0, requireTarget: true },
+            { type: 'DESTROY', targetType: 'SELECT_FOLLOWER', targetSlot: 1, requireTarget: true }
         ] }]
     }
 ];

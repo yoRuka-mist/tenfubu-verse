@@ -11,7 +11,7 @@ const bundle = await build({
     },
     bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
 });
-const { gameReducer, getCardDefinition, initializeGame, MOCK_CARDS, TEST_MULTI_CARDS, pickCpuTargets, selectEffectsOf } = await import(
+const { gameReducer, getCardDefinition, initializeGame, MOCK_CARDS, TEST_MULTI_CARDS, pickCpuTargets, allyEnemyDestroyTradeValue, selectEffectsOf, canPlayCard } = await import(
     'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
 const quiet = console.log, warn = console.warn;
@@ -51,6 +51,7 @@ try {
                     if (kind === 'PLAY') {
                         const card = { ...def, defId: def.id, id: 'p2_c99', instanceId: 'cpu_h' };
                         s = setup(theirs, mine, [card]);
+                        if (!canPlayCard(s, 'p2', card)) continue;
                         const picked = pickCpuTargets(s, 'p2', card, kind, { best });
                         s = gameReducer(s, { type: 'PLAY_CARD', playerId: 'p2', payload: { cardIndex: 0, instanceId: 'cpu_h', ...picked } });
                         assert.deepEqual(rejections, [], `${def.id} を出す（${label}）: ${JSON.stringify(picked)}`);
@@ -94,6 +95,47 @@ try {
         s.players.p2.graveyard = Array.from({ length: 5 }, (_, i) => unit('c_mono', `gy${i}`));
         const ember = { ...getCardDefinition('s_dream_ember'), defId: 's_dream_ember', id: 'p2_em', instanceId: 'cpu_em' };
         assert.equal(pickCpuTargets(s, 'p2', ember, 'PLAY', { best: true }).targetId, 'p1', '残夢5の5ダメージで倒せる4/3');
+    }
+    // 道連れの鬼火: 味方は犠牲価値が低い/ラストワード持ち/耐性持ちを優先し、相手は最大脅威（耐性回避）
+    {
+        const onibi = { ...getCardDefinition('s_michizure_onibi'), defId: 's_michizure_onibi', id: 'p2_on', instanceId: 'cpu_on' };
+        const strongAlly = { ...unit('c_masasan', 'a_big'), currentAttack: 5, currentHealth: 5, maxHealth: 5 };
+        const setsunaAlly = { ...unit('c_setsuna', 'a_lw'), currentAttack: 1, currentHealth: 1, maxHealth: 1 };
+        const immAlly = { ...unit('c_god_aja', 'a_imm'), immuneToEffects: true, currentAttack: 10, currentHealth: 10, maxHealth: 10 };
+        const smallEnemy = { ...unit('c_yuki', 'e_small'), currentAttack: 1, currentHealth: 1, maxHealth: 1 };
+        const bigEnemy = { ...unit('c_masasan', 'e_big'), currentAttack: 6, currentHealth: 6, maxHealth: 6 };
+        const immEnemy = { ...unit('c_god_aja', 'e_imm'), immuneToEffects: true, currentAttack: 10, currentHealth: 10, maxHealth: 10 };
+        const s1 = setup([smallEnemy, bigEnemy, immEnemy], [strongAlly, setsunaAlly]);
+        assert.deepEqual(pickCpuTargets(s1, 'p2', onibi, 'PLAY', { best: true }).targetIds, ['a_lw', 'e_big'], '通常時はラストワード軽量味方×最大脅威敵');
+        const s2 = setup([smallEnemy, bigEnemy], [strongAlly, setsunaAlly, immAlly]);
+        assert.deepEqual(pickCpuTargets(s2, 'p2', onibi, 'PLAY', { best: true }).targetIds, ['a_imm', 'e_big'], '耐性味方がいれば優先');
+        assert.deepEqual(pickCpuTargets(setup([bigEnemy], []), 'p2', onibi, 'PLAY', { best: true }).targetIds, [], '味方0体は空');
+        assert.deepEqual(pickCpuTargets(setup([unit('c_mono', 'e_st', ['STEALTH'])], [strongAlly]), 'p2', onibi, 'PLAY', { best: true }).targetIds, [], '敵隠密のみは空');
+        // Codex Cycle 2 再現盤面: つぶまる 1/3 守護(cost=7) + 青ツバキ 2/2(cost=6) vs しゑこ 2/1(threat=5) → 不利トレード見送り
+        const tsubumaru = { ...unit('c_tsubumaru', 'a_tsubu', ['WARD']), currentAttack: 1, currentHealth: 3, maxHealth: 3 };
+        const aotsubaki = { ...unit('c_blue_tsubaki', 'a_ao', []), currentAttack: 2, currentHealth: 2, maxHealth: 2 };
+        const foeShieko = { ...unit('c_shieko', 'e_shieko', []), currentAttack: 2, currentHealth: 1, maxHealth: 1 };
+        const badTradeState = setup([foeShieko], [tsubumaru, aotsubaki]);
+        assert.ok(allyEnemyDestroyTradeValue(badTradeState, 'p2', onibi) < 0, '守護補正込みで不利トレード（5 - 6 < 0）は見送り');
+        assert.equal(allyEnemyDestroyTradeValue(setup([immEnemy], [setsunaAlly]), 'p2', onibi), -Infinity, '耐性敵のみは -Infinity');
+        assert.ok(allyEnemyDestroyTradeValue(s1, 'p2', onibi) > 0, '刹那 vs まささんは有利トレード（> 0）');
+        assert.equal(allyEnemyDestroyTradeValue(s1, 'p2', getCardDefinition('c_mono')), null, '非該当カードは null');
+    }
+    // 〈てんむほ〉盞華の超進化: 自分自身は選ばず、未攻撃・非疾走の味方を優先（前ターンからの攻撃可能味方より同ターン召喚を優先、耐性持ちは避ける）
+    {
+        const senka = { ...unit('c_tenmuho_senka', 'cpu_senka'), turnPlayed: 5 };
+        const hasStorm = { ...unit('c_masasan', 'a_storm', ['STORM']), currentAttack: 8, currentHealth: 8, attacksMade: 0, turnPlayed: 5 };
+        const readyPlain = { ...unit('c_mono', 'a_plain', []), currentAttack: 4, currentHealth: 4, attacksMade: 0, turnPlayed: 5 };
+        const spentPlain = { ...unit('c_mono', 'a_spent', []), currentAttack: 6, currentHealth: 6, attacksMade: 1, turnPlayed: 5 };
+        const s = setup([], [senka, hasStorm, spentPlain, readyPlain]);
+        assert.deepEqual(pickCpuTargets(s, 'p2', senka, 'SUPER_EVOLVE', { best: true }).targetIds, ['a_plain'], '未攻撃・非疾走の味方を優先して疾走付与');
+
+        const s2 = setup([], [senka]);
+        const oldTsubaki = { ...unit('c_white_tsubaki', 'a_old_tsubaki', ['WARD']), currentAttack: 3, currentHealth: 4, canAttack: true, attacksMade: 0, turnPlayed: s2.turnCount - 1 };
+        const freshShieko = { ...unit('c_shieko', 'a_fresh_shieko', ['RUSH']), currentAttack: 2, currentHealth: 2, canAttack: true, attacksMade: 0, turnPlayed: s2.turnCount };
+        const immUnit = { ...unit('c_god_aja', 'a_imm_ally', []), immuneToEffects: true, currentAttack: 10, currentHealth: 10, canAttack: false, attacksMade: 0, turnPlayed: s2.turnCount };
+        s2.players.p2.board = [senka, oldTsubaki, freshShieko, immUnit];
+        assert.deepEqual(pickCpuTargets(s2, 'p2', senka, 'SUPER_EVOLVE', { best: true }).targetIds, ['a_fresh_shieko'], '同ターン召喚のしゑこを前ターンの白ツバキより優先し、耐性持ちは避ける');
     }
 } finally {
     console.log = quiet; console.warn = warn;

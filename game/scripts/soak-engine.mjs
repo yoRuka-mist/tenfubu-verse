@@ -15,8 +15,9 @@ const bundle = await build({
 });
 const moduleUrl = 'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64');
 const {
-    battleReducer, createRNG, gameReducer, getCardDefinition, getStateCheck, initializeGame,
-    queueBattleAction, refreshQueuedAction, unsentOutbox, SENKA_DECK_TEMPLATE,
+    battleReducer, canPlayCard, canPlayerEvolve, createRNG, gameReducer, getCardDefinition, getStateCheck, initializeGame,
+    queueBattleAction, refreshQueuedAction, selectCandidates, selectEffectsOf, slottedSelectEffectsOf, unsentOutbox,
+    SENKA_DECK_TEMPLATE, YORUKA_DECK_TEMPLATE,
 } = await import(moduleUrl);
 
 // 5 クラスの総当たり（i % 5 と floor(i / 5) % 5 で 25 通りを順に回す）
@@ -32,8 +33,8 @@ const stats = {
     deckOuts: 0,
     // 幻影の陣: 1 度だけ耐えた回数（フォロワー・リーダー）、2 倍になった回数
     gutsOnce: 0, leaderGuts: 0, faceDouble: 0,
-    // 新規追加カード（メテオフィスト・合同稽古）のテストデッキ確認
-    meteorLeader: 0, meteorFollower: 0, jointTraining: 0,
+    // 新規追加カード（メテオフィスト・合同稽古・道連れの鬼火・〈てんむほ〉盞華）・スタッツ演出のテスト確認
+    meteorLeader: 0, meteorFollower: 0, jointTraining: 0, michizurePlayed: 0, tenmuhoPlayed: 0, statFxCount: 0,
 };
 const geneiPlayed = new Set();
 const geneiIds = ['c_soushippu', 'c_masasan', 'c_yuri_nt', 'TOKEN_SHINANAIYO', 's_shindara', 's_genei_jin', 'c_jinrai', 'c_tsukasa'];
@@ -70,9 +71,20 @@ function legalMoves(state) {
     const moves = [];
     const boardSize = player.board.filter(Boolean).length;
     player.hand.forEach((card, cardIndex) => {
-        if (card.cost > player.pp || (card.type === 'FOLLOWER' && boardSize >= 5)) return;
-        for (const targetId of targets(player, other, card, 'FANFARE', card.type === 'FOLLOWER')) {
-            for (const choice of card.playChoices?.map((_, i) => i + 1) ?? [undefined]) {
+        if (!canPlayCard(state, player.id, card)) return;
+        for (const choice of card.playChoices?.map((_, i) => i + 1) ?? [undefined]) {
+            const slotted = slottedSelectEffectsOf(selectEffectsOf(card, 'PLAY', choice));
+            if (slotted.length > 0) {
+                const c0 = selectCandidates(state, player.id, slotted[0], card.instanceId);
+                const c1 = slotted[1] ? selectCandidates(state, player.id, slotted[1], card.instanceId) : [];
+                for (const a of c0) {
+                    for (const b of c1) {
+                        if (a !== b) moves.push({ type: 'PLAY_CARD', playerId: player.id, payload: { cardIndex, instanceId: card.instanceId, targetIds: [a, b], choice } });
+                    }
+                }
+                continue;
+            }
+            for (const targetId of targets(player, other, card, 'FANFARE', card.type === 'FOLLOWER')) {
                 moves.push({ type: 'PLAY_CARD', playerId: player.id, payload: { cardIndex, instanceId: card.instanceId, targetId, choice } });
             }
         }
@@ -87,8 +99,7 @@ function legalMoves(state) {
         if (!card) return;
         if (!card.hasEvolved && player.canEvolveThisTurn) {
             for (const useSep of [false, true]) {
-                const minimum = useSep ? 6 : player.id === state.firstPlayerId ? 5 : 4;
-                if (state.turnCount < minimum || (useSep ? player.sep <= 0 : player.evolutionsUsed >= 2)) continue;
+                if (!canPlayerEvolve(player, state.turnCount, player.id === state.firstPlayerId, useSep)) continue;
                 for (const targetId of targets(player, other, card, useSep ? 'SUPER_EVOLVE' : 'EVOLVE', true)) {
                     moves.push({ type: 'EVOLVE', playerId: player.id, payload: { followerIndex: attackerIndex, useSep, targetId } });
                 }
@@ -143,7 +154,11 @@ function play(seed, p1Class, p2Class, p1First, mirrored, decks) {
                 else if (action.payload.targetId) stats.meteorFollower++;
             }
             if (card?.defId === 's_joint_training' && !now.hand.some(c => c.instanceId === card.instanceId)) stats.jointTraining++;
+            if (card?.defId === 's_michizure_onibi' && !now.hand.some(c => c.instanceId === card.instanceId)) stats.michizurePlayed++;
+            if (card?.defId === 'c_tenmuho_senka' && !now.hand.some(c => c.instanceId === card.instanceId)) stats.tenmuhoPlayed++;
         }
+        const fxDelta = (after.statFxSeq ?? 0) - (state.statFxSeq ?? 0);
+        if (fxDelta > 0) stats.statFxCount += fxDelta;
         const newLogs = after.logs.slice(state.logs.length);
         stats.gutsOnce += newLogs.filter(line => /^.+ は体力1で耐えた！$/.test(line)).length;
         stats.leaderGuts += newLogs.filter(line => line.endsWith('のリーダーは体力1で耐えた！')).length;
@@ -282,7 +297,9 @@ function checkExtraPp() {
 // S1/S2: a queued guest move is looked up again by instance ID; S6: dropped unsent actions are reported.
 function checkQueueAndOutbox() {
     const state = initializeGame('p1', 'SENKA', 'p2', 'AJA', 1357, true);
-    const hand = state.players.p1.hand;
+    state.players.p1.pp = 10; state.players.p1.maxPp = 10;
+    const hand = state.players.p1.hand.map((c, i) => i === 1 ? freeCard(c, 1) : c);
+    state.players.p1.hand = hand;
     const play = { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 1, instanceId: hand[1].instanceId } };
     const entry = queueBattleAction(state, play);
     const shrunk = { ...state, players: { ...state.players, p1: { ...state.players.p1, hand: hand.slice(1) } } };
@@ -306,7 +323,9 @@ function checkQueueAndOutbox() {
     }
 }
 
-const newCardGames = 20;
+const senkaCardGames = 20;
+const yorukaCardGames = 20;
+const newCardGames = senkaCardGames + yorukaCardGames;
 const saved = { log: console.log, warn: console.warn };
 try {
     console.log = console.warn = () => {};
@@ -328,13 +347,14 @@ try {
             failures.push({ seed, p1, p2, first: i % 2 === 0 ? 'p1' : 'p2', cause: error.message });
         }
     }
-    // 新カード（メテオフィスト・合同稽古）入りテストデッキで追加検証（リーダー対象・フォロワー対象とも踏むこと）
+    // 新カード（メテオフィスト・合同稽古・〈てんむほ〉盞華）入りテストデッキで追加検証
     const senkaTestDeck = SENKA_DECK_TEMPLATE.map(e =>
         e.cardId === 'c_blue_tsubaki' ? { cardId: 's_meteor_fist', count: e.count }
         : e.cardId === 's_tenfubu_yabe_hutari' ? { cardId: 's_joint_training', count: e.count }
+        : e.cardId === 'c_potechi' ? { cardId: 'c_tenmuho_senka', count: e.count }
         : { ...e }
     );
-    for (let j = 0; j < newCardGames; j++) {
+    for (let j = 0; j < senkaCardGames; j++) {
         const seed = 90001 + j * 977;
         try {
             play(seed, 'SENKA', 'GENEI', j % 2 === 0, j < 4, { p1: senkaTestDeck });
@@ -344,11 +364,27 @@ try {
             failures.push({ seed, p1: 'SENKA(new)', p2: 'GENEI', first: j % 2 === 0 ? 'p1' : 'p2', cause: error.message });
         }
     }
+    // 新カード（道連れの鬼火・夢の残り火・刹那）入りテストデッキで追加検証
+    const yorukaTestDeck = YORUKA_DECK_TEMPLATE.map(e =>
+        e.cardId === 'c_blue_tsubaki' ? { cardId: 's_michizure_onibi', count: e.count }
+        : e.cardId === 'c_nayuta' ? { cardId: 's_dream_ember', count: e.count }
+        : { ...e }
+    );
+    for (let k = 0; k < yorukaCardGames; k++) {
+        const seed = 95001 + k * 991;
+        try {
+            play(seed, 'YORUKA', 'SENKA', k % 2 === 0, k < 4, { p1: yorukaTestDeck });
+            stats.wins++;
+            if (k < 4) stats.mirroredGames++;
+        } catch (error) {
+            failures.push({ seed, p1: 'YORUKA(new)', p2: 'SENKA', first: k % 2 === 0 ? 'p1' : 'p2', cause: error.message });
+        }
+    }
 } finally {
     Object.assign(console, saved);
 }
-if (!stats.meteorLeader || !stats.meteorFollower || !stats.jointTraining) {
-    failures.push({ cause: `new cards not fully exercised: meteorLeader=${stats.meteorLeader} meteorFollower=${stats.meteorFollower} jointTraining=${stats.jointTraining}` });
+if (!stats.meteorLeader || !stats.meteorFollower || !stats.jointTraining || !stats.michizurePlayed || !stats.tenmuhoPlayed || !stats.statFxCount) {
+    failures.push({ cause: `new cards/fx not fully exercised: meteorLeader=${stats.meteorLeader} meteorFollower=${stats.meteorFollower} jointTraining=${stats.jointTraining} michizurePlayed=${stats.michizurePlayed} tenmuhoPlayed=${stats.tenmuhoPlayed} statFxCount=${stats.statFxCount}` });
 }
 if (stats.overtakenEffectNotices === 0) failures.push({ cause: 'no overtaken effect notice was exercised' });
 if (!stats.extraPpOn || !stats.extraPpPaid || !stats.extraPpKept) failures.push({ cause: 'extra PP was not exercised' });

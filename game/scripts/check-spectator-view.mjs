@@ -188,4 +188,56 @@ console.log('PASS: spectatorView (hands shown): board, numbers, deck/graveyard c
     console.log('PASS: spectator fx wait for the snapshot before them and keep their order');
 }
 
+// 8) SET_HP デバフ抑制: 盤面上の SET_HP 減少だけが別名付き statFxEvents として届き、不正値・盤面外は除外される
+{
+    const st = quiet(() => initializeGame('ホスト', 'AJA', 'ゲスト', 'SENKA', 99));
+    st.turnCount = 9;
+    st.activePlayerId = 'p1';
+    st.players.p1.pp = st.players.p1.maxPp = 10;
+    const foe = { ...getCardDefinition('c_masasan'), instanceId: 'real_foe_1', currentAttack: 5, currentHealth: 5, maxHealth: 5, canAttack: false, hasEvolved: false, attacksMade: 0, turnPlayed: 1 };
+    st.players.p2.board = [foe, null, null, null, null];
+    const amandava = { ...getCardDefinition('c_amandava'), instanceId: 'real_amandava' };
+    st.players.p1.hand = [amandava];
+    const after = quiet(() => {
+        let next = gameReducer(st, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: amandava.instanceId } });
+        while (next.pendingEffects.length) {
+            next = gameReducer(next, { type: 'RESOLVE_EFFECT', playerId: next.pendingEffects[0].sourcePlayerId, payload: {} });
+        }
+        return next;
+    });
+    assert.ok((after.statFxEvents ?? []).some(e => e.reason === 'SET_HP' && e.targetInstanceId === foe.instanceId && e.hpDelta < 0));
+    const withGhost = {
+        ...after,
+        statFxEvents: [
+            ...(after.statFxEvents ?? []),
+            { seq: (after.statFxSeq ?? 0) + 1, targetPid: 'p2', targetInstanceId: 'ghost_not_on_board', atkDelta: 0, hpDelta: -3, reason: 'SET_HP' },
+        ],
+    };
+    const setAlias = createSpectatorAliases();
+    const rawSnap = JSON.parse(JSON.stringify(createSpectatorSnapshot(withGhost, 1, 'normal', true, { alias: setAlias, handsVisible: false })));
+    assert.equal(rawSnap.setHpEvents.length, 1, 'only live board SET_HP events are exported');
+    assert.equal(rawSnap.setHpEvents[0].target, rawSnap.players.p2.board[0].alias, 'uses matching board alias');
+    // 不正別名・seq=0・盤面外 c999/seq=1000000・順不同/重複 seq をサニタイズで整理
+    const validSeq = rawSnap.setHpEvents[0].seq;
+    rawSnap.setHpEvents.push(
+        { seq: 0, target: 'c1' },
+        { seq: 5, target: 'bad_id' },
+        { seq: -1, target: 'c2' },
+        { seq: 1000000, target: 'c999' },
+        { seq: validSeq, target: rawSnap.setHpEvents[0].target },
+        { seq: Math.max(1, validSeq - 1), target: rawSnap.setHpEvents[0].target },
+    );
+    const cleaned = sanitizeSpectatorSnapshot(rawSnap);
+    assert.equal(cleaned.setHpEvents.length, validSeq > 1 ? 2 : 1);
+    assert.deepEqual(cleaned.setHpEvents.map(e => e.seq), validSeq > 1 ? [validSeq - 1, validSeq] : [validSeq], 'sorted and deduplicated');
+    const viewed = spectatorView(cleaned);
+    assert.equal(viewed.statFxEvents.length, cleaned.setHpEvents.length);
+    assert.equal(viewed.statFxEvents.at(-1).reason, 'SET_HP');
+    assert.equal(viewed.statFxEvents.at(-1).targetPid, 'p2', 'targetPid matches p2 board owner');
+    assert.equal(viewed.statFxEvents.at(-1).targetInstanceId, viewed.players.p2.board[0].instanceId);
+    assert.ok(viewed.statFxEvents.at(-1).hpDelta < 0);
+    assert.equal(viewed.statFxSeq, validSeq);
+    console.log('PASS: spectator SET_HP events use live board aliases and drop invalid/off-board entries');
+}
+
 console.log('check-spectator-view PASS');

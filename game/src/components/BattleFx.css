@@ -311,6 +311,56 @@
     100% { transform: translateY(var(--rise)) scaleY(1); opacity: 0; }
 }
 
+/* ---- 弱体（デバフ）の青黒い霧と沈む筋 ---- */
+.bfx-debuff {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    mix-blend-mode: normal;
+    isolation: isolate;
+}
+.bfx-debuff-column {
+    position: absolute;
+    left: 0;
+    background: linear-gradient(180deg, rgba(2, 6, 23, 0) 0%, rgba(12, 26, 68, .78) 38%, rgba(3, 7, 24, .88) 72%, rgba(2, 6, 23, 0) 100%);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 28%, #000 72%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 28%, #000 72%, transparent);
+    transform-origin: 50% 0%;
+    animation: bfx-debuff-column 820ms both;
+}
+@keyframes bfx-debuff-column {
+    0% { transform: scale(.35, 0); opacity: 0; animation-timing-function: cubic-bezier(.15, .8, .25, 1); }
+    22% { transform: scale(1, 1); opacity: 1; animation-timing-function: ease-in-out; }
+    62% { transform: scale(.92, 1.04); opacity: .9; animation-timing-function: ease-in; }
+    100% { transform: scale(.6, 1.08); opacity: 0; }
+}
+.bfx-debuff-fog {
+    position: absolute;
+    left: 0;
+    top: 0;
+    border-radius: 50%;
+    background: radial-gradient(ellipse, rgba(2, 6, 23, .92) 0%, rgba(14, 30, 78, .76) 44%, rgba(30, 64, 130, .28) 70%, transparent 86%);
+    animation: bfx-debuff-fog 900ms cubic-bezier(.15, .7, .3, 1) both;
+}
+@keyframes bfx-debuff-fog {
+    0% { transform: scale(.45); opacity: 0; }
+    24% { transform: scale(1.06); opacity: 1; }
+    100% { transform: scale(1.28); opacity: 0; }
+}
+.bfx-debuff-streak {
+    position: absolute;
+    border-radius: 2px;
+    background: linear-gradient(180deg, rgba(2, 6, 23, 0), rgba(56, 130, 246, .75) 55%, rgba(2, 6, 23, .95) 90%, rgba(2, 6, 23, 0));
+    box-shadow: 0 0 8px rgba(29, 78, 216, .75), 0 0 4px rgba(2, 6, 23, .9);
+    animation: bfx-debuff-streak 720ms cubic-bezier(.25, .6, .4, 1) both;
+}
+@keyframes bfx-debuff-streak {
+    0% { transform: translateY(-20px) scaleY(.35); opacity: 0; }
+    25% { opacity: 1; }
+    100% { transform: translateY(var(--drop)) scaleY(1.05); opacity: 0; }
+}
+
 /* ---- 「動きを減らす」設定: 揺れ・閃光を弱め、飛び散りを小さくする ---- */
 @media (prefers-reduced-motion: reduce) {
     .bfx-shake-1, .bfx-shake-2, .bfx-shake-3 { animation: bfx-shake-calm 160ms ease-out both; }
@@ -322,7 +372,9 @@
     .bfx-turn-band, .bfx-turn-text { animation-name: bfx-turn-calm; }
     .bfx-turn-sheen { display: none; }
     .bfx-pp-ignite { animation: none; }
-    .bfx-pillar-streak { display: none; }
+    .bfx-pillar-streak, .bfx-debuff-streak { display: none; }
+    .bfx-debuff-column { animation-name: bfx-fade-out; }
+    .bfx-debuff-fog { animation-name: bfx-fade-out; }
 }
 @keyframes bfx-shake-calm {
     0%, 100% { transform: translate3d(0, 0, 0); }

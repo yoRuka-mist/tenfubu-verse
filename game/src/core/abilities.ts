@@ -1,6 +1,6 @@
 
 import { GameState, Player, BoardCard, AbilityEffect, Card, TriggerType } from './types';
-import { getCardDefinition } from './engine';
+import { canPlayerEvolve, getCardDefinition } from './engine';
 
 // Helper to get opponent ID
 const getOpponentId = (playerId: string) => playerId === 'p1' ? 'p2' : 'p1';
@@ -574,29 +574,11 @@ export function isValidAttackTarget(
 }
 
 export function canEvolve(player: Player, turnCount: number, isFirstPlayer: boolean): boolean {
-    // 1. One evolve per turn limit
-    if (!player.canEvolveThisTurn) return false;
-
-    // 2. Max evolutions limit (EP Check - assuming max 2 for P1, 3 for P2, but usually engine uses EP count)
-    if (player.evolutionsUsed >= 2) return false;
-
-    // 3. Turn Requirements: P1 >= 5, P2 >= 4
-    const minTurn = isFirstPlayer ? 5 : 4;
-
-    if (turnCount < minTurn) return false;
-
-    return true;
+    return canPlayerEvolve(player, turnCount, isFirstPlayer, false);
 }
 
 export function canSuperEvolve(player: Player, turnCount: number, isFirstPlayer: boolean): boolean {
-    if (!player.canEvolveThisTurn) return false;
-    if (player.sep <= 0) return false;
-
-    // Turn Requirements: P1 >= 7, P2 >= 6
-    const minTurn = isFirstPlayer ? 7 : 6;
-    if (turnCount < minTurn) return false;
-
-    return true;
+    return canPlayerEvolve(player, turnCount, isFirstPlayer, true);
 }
 
 export function evolveFollower(card: BoardCard, isSuper: boolean = false): BoardCard {

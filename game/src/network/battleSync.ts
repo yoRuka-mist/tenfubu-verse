@@ -1,4 +1,4 @@
-import { gameReducer } from '../core/engine';
+import { canPlayCard, chosenTargetIds, gameReducer, isValidEvolveTargets, isValidPlayTargets } from '../core/engine';
 import type { GameAction, GameState } from '../core/types';
 
 export type BattleAction = Extract<GameAction, {
@@ -110,11 +110,17 @@ export function refreshQueuedAction(state: GameState, entry: QueuedBattleAction)
     if (!sourceId) return action;
     if (action.type === 'PLAY_CARD') {
         const cardIndex = player.hand.findIndex(card => card.instanceId === sourceId);
-        return cardIndex < 0 ? undefined : { ...action, payload: { ...action.payload, cardIndex } };
+        if (cardIndex < 0) return undefined;
+        const card = player.hand[cardIndex];
+        if (!canPlayCard(state, action.playerId, card) || !isValidPlayTargets(state, action.playerId, card, chosenTargetIds(action.payload), action.payload.choice)) return undefined;
+        return { ...action, payload: { ...action.payload, cardIndex } };
     }
     if (action.type === 'EVOLVE') {
         const followerIndex = player.board.findIndex(card => card?.instanceId === sourceId);
-        return followerIndex < 0 ? undefined : { ...action, payload: { ...action.payload, followerIndex } };
+        if (followerIndex < 0) return undefined;
+        const follower = player.board[followerIndex]!;
+        if (!isValidEvolveTargets(state, action.playerId, follower, !!action.payload.useSep, chosenTargetIds(action.payload))) return undefined;
+        return { ...action, payload: { ...action.payload, followerIndex } };
     }
     if (action.type === 'ATTACK') {
         const attackerIndex = player.board.findIndex(card => card?.instanceId === sourceId);

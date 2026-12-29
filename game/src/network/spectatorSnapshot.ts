@@ -100,6 +100,9 @@ export interface SpectatorSnapshotOptions {
     handsVisible?: boolean;
 }
 
+export interface SpectatorSetHpEvent { seq: number; target: string }
+const MAX_SPECTATOR_SET_HP_EVENTS = 8;
+
 // started: the engine keeps phase 'INIT' during play, so the host tells spectators explicitly
 export function createSpectatorSnapshot(
     state: GameState, round: number, reason: SpectatorResultReason, started = true,
@@ -113,15 +116,26 @@ export function createSpectatorSnapshot(
         .filter((line): line is string => line !== null)
         .slice(-MAX_SPECTATOR_LOGS)
         .map(line => line.slice(0, MAX_LOG_TEXT));
+    const players = {
+        p1: publicPlayer(state.players.p1, alias, handsVisible),
+        p2: publicPlayer(state.players.p2, alias, handsVisible)
+    };
+    // 盤面に現存するカードの SET_HP 減少だけを匿名別名で渡す（未公開カードへの新規別名発行を防ぐ）
+    const liveBoardIds = new Set<string>();
+    for (const card of [...state.players.p1.board, ...state.players.p2.board]) {
+        if (card?.instanceId) liveBoardIds.add(card.instanceId);
+    }
+    const setHpEvents: SpectatorSetHpEvent[] = (state.statFxEvents ?? [])
+        .filter(ev => ev.reason === 'SET_HP' && ev.hpDelta < 0 && liveBoardIds.has(ev.targetInstanceId))
+        .slice(-MAX_SPECTATOR_SET_HP_EVENTS)
+        .map(ev => ({ seq: ev.seq, target: alias(ev.targetInstanceId) }));
     const snapshot = {
         v: SPECTATOR_SNAPSHOT_VERSION, handsVisible,
         round, started: started || Boolean(winnerId), phase, turnCount, activePlayerId, winnerId, firstPlayerId,
         reason: winnerId ? reason : undefined,
-        players: {
-            p1: publicPlayer(state.players.p1, alias, handsVisible),
-            p2: publicPlayer(state.players.p2, alias, handsVisible)
-        },
-        logs
+        players,
+        logs,
+        ...(setHpEvents.length ? { setHpEvents } : {})
     };
     // 目安を超えたら古いログから削る（ログ 1 行は JSON で「"…",」の分だけ減る）
     let bytes = utf8Bytes(JSON.stringify(snapshot));
@@ -224,6 +238,22 @@ export function sanitizeSpectatorSnapshot(raw: unknown) {
     const p1 = cleanPlayer(raw.players.p1, handsVisible);
     const p2 = cleanPlayer(raw.players.p2, handsVisible);
     if (!p1 || !p2) return undefined;
+    const liveAliases = new Set<string>();
+    for (const side of [p1, p2]) {
+        for (const card of side.board) {
+            if (card?.alias) liveAliases.add(card.alias);
+        }
+    }
+    const seenSeq = new Set<number>();
+    const setHpEvents: SpectatorSetHpEvent[] = Array.isArray(raw.setHpEvents)
+        ? raw.setHpEvents
+            .filter(isRecord)
+            .map(item => ({ seq: int(item.seq, 1_000_000), target: cleanAlias(item.target) }))
+            .filter((item): item is SpectatorSetHpEvent => item.seq > 0 && !!item.target && liveAliases.has(item.target))
+            .sort((a, b) => a.seq - b.seq)
+            .filter(item => seenSeq.has(item.seq) ? false : (seenSeq.add(item.seq), true))
+            .slice(-MAX_SPECTATOR_SET_HP_EVENTS)
+        : [];
     return {
         v: int(raw.v, 99), handsVisible,
         round: int(raw.round, 1_000_000), started: raw.started === true, phase: text(raw.phase) as GameState['phase'],
@@ -232,7 +262,8 @@ export function sanitizeSpectatorSnapshot(raw: unknown) {
         players: { p1, p2 },
         logs: Array.isArray(raw.logs)
             ? raw.logs.filter((line): line is string => typeof line === 'string').slice(-MAX_SPECTATOR_LOGS).map(line => line.slice(0, MAX_LOG_TEXT))
-            : []
+            : [],
+        setHpEvents: setHpEvents.length ? setHpEvents : undefined
     };
 }
 

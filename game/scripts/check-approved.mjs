@@ -1,6 +1,6 @@
 import { pack, unpack } from 'peerjs-js-binarypack';
 import assert from 'node:assert/strict';
-import { gameReducer, initializeGame, getCardDefinition, MOCK_CARDS, getDeckLimit, ENEMY_LEADER_TARGET_ID } from '../src/core/engine.ts';
+import { gameReducer, initializeGame, getCardDefinition, MOCK_CARDS, getDeckLimit, ENEMY_LEADER_TARGET_ID, canPlayCard, isValidPlayTargets } from '../src/core/engine.ts';
 import { cpuPlayChoice } from '../src/core/cardsApproved.ts';
 import { isCardAllowedInClass } from '../src/core/cardPool.ts';
 
@@ -8,7 +8,7 @@ let id = 0;
 const hand = key => ({ ...getCardDefinition(key), instanceId: 'test' + ++id });
 function unit(key = 'c_yuki') {
     const c = hand(key);
-    return { ...c, currentAttack: c.attack, currentHealth: c.health, maxHealth: c.health, turnPlayed: 1, attacksMade: 0, canAttack: true };
+    return { ...c, currentAttack: c.attack, currentHealth: c.health, maxHealth: c.health, turnPlayed: 1, attacksMade: 0, canAttack: true, hasEvolved: false };
 }
 function setup() {
     const s = initializeGame('a', 'SENKA', 'b', 'AJA', 581, true);
@@ -31,17 +31,22 @@ function play(s, key, payload = {}, pid = 'p1') {
     p.hand = [c]; p.pp = 10; s.activePlayerId = pid;
     return drain(gameReducer(s, { type: 'PLAY_CARD', playerId: pid, payload: { cardIndex: 0, instanceId: c.instanceId, ...payload } }));
 }
-const evolve = (s, useSep) => drain(gameReducer(s, { type: 'EVOLVE', playerId: 'p1', payload: { followerIndex: 0, useSep } }));
+const evolve = (s, useSep, payload = {}) => drain(gameReducer(s, { type: 'EVOLVE', playerId: 'p1', payload: { followerIndex: 0, useSep, ...payload } }));
 const stats = c => [c.currentAttack, c.currentHealth, c.maxHealth];
 const log = console.log;
 try {
     console.log = () => {};
-    const ids = ['c_tenmuho_senka','s_joint_training','s_meteor_fist','c_god_aja','s_visitor','s_delete_data','s_dream_ember'];
+    const ids = ['c_tenmuho_senka','s_joint_training','s_meteor_fist','c_god_aja','s_visitor','s_delete_data','s_dream_ember','s_michizure_onibi'];
     ids.forEach((key,i) => {
         assert.ok(getCardDefinition(key));
         for (const cls of ['SENKA','AJA','YORUKA','TSUBUMARU','GENEI'])
             assert.equal(isCardAllowedInClass(key,cls), cls === (i < 3 ? 'SENKA' : i < 6 ? 'AJA' : 'YORUKA'));
     });
+    assert.equal(getCardDefinition('s_dream_ember').imageUrl, '/cards/dream_ember.png', '夢の残り火は専用絵に差し替え');
+    assert.equal(getCardDefinition('s_michizure_onibi').cost, 2);
+    assert.equal(getCardDefinition('s_michizure_onibi').type, 'SPELL');
+    assert.equal(getCardDefinition('s_michizure_onibi').attackEffectType, 'FIRE');
+    assert.equal(getCardDefinition('s_michizure_onibi').imageUrl, '/cards/michizure_onibi.png');
     assert.ok(!MOCK_CARDS.some(c => c.id.startsWith('x1_') || ['挟み撃ち','いけっ、ハムチャン！','身を切る一閃'].includes(c.name)));
     assert.equal(getDeckLimit('s_knuckle_four','SENKA'),1);
     for (const choice of [undefined, null, 0, 1.5, 3, '2']) {
@@ -104,19 +109,54 @@ try {
         ['c_white_tsubaki', [4,4,4], false]
     ]);
     s = play(setup(),'c_tenmuho_senka');
+    assert.equal(getCardDefinition('c_tenmuho_senka').cost, 6, '〈てんむほ〉盞華は 6 コスト');
+    assert.ok(getCardDefinition('c_tenmuho_senka').relatedCards?.includes('s_meteor_fist'), '関連カードにメテオフィスト');
+    assert.equal(s.players.p1.pp, 4, '6 コスト消費');
+    assert.deepEqual(s.players.p1.board.map(c=>c.defId),['c_tenmuho_senka','c_shieko'], 'ファンファーレでしゑこを出す');
+    assert.equal(s.players.p1.hand.length, 1, 'ファンファーレでメテオフィストを 1 枚加える');
+    assert.equal(s.players.p1.hand[0].defId, 's_meteor_fist', '生成カードは defId を保持');
     assert.ok(s.players.p1.board[0].canAttack);
-    assert.deepEqual(stats(s.players.p1.board[0]),[3,2,2]);
+    assert.deepEqual(stats(s.players.p1.board[0]),[3,2,2], '他味方 1 体なので連携 2 未達');
+    assert.deepEqual(stats(s.players.p1.board[1]),[2,1,1], 'ファンファーレのしゑこ');
     const normal = evolve(s,false);
-    assert.deepEqual(stats(normal.players.p1.board[0]),[7,6,6]);
-    assert.equal(normal.players.p1.board[1].defId,'c_yuki');
-    const sup = evolve(s,true);
-    assert.deepEqual(sup.players.p1.board.map(c=>c.defId),['c_tenmuho_senka','c_yuki','c_white_tsubaki','c_shieko']);
-    assert.deepEqual(stats(sup.players.p1.board[0]),[10,9,9]);
+    assert.deepEqual(normal.players.p1.board.map(c=>c.defId),['c_tenmuho_senka','c_shieko','c_yuki'], '進化時: ユキ');
+    assert.deepEqual(stats(normal.players.p1.board[0]),[7,6,6], '進化+2/+2 と連携2(+2/+2)');
+    assert.deepEqual(stats(normal.players.p1.board[1]),[2,1,1], '進化時はしゑこをバフしない');
+    assert.deepEqual(stats(normal.players.p1.board[2]),[3,2,2], '進化時はユキをバフしない');
+    assert.equal(normal.players.p1.hand.length, 1, '進化時では追加生成しない');
+    const shiekoId = s.players.p1.board[1].instanceId;
+    const sup = evolve(s,true,{ targetId: shiekoId });
+    assert.deepEqual(sup.players.p1.board.map(c=>c.defId),['c_tenmuho_senka','c_shieko','c_yuki','c_white_tsubaki'], '超進化時: 進化時(ユキ)+白ツバキ');
+    assert.deepEqual(stats(sup.players.p1.board[0]),[10,9,9], '超進化+3/+3 と連携2・3(+4/+4)');
+    assert.ok(sup.players.p1.board[1].passiveAbilities.includes('STORM'), '選んだしゑこが疾走を得る');
+    assert.equal(sup.players.p1.board[1].canAttack, true, '疾走で即攻撃可');
+    assert.deepEqual(stats(sup.players.p1.board[1]),[3,2,2], '超進化時: しゑこに +1/+1');
+    assert.deepEqual(stats(sup.players.p1.board[2]),[4,3,3], '超進化時: ユキに +1/+1');
+    assert.deepEqual(stats(sup.players.p1.board[3]),[5,4,4], '超進化時: 白ツバキに +1/+1');
+    assert.equal(sup.players.p1.hand.length, 1, '超進化時ではメテオフィストを追加生成しない');
+    // 単騎超進化（対象なし）と自分自身選択の拒否
+    {
+        const solo = setup();
+        const senka = { ...unit('c_tenmuho_senka'), instanceId: 'senka_self' };
+        solo.players.p1.board = [senka];
+        const rejectedSelf = gameReducer(solo, { type: 'EVOLVE', playerId: 'p1', payload: { followerIndex: 0, useSep: true, targetId: senka.instanceId } });
+        assert.equal(rejectedSelf.players.p1.board[0].hasEvolved, false, '自分自身は選べない');
+        assert.equal(rejectedSelf.players.p1.sep, 1, 'SEP を消費しない');
+        const supSolo = evolve(solo, true);
+        assert.deepEqual(supSolo.players.p1.board.map(c => c.defId), ['c_tenmuho_senka', 'c_yuki', 'c_white_tsubaki']);
+        assert.deepEqual(stats(supSolo.players.p1.board[0]), [8, 7, 7], '単騎超進化: +3/+3 と連携2(+2/+2)');
+        assert.deepEqual(stats(supSolo.players.p1.board[1]), [4, 3, 3]);
+        assert.deepEqual(stats(supSolo.players.p1.board[2]), [5, 4, 4]);
+    }
     s = play(s,'s_joint_training');
     assert.deepEqual(stats(s.players.p1.board[0]),[7,6,6]);
+    const senkaRally = (s.statFxEvents ?? []).filter(e => e.reason === 'RALLY' && e.targetInstanceId === s.players.p1.board[0].instanceId);
+    assert.ok(senkaRally.some(e => e.atkDelta === 4 && e.hpDelta === 4) || senkaRally.reduce((a, e) => a + e.atkDelta, 0) === 4, '連携で RALLY イベントが出る');
     s = setup(); s.players.p1.board=[unit(),unit(),unit()];
     s = play(s,'c_tenmuho_senka');
+    assert.equal(s.players.p1.board.length, 5, '味方3体＋盞華＋しゑこで5体');
     assert.deepEqual(stats(s.players.p1.board[3]),[7,6,6]);
+    assert.ok((s.statFxEvents ?? []).some(e => e.reason === 'RALLY' && e.targetInstanceId === s.players.p1.board[3].instanceId && e.atkDelta === 4 && e.hpDelta === 4), '登場時連携2・3は +4/+4 で記録');
     s = play(s,'s_joint_training');
     assert.equal(s.players.p1.board.length,5);
     for (const n of [4,5]) {
@@ -246,5 +286,137 @@ try {
     s.players.p2.board = [1,2,3,4].map(() => { const u = unit('c_masasan'); u.currentHealth = 5; u.maxHealth = 5; return u; });
     s = play(s, 'c_amandava');
     assert.deepEqual(s.players.p2.board.map(c => c.currentHealth).sort((a,b) => a - b), [1, 1, 1, 5], 'amandava はランダムな相手 3 体の体力を 1 にする');
+    const setHpFx = (s.statFxEvents ?? []).filter(e => e.reason === 'SET_HP');
+    assert.equal(setHpFx.length, 3, 'HP 5→1 の 3 体分 SET_HP イベント');
+    assert.ok(setHpFx.every(e => e.atkDelta === 0 && e.hpDelta === -4 && e.targetPid === 'p2'), 'HP 差分が -4');
+    // HP 1→1 と immuneToEffects では SET_HP イベントを出さない
+    s = setup();
+    const hp1 = unit('c_yuki'); hp1.currentHealth = 1; hp1.maxHealth = 2;
+    const imm = unit('c_god_aja'); imm.immuneToEffects = true; imm.currentHealth = 7; imm.maxHealth = 7;
+    s.players.p2.board = [hp1, imm];
+    s = play(s, 'c_amandava');
+    assert.equal((s.statFxEvents ?? []).filter(e => e.reason === 'SET_HP').length, 0, '変化なし・耐性持ちは SET_HP イベント無し');
+
+    // ===== 道連れの鬼火（s_michizure_onibi）: 自分のフォロワー1体と相手のフォロワー1体を選び破壊 =====
+    {
+        const onibi = hand('s_michizure_onibi');
+        const stEmptyAlly = setup(); stEmptyAlly.players.p1.hand = [onibi]; stEmptyAlly.players.p2.board = [unit()];
+        assert.equal(canPlayCard(stEmptyAlly, 'p1', onibi), false, '味方 0 体はプレイ不可');
+        const stEmptyEnemy = setup(); stEmptyEnemy.players.p1.hand = [onibi]; stEmptyEnemy.players.p1.board = [unit()];
+        assert.equal(canPlayCard(stEmptyEnemy, 'p1', onibi), false, '相手 0 体はプレイ不可');
+        for (const passive of ['STEALTH', 'AURA']) {
+            const stHiddenEnemy = setup(); stHiddenEnemy.players.p1.hand = [onibi]; stHiddenEnemy.players.p1.board = [unit()];
+            const h = unit(); h.passiveAbilities = [passive]; stHiddenEnemy.players.p2.board = [h];
+            assert.equal(canPlayCard(stHiddenEnemy, 'p1', onibi), false, `相手が${passive}のみはプレイ不可`);
+            const stHiddenAlly = setup(); stHiddenAlly.players.p1.hand = [onibi];
+            const ha = unit(); ha.passiveAbilities = [passive]; stHiddenAlly.players.p1.board = [ha];
+            stHiddenAlly.players.p2.board = [unit()];
+            assert.equal(canPlayCard(stHiddenAlly, 'p1', onibi), true, `味方が${passive}でもプレイ可能`);
+        }
+        const stFull = setup(); stFull.players.p1.hand = [onibi];
+        stFull.players.p1.board = [unit(), unit(), unit(), unit(), unit()];
+        stFull.players.p2.board = [unit()];
+        assert.equal(canPlayCard(stFull, 'p1', onibi), true, '味方盤面が5体でもスペルはプレイ可能');
+        // 不正な targetIds は PP・手札・墓地・rngSeed を一切変えずに拒否
+        const a1 = unit(); const a2 = unit(); const e1 = unit(); const e2 = unit();
+        for (const badIds of [[], [a1.instanceId], [e1.instanceId, a1.instanceId], [a1.instanceId, a1.instanceId], [a1.instanceId, e1.instanceId, e2.instanceId], [1, 2], ['bad', e1.instanceId]]) {
+            const base = setup();
+            base.players.p1.board = [a1, a2]; base.players.p2.board = [e1, e2];
+            const card = hand('s_michizure_onibi'); base.players.p1.hand = [card];
+            const seedBefore = base.rngSeed;
+            const after = gameReducer(base, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: card.instanceId, targetIds: badIds } });
+            assert.equal(after.players.p1.hand.length, 1, `鬼火拒否: ${JSON.stringify(badIds)}`);
+            assert.equal(after.players.p1.pp, 10, `鬼火PP維持: ${JSON.stringify(badIds)}`);
+            assert.equal(after.players.p1.graveyard.length, 0, `鬼火墓地維持: ${JSON.stringify(badIds)}`);
+            assert.equal(after.rngSeed, seedBefore, `鬼火乱数維持: ${JSON.stringify(badIds)}`);
+        }
+        // 正常破壊（両方）
+        let st = setup(); st.players.p1.board = [unit()]; st.players.p2.board = [unit('c_masasan')];
+        st = play(st, 's_michizure_onibi', { targetIds: [st.players.p1.board[0].instanceId, st.players.p2.board[0].instanceId] });
+        assert.equal(st.players.p1.pp, 8);
+        assert.equal(st.players.p1.board.filter(Boolean).length, 0, '味方を破壊');
+        assert.equal(st.players.p2.board.filter(Boolean).length, 0, '相手を破壊');
+        // 味方が破壊耐性なら生存し相手は破壊
+        st = setup();
+        const myGod = unit('c_god_aja'); myGod.immuneToEffects = true;
+        st.players.p1.board = [myGod]; st.players.p2.board = [unit('c_masasan')];
+        st = play(st, 's_michizure_onibi', { targetIds: [myGod.instanceId, st.players.p2.board[0].instanceId] });
+        assert.equal(st.players.p1.board.filter(Boolean).length, 1, '耐性味方は生存');
+        assert.equal(st.players.p2.board.filter(Boolean).length, 0, '相手は破壊');
+        // 両者刹那: 味方破壊→相手破壊→味方ラストワード→相手ラストワードの順で、味方のデバフは別相手へ
+        st = setup();
+        const mySet = unit('c_setsuna'); const foeSet = unit('c_setsuna'); const foeKeep = unit('c_masasan');
+        st.players.p1.board = [mySet]; st.players.p2.board = [foeSet, foeKeep];
+        const cardS = hand('s_michizure_onibi'); st.players.p1.hand = [cardS];
+        let q = gameReducer(st, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: cardS.instanceId, targetIds: [mySet.instanceId, foeSet.instanceId] } });
+        assert.equal(q.pendingEffects.length, 2);
+        q = gameReducer(q, { type: 'RESOLVE_EFFECT', playerId: 'p1', payload: {} }); // 味方刹那破壊
+        assert.equal(q.pendingEffects[0].effect.type, 'DESTROY', '2番目は相手破壊');
+        q = gameReducer(q, { type: 'RESOLVE_EFFECT', playerId: 'p1', payload: {} }); // 相手刹那破壊
+        assert.equal(q.pendingEffects[0].sourcePlayerId, 'p1', '先に味方ラストワード');
+        assert.equal(q.pendingEffects[0].effect.type, 'BUFF_STATS');
+        q = drain(q);
+        assert.equal(q.players.p2.board.find(c => c?.instanceId === foeKeep.instanceId).currentAttack, foeKeep.attack - 1, '味方刹那のデバフが生存相手に入る');
+        assert.ok((q.statFxEvents ?? []).some(e => e.reason === 'BUFF_STATS' && e.targetPid === 'p2' && e.targetInstanceId === foeKeep.instanceId && e.atkDelta === -1 && e.hpDelta === 0), '鬼火後の刹那デバフ statFxEvent');
+    }
+
+    // ===== statFxEvents: 刹那（戦闘死・効果死・複数同時死・0攻撃力・耐性・空盤面）、COMBO_BUFF_SELF =====
+    {
+        // 効果死
+        let st = setup(); const foe = unit('c_masasan'); st.players.p1.board = [unit('c_setsuna')]; st.players.p2.board = [foe];
+        st = play(st, 's_delete_data');
+        // delete_data wipes both, so use s_visitor on foe? Instead kill only my setsuna via direct pending effect
+        st = setup(); const foe2 = unit('c_masasan'); const mySet = unit('c_setsuna');
+        st.players.p1.board = [mySet]; st.players.p2.board = [foe2];
+        st.pendingEffects = [{ sourcePlayerId: 'p2', sourceCard: hand('s_visitor'), effect: { type: 'DESTROY', targetType: 'SELECT_FOLLOWER' }, targetId: mySet.instanceId }];
+        st = drain(st);
+        assert.ok((st.statFxEvents ?? []).some(e => e.reason === 'BUFF_STATS' && e.targetPid === 'p2' && e.targetInstanceId === foe2.instanceId && e.atkDelta === -1 && e.hpDelta === 0), '刹那効果死の statFxEvent');
+        // 戦闘死（必殺で交戦相手も倒れるので、別フォロワーを 1 体置いてデバフ先を残す）
+        st = setup(); const mySetC = unit('c_setsuna'); const foeC = unit('c_masasan'); const foeC2 = unit('c_masasan');
+        st.players.p1.board = [mySetC]; st.players.p2.board = [foeC, foeC2];
+        st = drain(gameReducer(st, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: 0, targetIndex: 0, targetIsLeader: false } }));
+        assert.ok((st.statFxEvents ?? []).some(e => e.reason === 'BUFF_STATS' && e.targetPid === 'p2' && e.targetInstanceId === foeC2.instanceId && e.atkDelta === -1 && e.hpDelta === 0), '刹那戦闘死の statFxEvent');
+        // 複数同時死亡
+        st = setup(); const s1 = unit('c_setsuna'); const s2 = unit('c_setsuna'); const targetM = unit('c_masasan');
+        st.players.p1.board = [s1, s2]; st.players.p2.board = [targetM];
+        st.pendingEffects = [
+            { sourcePlayerId: 'p2', sourceCard: hand('s_visitor'), effect: { type: 'DESTROY', targetType: 'SELECT_FOLLOWER' }, targetId: s1.instanceId },
+            { sourcePlayerId: 'p2', sourceCard: hand('s_visitor'), effect: { type: 'DESTROY', targetType: 'SELECT_FOLLOWER' }, targetId: s2.instanceId },
+        ];
+        st = drain(st);
+        const dblFx = (st.statFxEvents ?? []).filter(e => e.reason === 'BUFF_STATS' && e.targetInstanceId === targetM.instanceId && e.atkDelta === -1);
+        assert.equal(dblFx.length, 2, '刹那2体同時死亡で2回分記録');
+        assert.equal(st.players.p2.board.find(c => c?.instanceId === targetM.instanceId).currentAttack, targetM.attack - 2);
+        // 0 攻撃力・耐性・空盤面は記録しない
+        for (const [label, foes] of [['0攻撃力', [{ ...unit('c_yuki'), currentAttack: 0, attack: 0 }]], ['耐性', [{ ...unit('c_god_aja'), immuneToEffects: true }]], ['空盤面', []]]) {
+            let z = setup(); const zs = unit('c_setsuna'); z.players.p1.board = [zs]; z.players.p2.board = foes;
+            z.pendingEffects = [{ sourcePlayerId: 'p2', sourceCard: hand('s_visitor'), effect: { type: 'DESTROY', targetType: 'SELECT_FOLLOWER' }, targetId: zs.instanceId }];
+            z = drain(z);
+            assert.equal((z.statFxEvents ?? []).filter(e => e.reason === 'BUFF_STATS').length, 0, `刹那デバフ記録なし: ${label}`);
+        }
+        // COMBO_BUFF_SELF（つぶまる真の姿）
+        let cbt = setup(); cbt.players.p1.comboCount = 2;
+        cbt = play(cbt, 'c_tsubumaru_truth');
+        const cbFx = (cbt.statFxEvents ?? []).filter(e => e.reason === 'COMBO');
+        assert.equal(cbFx.length, 1);
+        assert.equal(cbFx[0].atkDelta, 3, 'PLAY_CARD で comboCount が 2→3 になって +3/+0 記録');
+        assert.equal(cbFx[0].hpDelta, 0);
+
+        // comboCount + 1 タイミングで requireTarget のコンボ条件を判定する
+        const comboReqCard = {
+            id: 'test_combo_req', instanceId: 't_cr', name: 'コンボ検証', cost: 1, type: 'SPELL', description: '',
+            triggers: [{ trigger: 'FANFARE', effects: [{ type: 'DESTROY', targetType: 'SELECT_FOLLOWER', requireTarget: true, conditions: { combo: 3 } }] }],
+        };
+        const stC1 = setup(); stC1.players.p1.comboCount = 1; stC1.players.p1.hand = [comboReqCard];
+        assert.equal(canPlayCard(stC1, 'p1', comboReqCard), true, 'プレイ後コンボ2: 条件未達なので対象不要で可');
+        assert.equal(isValidPlayTargets(stC1, 'p1', comboReqCard, []), true, 'プレイ後コンボ2: 空対象も可');
+        const stC2Empty = setup(); stC2Empty.players.p1.comboCount = 2; stC2Empty.players.p1.hand = [comboReqCard];
+        assert.equal(canPlayCard(stC2Empty, 'p1', comboReqCard), false, 'プレイ後コンボ3: 対象不在のため不可');
+        assert.equal(isValidPlayTargets(stC2Empty, 'p1', comboReqCard, []), false, 'プレイ後コンボ3: 空対象は拒否');
+        const stC2WithFoe = setup(); stC2WithFoe.players.p1.comboCount = 2; stC2WithFoe.players.p1.hand = [comboReqCard];
+        const cFoe = unit('c_yuki'); stC2WithFoe.players.p2.board = [cFoe];
+        assert.equal(canPlayCard(stC2WithFoe, 'p1', comboReqCard), true, 'プレイ後コンボ3: 対象ありなら可');
+        assert.equal(isValidPlayTargets(stC2WithFoe, 'p1', comboReqCard, [cFoe.instanceId]), true, 'プレイ後コンボ3: 有効対象で可');
+    }
 } finally { console.log = log; }
 log('approved cards PASS');

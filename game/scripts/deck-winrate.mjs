@@ -68,20 +68,33 @@ function evaluate(state, me) {
     if (a.deck.length < 3) v -= (3 - a.deck.length) * 15;
     return v;
 }
-function choices(state, me, card, kind) {
-    const effects = E.selectEffectsOf(card, kind);
+function choices(state, me, card, kind, choice) {
+    const effects = E.selectEffectsOf(card, kind, choice);
     if (!effects.length) return [{}];
+    const slotted = E.slottedSelectEffectsOf(effects);
+    if (slotted.length > 0) {
+        const c0 = E.selectCandidates(state, me, slotted[0], card.instanceId);
+        const c1 = slotted[1] ? E.selectCandidates(state, me, slotted[1], card.instanceId) : [];
+        if (slotted.length === 2 && c0.length * c1.length > 0 && c0.length * c1.length <= 9) {
+            const pairs = [];
+            for (const a of c0) for (const b of c1) if (a !== b) pairs.push({ targetId: a, targetIds: [a, b] });
+            if (pairs.length) return pairs;
+        }
+        return [E.pickCpuTargets(state, me, card, kind, { best: true })];
+    }
     if (effects.length > 1 || effects.some(e => e.select)) return [E.pickCpuTargets(state, me, card, kind)];
     const ids = E.selectCandidates(state, me, effects[0], card.instanceId);
     return ids.length ? ids.map(id => ({ targetId: id, targetIds: [id] })) : [{ targetIds: [] }];
 }
 function moves(state) {
     const me = state.activePlayerId, a = state.players[me], b = state.players[other(me)], out = [];
-    const seen = new Set(), size = a.board.filter(Boolean).length, first = me === state.firstPlayerId;
+    const seen = new Set(), first = me === state.firstPlayerId;
     a.hand.forEach((card, cardIndex) => {
-        if (card.cost > a.pp || (card.type === 'FOLLOWER' && size >= 5) || seen.has(card.id + card.cost)) return;
+        if (!E.canPlayCard(state, me, card) || seen.has(card.id + card.cost)) return;
         seen.add(card.id + card.cost);
-        for (const t of choices(state, me, card, 'PLAY')) out.push({ type: 'PLAY_CARD', playerId: me, payload: { cardIndex, instanceId: card.instanceId, ...t } });
+        for (const choice of card.playChoices?.map((_, i) => i + 1) ?? [undefined]) {
+            for (const t of choices(state, me, card, 'PLAY', choice)) out.push({ type: 'PLAY_CARD', playerId: me, payload: { cardIndex, instanceId: card.instanceId, choice, ...t } });
+        }
     });
     if (!first && !a.extraPpActive && !(state.turnCount <= 5 ? a.extraPpUsedEarly : a.extraPpUsedLate) && a.hand.some(c => c.cost === a.pp + 1)) out.push({ type: 'TOGGLE_EXTRA_PP', playerId: me, active: true });
     const ward = b.board.some(c => c && has(c, 'WARD') && !has(c, 'STEALTH'));
@@ -107,8 +120,36 @@ const drain = state => {
     return state;
 };
 const step = (state, move) => drain(E.gameReducer(state, move));
-const shape = s => ['p1', 'p2'].map(id => { const p = s.players[id]; return [p.hp, p.pp, p.sep, p.evolutionsUsed, p.extraPpActive, p.hand.map(c => c.id).sort(), p.board.map(c => c && [c.id, c.currentAttack, c.currentHealth, c.canAttack, c.attacksMade, c.hasBarrier, c.hasEvolved]), (p.leaderEffects ?? []).map(e => e.id)]; });
+const shape = s => ['p1', 'p2'].map(id => {
+    const p = s.players[id];
+    return [
+        p.hp, p.pp, p.sep, p.evolutionsUsed, p.extraPpActive,
+        p.comboCount ?? 0, p.graveyard.length,
+        p.hand.map(c => c.id).sort(),
+        p.board.map(c => c && [
+            c.id, c.currentAttack, c.currentHealth, c.canAttack, c.attacksMade,
+            c.hasBarrier, c.hasEvolved, c.turnPlayed, !!c.immuneToEffects, c.rallyReached ?? 0,
+            [...(c.passiveAbilities ?? [])].sort(),
+        ]),
+        (p.leaderEffects ?? []).map(e => e.id).sort(),
+    ];
+});
 const key = s => JSON.stringify(shape(s));
+if (process.argv.includes('--selftest')) {
+    const { strict: assert } = await import('node:assert');
+    const s = E.initializeGame('p1', 'SENKA', 'p2', 'AJA', 42, true);
+    s.turnCount = 10; s.activePlayerId = 'p1';
+    const mk = (id, inst, extra = {}) => {
+        const d = E.getCardDefinition(id);
+        return { ...d, defId: id, instanceId: inst, currentAttack: d.attack, currentHealth: d.health, maxHealth: d.health, canAttack: false, attacksMade: 0, hasEvolved: false, turnPlayed: 10, hasBarrier: false, passiveAbilities: [...(d.passiveAbilities ?? [])], ...extra };
+    };
+    s.players.p1.sep = 2; s.players.p1.canEvolveThisTurn = true;
+    s.players.p1.board = [mk('c_tenmuho_senka', 's0'), mk('c_yuki', 'u1'), mk('c_shieko', 'u2'), mk('c_white_tsubaki', 'u3')];
+    const keys = ['u1', 'u2', 'u3'].map(tid => key(step(s, { type: 'EVOLVE', playerId: 'p1', payload: { followerIndex: 0, useSep: true, targetId: tid } })));
+    assert.equal(new Set(keys).size, 3, 'storm target must distinguish search keys');
+    log('deck-winrate selftest PASS');
+    process.exit(0);
+}
 const WIDTH = Number(arg('width', 8)); // 1 ターンの中で同時に試す道筋の数
 /** 1 ターンの手順を探す。引く札・乱数は本物を見ない（山札を混ぜ直し、乱数の種も変えた写しで試す） */
 function plan(real, random) {

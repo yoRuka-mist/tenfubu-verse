@@ -11,7 +11,7 @@ const bundle = await build({
     bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
 });
 const m = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
-const { gameReducer, getCardDefinition, initializeGame, TEST_MULTI_CARDS, battleReducer, getStateCheck, MOCK_CARDS } = m;
+const { gameReducer, getCardDefinition, initializeGame, TEST_MULTI_CARDS, battleReducer, getStateCheck, MOCK_CARDS, queueBattleAction, refreshQueuedAction } = m;
 const { selectRange, isValidSelection, startSelection, toggleSelection, isSelectionFull, canConfirmSelection, canSkipSelection, pickMultiTargets } = m;
 const { CARD_POOL } = await import('data:text/javascript;base64,' + Buffer.from((await build({
     stdin: { contents: "export * from './src/core/cardPool.ts';", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
@@ -216,6 +216,72 @@ try {
         assert.equal(host.players.p1.hand.length, ok ? 0 : 1, `host ${ok ? 'applies' : 'rejects'} ${ids}`);
         if (ok) assert.deepEqual([hp(host, 'c'), hp(host, 'a')], [3, 4]);
         assert.deepEqual(host.netOutbox.at(-1).action.payload.targetIds, ids, 'the ordered array is what goes on the wire');
+    }
+
+    // ===== スロット方式（道連れの鬼火）と refreshQueuedAction・メテオフィスト互換 =====
+    {
+        const onibiDef = getCardDefinition('s_michizure_onibi');
+        const ally = unit('c_mono', 'ally_o'); const foe = unit('c_mono', 'foe_o');
+        const onibiCard = hand(onibiDef);
+        const base = setup({ mine: [ally], theirs: [foe], cards: [onibiCard] });
+        const playAction = { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: onibiCard.instanceId, targetIds: [ally.instanceId, foe.instanceId] } };
+        const queued = queueBattleAction(base, playAction);
+        assert.ok(refreshQueuedAction(base, queued), '両者生存なら送信可');
+        const allyGone = structuredClone(base); allyGone.players.p1.board = [];
+        assert.equal(refreshQueuedAction(allyGone, queued), undefined, '味方が消えたら送信破棄');
+        const foeGone = structuredClone(base); foeGone.players.p2.board = [];
+        assert.equal(refreshQueuedAction(foeGone, queued), undefined, '相手が消えたら送信破棄');
+        // メテオフィストは targetSlot 無しなので 2 発とも chosenIds[0] に当たる
+        const mf = hand(getCardDefinition('s_meteor_fist'));
+        const mfBase = setup({ mine: [unit('c_mono', 'm1'), unit('c_mono', 'm2'), unit('c_mono', 'm3')], theirs: [unit('c_mono', 'e1', { currentHealth: 5, maxHealth: 5 })], cards: [mf] });
+        const mfAfter = play(mfBase, mf, ['e1']);
+        assert.equal(hp(mfAfter, 'e1'), 3, 'メテオフィスト連携3は同じ対象に 1+1=2 ダメージ');
+
+        // refreshQueuedAction の EVOLVE 検証（〈てんむほ〉盞華の超進化・解禁ターン統一）
+        const tenmuho = unit('c_tenmuho_senka', 'tenmuho_e');
+        const shieko = unit('c_shieko', 'shieko_e');
+        const evoBase = setup({ mine: [tenmuho, shieko] });
+        evoBase.players.p1.sep = 1; evoBase.players.p1.evolutionsUsed = 0; evoBase.players.p1.canEvolveThisTurn = true;
+        const evoAction = { type: 'EVOLVE', playerId: 'p1', payload: { followerIndex: 0, useSep: true, targetId: shieko.instanceId } };
+
+        // 先攻 6T の超進化は refreshQueuedAction・gameReducer ともに拒否
+        const firstT6 = structuredClone(evoBase);
+        firstT6.turnCount = 6; firstT6.firstPlayerId = 'p1'; firstT6.activePlayerId = 'p1';
+        const qFirstT6 = queueBattleAction(firstT6, evoAction);
+        assert.equal(refreshQueuedAction(firstT6, qFirstT6), undefined, '先攻6T超進化はキュー破棄');
+        assert.equal(gameReducer(firstT6, evoAction).players.p1.board[0].hasEvolved, false, '先攻6T超進化はエンジンでも拒否');
+
+        // 先攻 7T は成功
+        const firstT7 = structuredClone(evoBase);
+        firstT7.turnCount = 7; firstT7.firstPlayerId = 'p1'; firstT7.activePlayerId = 'p1';
+        const queuedEvo = queueBattleAction(firstT7, evoAction);
+        assert.equal(refreshQueuedAction(firstT7, queuedEvo)?.payload.followerIndex, 0, '先攻7T超進化は可');
+        assert.equal(gameReducer(firstT7, evoAction).players.p1.board[0].hasEvolved, true, '先攻7T超進化はエンジンでも成功');
+
+        const shiftedEvo = structuredClone(firstT7);
+        shiftedEvo.players.p1.board = [null, tenmuho, shieko];
+        assert.equal(refreshQueuedAction(shiftedEvo, queuedEvo)?.payload.followerIndex, 1, '味方生存なら更新 index で維持');
+        const allyGoneEvo = structuredClone(firstT7);
+        allyGoneEvo.players.p1.board = [tenmuho];
+        assert.equal(refreshQueuedAction(allyGoneEvo, queuedEvo), undefined, '超進化の対象味方が消えたら破棄');
+        const alreadyEvo = structuredClone(firstT7);
+        alreadyEvo.players.p1.board[0] = { ...tenmuho, hasEvolved: true };
+        assert.equal(refreshQueuedAction(alreadyEvo, queuedEvo), undefined, '進化済みなら破棄');
+        const noSepEvo = structuredClone(firstT7);
+        noSepEvo.players.p1.sep = 0;
+        assert.equal(refreshQueuedAction(noSepEvo, queuedEvo), undefined, 'SEP 不足なら破棄');
+
+        // 後攻 5T は拒否、後攻 6T は成功
+        const secondEvoAction = { type: 'EVOLVE', playerId: 'p2', payload: { followerIndex: 0, useSep: true, targetId: shieko.instanceId } };
+        const secondT5 = structuredClone(evoBase);
+        secondT5.turnCount = 5; secondT5.firstPlayerId = 'p1'; secondT5.activePlayerId = 'p2';
+        secondT5.players.p2.board = [tenmuho, shieko]; secondT5.players.p2.sep = 1; secondT5.players.p2.canEvolveThisTurn = true;
+        assert.equal(refreshQueuedAction(secondT5, queueBattleAction(secondT5, secondEvoAction)), undefined, '後攻5T超進化はキュー破棄');
+        assert.equal(gameReducer(secondT5, secondEvoAction).players.p2.board[0].hasEvolved, false, '後攻5T超進化はエンジンでも拒否');
+        const secondT6 = structuredClone(secondT5);
+        secondT6.turnCount = 6;
+        assert.equal(refreshQueuedAction(secondT6, queueBattleAction(secondT6, secondEvoAction))?.payload.followerIndex, 0, '後攻6T超進化は可');
+        assert.equal(gameReducer(secondT6, secondEvoAction).players.p2.board[0].hasEvolved, true, '後攻6T超進化はエンジンでも成功');
     }
 } finally {
     console.log = quiet; console.warn = warn;

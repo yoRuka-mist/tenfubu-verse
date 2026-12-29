@@ -201,18 +201,25 @@ try {
     h = handCard('c_yuri_nt');
     s = play(setup({ hand: [h], theirs: [boardCard('c_masasan', 'e1')] }), h.instanceId, 'e1');
     assert.equal(theirs(s, 'e1').currentHealth, 2, '相手のフォロワー 1 体に 2 ダメージ（破壊ではない）');
-    assert.equal(s.players.p1.hp, 18, '自分のリーダーに 2 ダメージ');
+    assert.equal(s.players.p1.hp, 19, '自分のリーダーに 1 ダメージ');
     h = handCard('c_yuri_nt');
     s = play(setup({ hand: [h], theirs: [boardCard('c_mono', 'e1')] }), h.instanceId, 'e1');
     assert.equal(theirs(s, 'e1'), undefined, '体力 2 以下なら 2 ダメージで破壊');
     const nt = mine(s, h.instanceId);
     assert.ok(nt.hasBarrier && nt.passiveAbilities.includes('WARD') && nt.passiveAbilities.includes('RUSH'));
-    // 選べる相手がいなくても出せる（自分に 2 ダメージだけ）
+    // 選べる相手がいなくても出せる（自分に 1 ダメージだけ）
     h = handCard('c_yuri_nt');
     s = play(setup({ hand: [h] }), h.instanceId);
-    assert.equal(s.players.p1.hp, 18);
-    // 進化: 受けるダメージは最大 3（攻撃・反撃・効果）
+    assert.equal(s.players.p1.hp, 19);
+    // 進化（敵あり）: 相手のフォロワー 1 体に 2 ダメージ、自分に 1 ダメージ、受けるダメージ最大 3
+    s = evolve(setup({ mine: [boardCard('c_yuri_nt', 'm1', { hasBarrier: false })], theirs: [boardCard('c_masasan', 'e1')] }), 'm1', false, 'e1');
+    assert.equal(theirs(s, 'e1').currentHealth, 2, '進化時: 相手のフォロワー 1 体に 2 ダメージ');
+    assert.equal(s.players.p1.hp, 19, '進化時: 自分のリーダーに 1 ダメージ');
+    assert.ok(mine(s, 'm1').passiveAbilities.includes('DAMAGE_CAP'));
+    assert.equal(mine(s, 'm1').currentHealth, 6);
+    // 進化（敵なし）: 対象なしでも進化でき、自分に 1 ダメージと DAMAGE_CAP が付く
     s = evolve(setup({ mine: [boardCard('c_yuri_nt', 'm1', { hasBarrier: false })] }), 'm1');
+    assert.equal(s.players.p1.hp, 19, '進化時（敵なし）: 自分のリーダーに 1 ダメージ');
     assert.ok(mine(s, 'm1').passiveAbilities.includes('DAMAGE_CAP'));
     assert.equal(mine(s, 'm1').currentHealth, 6);
     s.players.p2.board = [boardCard('c_masasan', 'e9', { currentAttack: 9, currentHealth: 30, maxHealth: 30 })];

@@ -15,6 +15,7 @@ export const CARD_POOL: Readonly<Record<string, CardAffiliation>> = {
     s_visitor: 'AJA',
     s_delete_data: 'AJA',
     s_dream_ember: 'YORUKA',
+    s_michizure_onibi: 'YORUKA',
     // --- SENKA 専用 ---
     c_senka_knuckler: 'SENKA',      // 盞華
     c_yuki: 'SENKA',                // ユキ

@@ -1,4 +1,4 @@
-import type { GameState, Player, Card, ClassType, BoardCard, GameAction, AbilityEffect, StampDefinition, StampId } from './types';
+import type { GameState, Player, Card, ClassType, BoardCard, GameAction, AbilityEffect, StampDefinition, StampId, StatFxEvent } from './types';
 import { CARD_POOL, cardClassesOf, RESTRICTED_CARDS, LIMITED_COPIES, CLASS_COPY_LIMITS, DECK_SIZE, MAX_COPIES, MAX_RESTRICTED_COPIES, RESTRICTED_COST } from './cardPool.ts';
 import { GENEI_CARDS } from './cardsGenei.ts';
 import { APPROVED_CARDS, KNUCKLE_FOUR } from './cardsApproved.ts';
@@ -1453,14 +1453,99 @@ export function selectRange(effect: AbilityEffect, candidateCount: number): { mi
     return { min: Math.min(min, candidateCount), max: Math.min(max, candidateCount) };
 }
 
-/** 選んだ対象（順番つき）が正しいか: 配列・重複なし・全部選べる対象・数が範囲内 */
+/** その時に並ぶ、対象を選ぶ効果（出す: ファンファーレ。進化: 進化時。超進化: 進化時＋超進化時。古い書き方も含む） */
+export function selectEffectsOf(card: Card, kind: 'PLAY' | 'EVOLVE' | 'SUPER_EVOLVE', choice?: number): AbilityEffect[] {
+    const triggers = kind === 'PLAY' ? ['FANFARE'] : kind === 'EVOLVE' ? ['EVOLVE'] : ['EVOLVE', 'SUPER_EVOLVE'];
+    const effects: AbilityEffect[] = [];
+    if (kind === 'PLAY' && choice && card.playChoices?.[choice - 1]) {
+        effects.push(...card.playChoices[choice - 1].effects);
+    }
+    effects.push(...(card.triggers ?? []).filter(t => triggers.includes(t.trigger)).flatMap(t => t.effects));
+    const legacy = card.triggerAbilities?.[kind === 'PLAY' ? 'FANFARE' : 'EVOLVE'];
+    if (legacy) effects.push(legacy);
+    return effects.filter(e => e.targetType && SELECT_TARGET_TYPES.includes(e.targetType));
+}
+
+/** targetSlot が指定された効果をスロット番号順に並べる（同じスロットは先頭を採用） */
+export function slottedSelectEffectsOf(effects: AbilityEffect[]): AbilityEffect[] {
+    const seen = new Set<number>();
+    return effects
+        .filter(e => e.targetSlot !== undefined && e.targetType && SELECT_TARGET_TYPES.includes(e.targetType))
+        .sort((a, b) => (a.targetSlot ?? 0) - (b.targetSlot ?? 0))
+        .filter(e => {
+            const slot = e.targetSlot!;
+            if (seen.has(slot)) return false;
+            seen.add(slot);
+            return true;
+        });
+}
+
+/** 選んだ対象（順番つき）が正しいか: 配列・重複なし・全部選べる対象・数が範囲内・requireTarget 時は候補必須 */
 export function isValidSelection(state: GameState, playerId: string, effect: AbilityEffect, targetIds: unknown, sourceInstanceId?: string): boolean {
     if (!Array.isArray(targetIds) || !targetIds.every(id => typeof id === 'string')) return false;
     const candidates = selectCandidates(state, playerId, effect, sourceInstanceId);
+    if (effect.requireTarget && candidates.length === 0) return false;
     const { min, max } = selectRange(effect, candidates.length);
     if (targetIds.length < min || targetIds.length > max) return false;
     if (new Set(targetIds).size !== targetIds.length) return false;
     return targetIds.every(id => candidates.includes(id));
+}
+
+/** PLAY_CARD 時の対象配列を検証する（targetSlot 方式・従来単体/複数選択の両方に対応） */
+export function isValidPlayTargets(state: GameState, playerId: string, card: Card, chosen: unknown, choice?: number): boolean {
+    const player = state.players[playerId];
+    if (!player) return false;
+    const nextCombo = (player.comboCount || 0) + 1;
+    const effects = selectEffectsOf(card, 'PLAY', choice).filter(e => queueConditionsMet(e, state, player, card.instanceId, nextCombo));
+    const slotted = slottedSelectEffectsOf(effects);
+    if (slotted.length > 0) {
+        if (!Array.isArray(chosen) || !chosen.every(id => typeof id === 'string')) return false;
+        const maxSlot = Math.max(...slotted.map(e => e.targetSlot!));
+        if (chosen.length !== maxSlot + 1) return false;
+        if (new Set(chosen).size !== chosen.length) return false;
+        for (const e of slotted) {
+            if (!isValidSelection(state, playerId, e, [chosen[e.targetSlot!]], card.instanceId)) return false;
+        }
+        return true;
+    }
+    for (const e of effects) {
+        if (!isValidSelection(state, playerId, e, chosen, card.instanceId)) return false;
+    }
+    return true;
+}
+
+/** 手札のカードを今の盤面でプレイ開始できるか（ターン・決着・PP・盤面空き・requireTarget 候補数） */
+export function canPlayCard(state: GameState, playerId: string, card: Card): boolean {
+    const player = state.players[playerId];
+    if (!player || state.winnerId || state.phase === 'GAME_OVER') return false;
+    if (state.activePlayerId !== playerId) return false;
+    if (player.pp < card.cost) return false;
+    if (card.type === 'FOLLOWER' && player.board.filter(c => c !== null).length >= MAX_BOARD_SIZE) return false;
+    const nextCombo = (player.comboCount || 0) + 1;
+    return selectEffectsOf(card, 'PLAY')
+        .filter(e => queueConditionsMet(e, state, player, card.instanceId, nextCombo))
+        .every(e => !e.requireTarget || selectCandidates(state, playerId, e, card.instanceId).length > 0);
+}
+
+/** 進化・超進化の解禁条件（ターン・進化権・残数）。UI・エンジン・検証で単一化する */
+export function canPlayerEvolve(player: Player, turnCount: number, isFirstPlayer: boolean, useSep: boolean): boolean {
+    if (!player.canEvolveThisTurn) return false;
+    if (useSep) return player.sep > 0 && turnCount >= (isFirstPlayer ? 7 : 6);
+    return player.evolutionsUsed < 2 && turnCount >= (isFirstPlayer ? 5 : 4);
+}
+
+/** 盤面のフォロワーを進化／超進化できるか（ターン・進化権・対象選択の妥当性） */
+export function isValidEvolveTargets(state: GameState, playerId: string, follower: BoardCard, useSep: boolean, chosen: unknown): boolean {
+    const player = state.players[playerId];
+    if (!player || state.winnerId || state.phase === 'GAME_OVER') return false;
+    if (state.activePlayerId !== playerId || follower.hasEvolved) return false;
+    if (!canPlayerEvolve(player, state.turnCount, playerId === state.firstPlayerId, useSep)) return false;
+    const effects = selectEffectsOf(follower, useSep ? 'SUPER_EVOLVE' : 'EVOLVE')
+        .filter(e => queueConditionsMet(e, state, player, follower.instanceId));
+    for (const e of effects) {
+        if (!isValidSelection(state, playerId, e, chosen, follower.instanceId)) return false;
+    }
+    return true;
 }
 
 /** 操作で選んだ対象（順番つき）。旧形式の targetId だけなら 1 要素の配列。形が正しいかは isValidSelection が見る。
@@ -1484,19 +1569,28 @@ export function matchesCardFilter(card: Card | BoardCard, conditions?: { [key: s
 }
 
 // 出した時（効果を並べる時）に判定する条件: minTurn・bothMaxPpAtLeast・combo（コンボ N：）・maxCombo（コンボ N：かわりに の反対側）・allyCount（連携 N：）
-function queueConditionsMet(effect: AbilityEffect, state: GameState, player: Player, sourceInstanceId?: string): boolean {
+function queueConditionsMet(effect: AbilityEffect, state: GameState, player: Player, sourceInstanceId?: string, comboCountOverride?: number): boolean {
     const cond = effect.conditions;
     if (!cond) return true;
+    const combo = comboCountOverride ?? player.comboCount;
     if (cond.minTurn && state.turnCount < cond.minTurn) return false;
     if (cond.bothMaxPpAtLeast !== undefined &&
         Math.min(state.players.p1.maxPp, state.players.p2.maxPp) < cond.bothMaxPpAtLeast) return false;
-    if (cond.combo && player.comboCount < cond.combo) return false;
-    if (cond.maxCombo !== undefined && player.comboCount > cond.maxCombo) return false;
+    if (cond.combo && combo < cond.combo) return false;
+    if (cond.maxCombo !== undefined && combo > cond.maxCombo) return false;
     if (cond.allyCount !== undefined) {
         const allies = player.board.filter(c => c && c.instanceId !== sourceInstanceId).length;
         if (allies < cond.allyCount) return false;
     }
     return true;
+}
+
+// 演出専用: 実際に変わったスタッツ増減を記録（0/0 は無視、最新 32 件を保持）
+function recordStatFx(state: GameState, event: Omit<StatFxEvent, 'seq'>): void {
+    if (!event.atkDelta && !event.hpDelta) return;
+    const seq = (state.statFxSeq ?? 0) + 1;
+    state.statFxSeq = seq;
+    state.statFxEvents = [...(state.statFxEvents ?? []), { ...event, seq }].slice(-32);
 }
 
 // 場に出た時の共通の処理（プレイ・どの召喚でもここを通す）: 元の盞華がいればナックラーは疾走、リーダー効果でハムチャンは疾走
@@ -1507,14 +1601,19 @@ function applyEnterBoardEffects(state: GameState, player: Player, card: BoardCar
     for (const unit of [...allies, card]) {
         if (!unit.rally) continue;
         const reached = unit.rallyReached ?? 0;
+        let atkDelta = 0;
+        let hpDelta = 0;
         for (const tier of unit.rally) {
             if (tier.allies <= reached || tier.allies > allies.length) continue;
             unit.currentAttack += tier.attack;
             unit.currentHealth += tier.health;
             unit.maxHealth += tier.health;
+            atkDelta += tier.attack;
+            hpDelta += tier.health;
             unit.rallyReached = Math.max(unit.rallyReached ?? 0, tier.allies);
             state.logs.push(unit.name + ' の連携 ' + tier.allies + ' が発動！ +' + tier.attack + '/+' + tier.health);
         }
+        recordStatFx(state, { targetPid: player.id, targetInstanceId: unit.instanceId, atkDelta, hpDelta, reason: 'RALLY' });
     }
     if (!card.passiveAbilities) card.passiveAbilities = [];
     if (card.tags?.includes('Knuckler') && !card.passiveAbilities.includes('STORM') && hasSenkaAura(player)) {
@@ -2113,7 +2212,7 @@ function processSingleEffect(
                 newState.players[sourcePlayerId].board = newSelfBoard;
                 newState.logs.push(`${sourceCard.name} は他の全てのフォロワーを破壊した！`);
 
-            } else if ((effect.targetType === 'SELECT_FOLLOWER' || effect.targetType === 'SELECT_ALLY_FOLLOWER') && targetId) {
+            } else if ((effect.targetType === 'SELECT_FOLLOWER' || effect.targetType === 'SELECT_ALLY_FOLLOWER' || effect.targetType === 'SELECT_OTHER_ALLY_FOLLOWER') && targetId) {
                 const targetInfo = getBoardCardById(targetId);
                 if (targetInfo) {
                     const { card, player: targetOwner, index: idx } = targetInfo;
@@ -2149,6 +2248,7 @@ function processSingleEffect(
                 const newCard = {
                     ...template,
                     id: `token_${newState.rngSeed}_${Math.floor(rng() * 1000)}`,
+                    defId: template.defId ?? template.id,
                     instanceId: uniqueInstanceId  // CRITICAL: Add instanceId
                 };
                 if (player.hand.length < 9) {
@@ -2251,13 +2351,17 @@ function processSingleEffect(
             const targetPid = effect.targetType === 'SELF' ? sourcePlayerId : opponentId;
             const targetBoard = newState.players[targetPid].board;
 
-            if (targetIds && targetIds.length > 0) {
+            const applySetHp = (card: BoardCard) => {
+                if (!card || card.immuneToEffects) return;
+                const beforeHp = card.currentHealth;
+                card.currentHealth = newHp;
+                newState.logs.push(`${card.name} のHPは ${newHp} になりました`);
+                recordStatFx(newState, { targetPid, targetInstanceId: card.instanceId, atkDelta: 0, hpDelta: card.currentHealth - beforeHp, reason: 'SET_HP' });
+            };
+            if (targetIds !== undefined) {
                 targetIds.forEach(tid => {
                     const idx = targetBoard.findIndex(c => c?.instanceId === tid);
-                    if (idx !== -1 && targetBoard[idx] && !targetBoard[idx]!.immuneToEffects) {
-                        targetBoard[idx]!.currentHealth = newHp;
-                        newState.logs.push(`${targetBoard[idx]!.name} のHPは ${newHp} になりました`);
-                    }
+                    if (idx !== -1 && targetBoard[idx]) applySetHp(targetBoard[idx]!);
                 });
             } else {
                 // Get all valid indices
@@ -2271,11 +2375,7 @@ function processSingleEffect(
                 const targets = validIndices.slice(0, count);
                 // Set HP
                 targets.forEach(idx => {
-                    const card = targetBoard[idx];
-                    if (card && !card.immuneToEffects) {
-                        card.currentHealth = newHp;
-                        newState.logs.push(`${card.name} のHPは ${newHp} になりました`);
-                    }
+                    if (targetBoard[idx]) applySetHp(targetBoard[idx]!);
                 });
             }
             break;
@@ -2815,11 +2915,12 @@ function processSingleEffect(
                         }
                     }
                 }
-            } else if ((effect.targetType === 'SELECT_FOLLOWER' || effect.targetType === 'SELECT_ALLY_FOLLOWER') && targetId) {
-                // SELECT_ALLY_FOLLOWER: 翼の効果など味方フォロワーへのパッシブ付与
+            } else if ((effect.targetType === 'SELECT_FOLLOWER' || effect.targetType === 'SELECT_ALLY_FOLLOWER' || effect.targetType === 'SELECT_OTHER_ALLY_FOLLOWER') && targetId) {
+                // SELECT_ALLY_FOLLOWER / SELECT_OTHER_ALLY_FOLLOWER: 味方フォロワーへのパッシブ付与
                 const targetInfo = getBoardCardById(targetId);
                 if (targetInfo) {
                     const { card: boardCard } = targetInfo;
+                    if (boardCard.immuneToEffects) break;
                     if (passive === 'BARRIER') {
                         boardCard.hasBarrier = true;
                         newState.logs.push(`${boardCard.name} はバリアを獲得した`);
@@ -2905,12 +3006,15 @@ function processSingleEffect(
                 if (c) {
                     if (!c.baseAttack) c.baseAttack = c.attack || 0;
                     if (!c.baseHealth) c.baseHealth = c.health || 0;
+                    const beforeAtk = c.currentAttack;
+                    const beforeHp = c.currentHealth;
                     c.attack = (c.attack || 0) + attackBuff;
                     c.currentAttack = (c.currentAttack || 0) + attackBuff;
                     c.health = (c.health || 0) + healthBuff;
                     c.maxHealth = (c.maxHealth || 0) + healthBuff;
                     c.currentHealth = (c.currentHealth || 0) + healthBuff;
                     newState.logs.push(`${c.name} は +${attackBuff}/+${healthBuff} された`);
+                    recordStatFx(newState, { targetPid: sourcePlayerId, targetInstanceId: c.instanceId, atkDelta: c.currentAttack - beforeAtk, hpDelta: c.currentHealth - beforeHp, reason: 'BUFF_STATS' });
                 }
             } else if (effect.targetType === 'ALL_FOLLOWERS') {
                 const p = newState.players[sourcePlayerId];
@@ -2922,6 +3026,8 @@ function processSingleEffect(
                         // Track original stats for display purposes
                         if (!c.baseAttack) c.baseAttack = c.attack || 0;
                         if (!c.baseHealth) c.baseHealth = c.health || 0;
+                        const beforeAtk = c.currentAttack;
+                        const beforeHp = c.currentHealth;
 
                         c.attack = (c.attack || 0) + attackBuff;
                         c.currentAttack = (c.currentAttack || 0) + attackBuff;
@@ -2930,6 +3036,7 @@ function processSingleEffect(
                         c.currentHealth = (c.currentHealth || 0) + healthBuff;
 
                         newState.logs.push(`${c.name} は +${attackBuff}/+${healthBuff} された`);
+                        recordStatFx(newState, { targetPid: sourcePlayerId, targetInstanceId: c.instanceId, atkDelta: c.currentAttack - beforeAtk, hpDelta: c.currentHealth - beforeHp, reason: 'BUFF_STATS' });
                     }
                 });
             } else if (effect.targetType === 'ALL_OTHER_FOLLOWERS') {
@@ -2943,6 +3050,8 @@ function processSingleEffect(
                         // Track original stats for display purposes
                         if (!c.baseAttack) c.baseAttack = c.attack || 0;
                         if (!c.baseHealth) c.baseHealth = c.health || 0;
+                        const beforeAtk = c.currentAttack;
+                        const beforeHp = c.currentHealth;
 
                         c.attack = (c.attack || 0) + attackBuff;
                         c.currentAttack = (c.currentAttack || 0) + attackBuff;
@@ -2951,14 +3060,17 @@ function processSingleEffect(
                         c.currentHealth = (c.currentHealth || 0) + healthBuff;
 
                         newState.logs.push(`${c.name} は +${attackBuff}/+${healthBuff} された`);
+                        recordStatFx(newState, { targetPid: sourcePlayerId, targetInstanceId: c.instanceId, atkDelta: c.currentAttack - beforeAtk, hpDelta: c.currentHealth - beforeHp, reason: 'BUFF_STATS' });
                     }
                 });
             } else if ((effect.targetType === 'SELECT_FOLLOWER' || effect.targetType === 'SELECT_ALLY_FOLLOWER' || effect.targetType === 'SELECT_OTHER_ALLY_FOLLOWER') && targetId) {
                 const targetInfo = getBoardCardById(targetId);
                 if (targetInfo) {
-                    const { card: c } = targetInfo;
+                    const { card: c, player: targetOwner } = targetInfo;
                     if (!c.baseAttack) c.baseAttack = (c as any).attack || 0;
                     if (!c.baseHealth) c.baseHealth = (c as any).health || 0;
+                    const beforeAtk = c.currentAttack;
+                    const beforeHp = c.currentHealth;
 
                     c.attack = (c.attack || 0) + attackBuff;
                     c.currentAttack = (c.currentAttack || 0) + attackBuff;
@@ -2967,6 +3079,7 @@ function processSingleEffect(
                     c.currentHealth = (c.currentHealth || 0) + healthBuff;
 
                     newState.logs.push(`${c.name} は +${attackBuff}/+${healthBuff} された`);
+                    recordStatFx(newState, { targetPid: targetOwner.id, targetInstanceId: c.instanceId, atkDelta: c.currentAttack - beforeAtk, hpDelta: c.currentHealth - beforeHp, reason: 'BUFF_STATS' });
                 }
             } else if (effect.targetType === 'RANDOM_FOLLOWER') {
                 // 相手のランダムなフォロワー1体にバフ/デバフ
@@ -2981,6 +3094,8 @@ function processSingleEffect(
 
                     if (!c.baseAttack) c.baseAttack = c.attack || 0;
                     if (!c.baseHealth) c.baseHealth = c.health || 0;
+                    const beforeAtk = c.currentAttack;
+                    const beforeHp = c.currentHealth;
 
                     c.attack = (c.attack || 0) + attackBuff;
                     c.currentAttack = (c.currentAttack || 0) + attackBuff;
@@ -2995,6 +3110,7 @@ function processSingleEffect(
                     const buffText = attackBuff >= 0 ? `+${attackBuff}` : `${attackBuff}`;
                     const hpText = healthBuff >= 0 ? `+${healthBuff}` : `${healthBuff}`;
                     newState.logs.push(`${c.name} は ${buffText}/${hpText} された`);
+                    recordStatFx(newState, { targetPid: opponentId, targetInstanceId: c.instanceId, atkDelta: c.currentAttack - beforeAtk, hpDelta: c.currentHealth - beforeHp, reason: 'BUFF_STATS' });
                 } else {
                     newState.logs.push(`対象となるフォロワーがいません`);
                 }
@@ -3146,9 +3262,11 @@ function processSingleEffect(
             const comboCount = player.comboCount; // 現在のコンボカウント（このカード含む）
             const boardCard = player.board.find(c => c?.instanceId === (sourceCard as BoardCard).instanceId);
             if (boardCard && comboCount > 0) {
+                const beforeAtk = boardCard.currentAttack;
                 boardCard.currentAttack += comboCount;
                 if (!boardCard.baseAttack && boardCard.baseAttack !== 0) boardCard.baseAttack = boardCard.attack || 0;
                 newState.logs.push(`${boardCard.name} はコンボ${comboCount}で+${comboCount}/+0された！`);
+                recordStatFx(newState, { targetPid: sourcePlayerId, targetInstanceId: boardCard.instanceId, atkDelta: boardCard.currentAttack - beforeAtk, hpDelta: 0, reason: 'COMBO' });
             }
             break;
         }
@@ -3579,6 +3697,17 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 if (typeof choice !== 'number' || !Number.isInteger(choice) || choice < 1 || choice > card.playChoices.length) return state;
             } else if (choice != null) return state; // PeerJS は選択のない通常カードの undefined を null に変換する
 
+            // 対象・PP・盤面空き・requireTarget を、ログ追加・PP消費・乱数進行の前に検証する
+            if (player.pp < card.cost) return state;
+            const actualBoardCount = player.board.filter(c => c !== null).length;
+            if (card.type === 'FOLLOWER' && actualBoardCount >= MAX_BOARD_SIZE) return state;
+            if (!(action as any).isRemote && !canPlayCard(state, action.playerId, card)) return state;
+            const chosen = chosenTargetIds(action.payload);
+            if (!isValidPlayTargets(state, action.playerId, card, chosen, choice)) {
+                console.warn('[Engine] PLAY_CARD rejected: invalid targets', chosen);
+                return state;
+            }
+
             let targetName = choice ? '（選択 ' + choice + '）' : '';
             if (targetId) {
                 const opponentPlayer = action.playerId === 'p1' ? p2 : p1;
@@ -3586,11 +3715,6 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 if (targetC) targetName = ` (対象: ${targetC.name})`;
             }
             newState.logs.push(`${player.name} は ${card.name} をプレイしました${targetName}`);
-
-            if (player.pp < card.cost) return newState;
-            // Count non-null cards on board (exclude destroyed cards that are still in array as null)
-            const actualBoardCount = player.board.filter(c => c !== null).length;
-            if (card.type === 'FOLLOWER' && actualBoardCount >= 5) return newState;
 
             // Pay Cost
             const ppBeforeCost = player.pp;
@@ -3682,16 +3806,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 effectsToQueue.push(card.triggerAbilities.FANFARE);
             }
 
-            // 対象を選ぶ効果（1 体・複数）: 送られた対象（順番つき。旧 targetId は 1 要素）を出す前の場で確かめる。
-            // 正しくなければ出す操作ごと無かった事にする（ホストの検証。選べる相手がいなければ対象なしで出せる）
-            const chosen = chosenTargetIds(action.payload);
-            for (const e of effectsToQueue) {
-                if (!e.targetType || !SELECT_TARGET_TYPES.includes(e.targetType) || !queueConditionsMet(e, newState, player, sourceCard.instanceId)) continue;
-                if (!isValidSelection(state, action.playerId, e, chosen, card.instanceId)) {
-                    console.warn('[Engine] PLAY_CARD rejected: invalid targets', chosen);
-                    return state;
-                }
-            }
+            // 対象検証はプレイ確定前に実施済み。ここでは targetSlot 順に pendingEffects へ渡す
             const chosenIds: string[] = Array.isArray(chosen) ? chosen : [];
 
             let newPendingEffects = [...(newState.pendingEffects || [])];
@@ -3772,7 +3887,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     sourceCard: sourceCard,
                     effect: e,
                     sourcePlayerId: action.playerId,
-                    targetId: requiresTargetSelection && !e.select ? chosenIds[0] : undefined,
+                    targetId: requiresTargetSelection && !e.select ? chosenIds[e.targetSlot ?? 0] : undefined,
                     targetIds: e.select ? [...chosenIds] : resolvedTargetIds
                 });
             });
@@ -3826,23 +3941,9 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             if (useSep) {
                 // Super Evolve Logic
-                if (!isRemote) {
-                    // Turn Constraints: Min Turn 6 for all players for Super Evolve
-                    if (state.turnCount < 6) {
-                        console.log(`[Engine] Cannot Super Evolve: Turn ${state.turnCount} < 6`);
-                        return newState;
-                    }
-
-                    if (player.sep <= 0) {
-                        console.log('[Engine] Cannot Super Evolve: No SEP');
-                        return newState;
-                    }
-
-                    // Check if already evolved this turn (shared limit with normal evolve)
-                    if (!player.canEvolveThisTurn) {
-                        console.log('[Engine] Cannot Super Evolve: Already evolved this turn');
-                        return newState;
-                    }
+                if (!isRemote && !canPlayerEvolve(player, state.turnCount, action.playerId === state.firstPlayerId, true)) {
+                    console.log(`[Engine] Cannot Super Evolve: Turn ${state.turnCount}, first=${action.playerId === state.firstPlayerId}, sep=${player.sep}, canEvolveThisTurn=${player.canEvolveThisTurn}`);
+                    return newState;
                 }
 
                 player.sep = Math.max(0, player.sep - 1);
@@ -3872,26 +3973,9 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             } else {
                 // Normal Evolve
-                if (!isRemote) {
-                    // Turn Constraints: FirstPlayer >= 5, SecondPlayer >= 4
-                    const isFirstPlayer = action.playerId === state.firstPlayerId;
-                    const turnReq = isFirstPlayer ? 5 : 4;
-
-                    if (state.turnCount < turnReq) {
-                        console.log(`[Engine] Cannot Evolve: Turn ${state.turnCount} < ${turnReq}`);
-                        return newState;
-                    }
-
-                    if (player.evolutionsUsed >= 2) { // Simple limit check
-                        console.log('[Engine] Cannot Evolve: Limit reached');
-                        return newState;
-                    }
-
-                    // Check if already evolved this turn (1 evolution per turn limit)
-                    if (!player.canEvolveThisTurn) {
-                        console.log('[Engine] Cannot Evolve: Already evolved this turn');
-                        return newState;
-                    }
+                if (!isRemote && !canPlayerEvolve(player, state.turnCount, action.playerId === state.firstPlayerId, false)) {
+                    console.log(`[Engine] Cannot Evolve: Turn ${state.turnCount}, first=${action.playerId === state.firstPlayerId}, used=${player.evolutionsUsed}, canEvolveThisTurn=${player.canEvolveThisTurn}`);
+                    return newState;
                 }
 
                 player.evolutionsUsed += 1;

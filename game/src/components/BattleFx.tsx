@@ -169,3 +169,25 @@ export const LightPillar = ({ color, glow, scale = 1, streaks = 7 }: { color: st
         </div>
     );
 };
+
+// --- 弱体（デバフ）の青黒い霧と、上から下へ沈む暗青の筋（通常合成で黒を潰さない） ---
+export const DebuffVeil = ({ scale = 1, streaks = 6 }: { scale?: number; streaks?: number }) => {
+    const lines = React.useMemo(() => Array.from({ length: streaks }, (_, i) => ({
+        x: ((i + 0.5) / streaks - 0.5) * 96 * scale + (Math.random() - 0.5) * 10 * scale,
+        height: (34 + Math.random() * 44) * scale,
+        delay: 20 + Math.random() * 220,
+        drop: (90 + Math.random() * 65) * scale,
+    })), [streaks, scale]);
+    return (
+        <div className="bfx-debuff">
+            <div className="bfx-debuff-column" style={{ width: 92 * scale, height: 220 * scale, marginLeft: -46 * scale, top: -120 * scale }} />
+            <div className="bfx-debuff-fog" style={{ width: 168 * scale, height: 156 * scale, marginLeft: -84 * scale, marginTop: -78 * scale }} />
+            {lines.map((line, i) => (
+                <i key={i} className="bfx-debuff-streak" style={vars({
+                    left: line.x, top: -72 * scale, width: Math.max(2, 3.5 * scale), height: line.height,
+                    animationDelay: `${line.delay}ms`, '--drop': `${line.drop}px`,
+                })} />
+            ))}
+        </div>
+    );
+};

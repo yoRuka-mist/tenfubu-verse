@@ -2,12 +2,12 @@ import { PlayChoice } from '../components/PlayChoice';
 import { cpuPlayChoice } from '../core/cardsApproved';
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { renderEffectText, KeywordNotes } from '../components/EffectText';
-import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, matchesCardFilter, defIdOf, multiSelectEffectOf, ENEMY_LEADER_TARGET_ID, SELECT_TARGET_TYPES, type DeckList } from '../core/engine';
+import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, defIdOf, multiSelectEffectOf, ENEMY_LEADER_TARGET_ID, SELECT_TARGET_TYPES, canPlayCard, selectEffectsOf, selectCandidates, slottedSelectEffectsOf, type DeckList } from '../core/engine';
 import { tagLabel } from '../core/cardPool';
-import { canConfirmSelection, canHitsKillLeader, canSkipSelection, isSelectionFull, pickCpuTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
+import { allyEnemyDestroyTradeValue, canConfirmSelection, canHitsKillLeader, canSkipSelection, isSelectionFull, pickCpuTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
 import { getActiveDeck } from '../core/deckStorage';
 import { PROTOCOL_VERSION } from '../network/types';
-import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState } from '../core/types';
+import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState, AbilityEffect } from '../core/types';
 import { Card } from '../components/Card';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { BattleIntro } from '../components/BattleIntro';
@@ -28,7 +28,7 @@ import { battleBgmPool, bgmPath, findBgm, isBgmAllowed, pickBgm } from '../audio
 import { RatingCalculationResult, calculateWinRating, calculateLossRating, RANK_DISPLAY_NAMES, RankType, getRankFromRating, RANK_THRESHOLDS } from '../firebase/rating';
 import { getClassRating, updateRatingAfterMatch, saveMatchRecord, SaveMatchRecordParams } from '../firebase/playerData';
 import { BATTLE_SE, playSe, preloadSe } from '../audio/se';
-import { CardShatter, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
+import { CardShatter, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
 import { AttackFxSprite, warmAttackFx } from '../components/AttackFxSprite';
 import { attackFxOf, fxDef, fxDurationMs, fxFromWire, wireFx, type AttackFxId } from '../fx/attackFx';
 import { type HitTier, animateFlash, animateHit, animateLeaderHit, animateLunge, hitTier, planAttack, raiseDuring, shakeTier } from '../components/battleFxMotion';
@@ -262,13 +262,23 @@ const BuffEffectVisual = ({ x, y, atkBuff, hpBuff, onComplete, scale = 1 }: { x:
     // Determine colors and glow based on buff/debuff
     const isDebuff = atkBuff < 0 || hpBuff < 0;
     const glowColor = isDebuff
-        ? 'radial-gradient(circle, rgba(180,50,50,0.9) 0%, rgba(150,30,30,0.4) 50%, transparent 80%)'
+        ? 'radial-gradient(circle, rgba(5,12,38,0.92) 0%, rgba(22,48,110,0.62) 48%, transparent 80%)'
         : 'radial-gradient(circle, rgba(255,230,100,0.9) 0%, rgba(255,200,50,0.4) 50%, transparent 80%)';
-    const sparkleColor = isDebuff ? '#ff4444' : '#ffd93d';
-
-    // All buff values shown in yellow
-    const buffColor = '#ffd93d';
-    const buffGlow = 'rgba(255,217,61,0.8)';
+    const sparkleColor = isDebuff ? '#1d4ed8' : '#ffd93d';
+    const sparkleShadow = isDebuff
+        ? '0 0 10px rgba(56,189,248,0.85), 0 0 16px rgba(2,6,23,0.95)'
+        : `0 0 10px ${sparkleColor}, 0 0 20px ${sparkleColor}`;
+    const numStyle = (val: number) => val < 0
+        ? {
+            color: '#bae6fd',
+            textShadow: '0 0 8px #2563eb, 0 0 14px #020617, 2px 2px 4px rgba(0,0,0,0.95)',
+            animation: 'debuffNumberDrop 1.2s ease-out forwards',
+        }
+        : {
+            color: '#ffd93d',
+            textShadow: '0 0 10px rgba(255,217,61,0.8), 2px 2px 4px rgba(0,0,0,0.8)',
+            animation: 'buffNumberRise 1.2s ease-out forwards',
+        };
 
     // Format number with sign
     const formatValue = (val: number) => val >= 0 ? `+${val}` : `${val}`;
@@ -291,15 +301,29 @@ const BuffEffectVisual = ({ x, y, atkBuff, hpBuff, onComplete, scale = 1 }: { x:
                     20% { opacity: 1; }
                     100% { transform: translateY(-30px); opacity: 0; }
                 }
+                @keyframes debuffNumberDrop {
+                    0% { transform: translateY(-18px); opacity: 0; }
+                    20% { opacity: 1; }
+                    100% { transform: translateY(28px); opacity: 0; }
+                }
                 @keyframes buffSparkle {
                     0% { transform: translate(-50%, -50%) scale(0); opacity: 0; }
                     50% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
                     100% { transform: translate(-50%, -50%) scale(0.5); opacity: 0; }
                 }
+                @keyframes debuffSparkle {
+                    0% { transform: translate(-50%, -65%) scale(0.4); opacity: 0; }
+                    35% { transform: translate(-50%, -35%) scale(1); opacity: 0.95; }
+                    100% { transform: translate(-50%, 16px) scale(0.35); opacity: 0; }
+                }
             `}</style>
 
-            {/* 光の柱と、上へ昇る光の筋（弱体は出さない） */}
-            {!isDebuff && <LightPillar color="rgba(255,225,110,0.85)" glow="rgba(255,205,70,0.9)" scale={scale} streaks={6} />}
+            {/* 強化は上昇する光の柱、弱体は沈む青黒い霧 */}
+            {isDebuff ? (
+                <DebuffVeil scale={scale} />
+            ) : (
+                <LightPillar color="rgba(255,225,110,0.85)" glow="rgba(255,205,70,0.9)" scale={scale} streaks={6} />
+            )}
 
             {/* Core Glow */}
             <div style={{
@@ -309,7 +333,8 @@ const BuffEffectVisual = ({ x, y, atkBuff, hpBuff, onComplete, scale = 1 }: { x:
                 borderRadius: '50%',
                 transform: 'translate(-50%, -50%)',
                 animation: 'buffGlow 1.2s ease-out forwards',
-                filter: 'blur(8px)'
+                filter: 'blur(8px)',
+                mixBlendMode: isDebuff ? 'normal' : 'screen',
             }} />
 
             {/* Attack Value - positioned at bottom-left of card */}
@@ -320,10 +345,8 @@ const BuffEffectVisual = ({ x, y, atkBuff, hpBuff, onComplete, scale = 1 }: { x:
                     top: cardHeight / 2 - 20,
                     fontSize: '24px',
                     fontWeight: 'bold',
-                    color: buffColor,
-                    textShadow: `0 0 10px ${buffGlow}, 2px 2px 4px rgba(0,0,0,0.8)`,
+                    ...numStyle(atkBuff),
                     fontFamily: 'Tamanegi, sans-serif',
-                    animation: 'buffNumberRise 1.2s ease-out forwards',
                     textAlign: 'center'
                 }}>
                     {formatValue(atkBuff)}
@@ -338,17 +361,15 @@ const BuffEffectVisual = ({ x, y, atkBuff, hpBuff, onComplete, scale = 1 }: { x:
                     top: cardHeight / 2 - 20,
                     fontSize: '24px',
                     fontWeight: 'bold',
-                    color: buffColor,
-                    textShadow: `0 0 10px ${buffGlow}, 2px 2px 4px rgba(0,0,0,0.8)`,
+                    ...numStyle(hpBuff),
                     fontFamily: 'Tamanegi, sans-serif',
-                    animation: 'buffNumberRise 1.2s ease-out forwards',
                     textAlign: 'center'
                 }}>
                     {formatValue(hpBuff)}
                 </div>
             )}
 
-            {/* Sparkle particles */}
+            {/* Sparkle / sinking particles */}
             {[...Array(8)].map((_, i) => (
                 <div key={i} style={{
                     position: 'absolute',
@@ -357,8 +378,8 @@ const BuffEffectVisual = ({ x, y, atkBuff, hpBuff, onComplete, scale = 1 }: { x:
                     width: 12, height: 12,
                     background: sparkleColor,
                     borderRadius: '50%',
-                    boxShadow: `0 0 10px ${sparkleColor}, 0 0 20px ${sparkleColor}`,
-                    animation: `buffSparkle 0.8s ease-out ${i * 0.1}s forwards`,
+                    boxShadow: sparkleShadow,
+                    animation: `${isDebuff ? 'debuffSparkle' : 'buffSparkle'} 0.8s ease-out ${i * 0.08}s forwards`,
                 }} />
             ))}
         </div>
@@ -3738,7 +3759,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     };
 
     // Buff effect with attack and HP values
-    const playBuffEffect = (targetPlayerId: string, targetIndex: number, atkBuff: number, hpBuff: number, targetInstanceId?: string) => {
+    const playBuffEffect = (targetPlayerId: string, targetIndex: number, atkBuff: number, hpBuff: number, targetInstanceId?: string, retried = false) => {
         let x = window.innerWidth / 2;
         let y = window.innerHeight / 2;
 
@@ -3751,6 +3772,16 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const foundIndex = visualBoard.findIndex((c: any) => c && c.instanceId === targetInstanceId);
             if (foundIndex >= 0) {
                 visualIndex = foundIndex;
+            } else {
+                const liveExists = gameStateRef.current.players[targetPlayerId]?.board.some(c => c?.instanceId === targetInstanceId);
+                if (liveExists && !retried) {
+                    const round = roundVersionRef.current;
+                    setTimeout(() => {
+                        if (roundVersionRef.current !== round) return;
+                        playBuffEffect(targetPlayerId, targetIndex, atkBuff, hpBuff, targetInstanceId, true);
+                    }, 120);
+                }
+                return;
             }
         }
 
@@ -4044,7 +4075,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         allowLeader?: boolean; // SELECT_ENEMY_OR_LEADER: 相手リーダーも選べる
         excludeInstanceId?: string; // For SELECT_OTHER_ALLY_FOLLOWER - exclude source card from valid targets
         multi?: MultiSelection; // 対象を複数選ぶ効果: 選んだ順・数の範囲
+        steps?: AbilityEffect[]; // targetSlot 方式: 段階ごとに対象を選ぶ効果（味方→相手 等）
+        pickedIds?: string[]; // targetSlot 方式: ここまでに選んだ instanceId
     } | null>(null);
+    const lastStatFxSeqRef = React.useRef(0);
+    const setHpSuppressedRef = React.useRef<Map<string, number>>(new Map());
 
     // Refs
     // const handRef = React.useRef<HTMLDivElement>(null); // Removed unused ref
@@ -4165,7 +4200,18 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         console.log(`[PendingEffects] useEffect fired. isProcessingEffect=${isProcessingEffect}, pendingEffects.length=${gameState.pendingEffects?.length || 0}, gameMode=${gameMode}`);
 
         // 観戦者は効果を解決しない（写しの pendingEffects は常に空。ホストが解決した結果が写しで届く）
-        if (isJoinSide || isSpectator || gameState.winnerId) return;
+        if (isJoinSide || isSpectator) return;
+        if (gameState.winnerId) {
+            clearTimeout(effectTimeoutRef.current ?? undefined);
+            effectTimeoutRef.current = null;
+            processingHandledRef.current = null;
+            if (isProcessingEffectRef.current) {
+                isProcessingEffectRef.current = false;
+                setIsProcessingEffect(false);
+            }
+            if (animatingCardsRef.current.length) setAnimatingCards([]);
+            return;
+        }
 
         // If we're already busy with an animation, wait for the timeout/callback to clear it
         if (isProcessingEffect) {
@@ -4257,7 +4303,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const isBounceEffect = current.effect.type === 'RETURN_TO_HAND';
             const isSummonEffect = current.effect.type === 'SUMMON_CARD' || current.effect.type === 'SUMMON_CARD_RUSH';
             const isSummonBuffedEffect = current.effect.type === 'VISUAL_BUFF_ONLY';
-            const isBuffEffectType = current.effect.type === 'BUFF_STATS';
+            const isBuffEffectType = current.effect.type === 'BUFF_STATS' || current.effect.type === 'COMBO_BUFF_SELF';
 
             const delay = (isHealEffect || isBounceEffect || isSummonEffect || isSummonBuffedEffect || isBuffEffectType) ? 600 : 50;
 
@@ -4322,6 +4368,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     if (!liveTarget && (current.effect.targetType === 'SELECT_FOLLOWER' || current.effect.targetType === 'SELECT_ENEMY_OR_LEADER')) {
                         if (effectTimeoutRef.current) clearTimeout(effectTimeoutRef.current);
                         resolveEffects([current]);
+                        processingHandledRef.current = null;
                         setIsProcessingEffect(false);
                         isProcessingEffectRef.current = false;
                         effectTimeoutRef.current = null;
@@ -4334,7 +4381,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 // カードの攻撃エフェクト（割り当ての表 → 無ければ attackEffectType、どちらも無ければ IMPACT）
                 let effectType = attackFxOf(current.sourceCard, 'IMPACT');
 
-                const targetPid = current.sourcePlayerId === currentPlayerId ? opponentPlayerId : currentPlayerId;
+                const isAllyDestroy = current.effect.targetType === 'SELECT_ALLY_FOLLOWER' || current.effect.targetType === 'SELECT_OTHER_ALLY_FOLLOWER';
+                const targetPid = isAllyDestroy ? current.sourcePlayerId : (current.sourcePlayerId === currentPlayerId ? opponentPlayerId : currentPlayerId);
                 const vBoard = targetPid === currentPlayerId ? visualPlayerBoard : visualOpponentBoard;
 
                 if (current.effect.targetType === 'ALL_OTHER_FOLLOWERS') {
@@ -4361,9 +4409,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 } else if (current.targetId) {
                     // 実際の盤面から既に消滅している対象（1発目で倒れた相手等）には演出も待ち時間も挟まず即解決する
                     const liveTarget = gameState.players[targetPid].board.some(c => c?.instanceId === current.targetId);
-                    if (!liveTarget && (current.effect.targetType === 'SELECT_FOLLOWER' || current.effect.targetType === 'SELECT_ENEMY_OR_LEADER')) {
+                    if (!liveTarget && (current.effect.targetType === 'SELECT_FOLLOWER' || current.effect.targetType === 'SELECT_ENEMY_OR_LEADER' || isAllyDestroy)) {
                         if (effectTimeoutRef.current) clearTimeout(effectTimeoutRef.current);
                         resolveEffects([current]);
+                        processingHandledRef.current = null;
                         setIsProcessingEffect(false);
                         isProcessingEffectRef.current = false;
                         effectTimeoutRef.current = null;
@@ -4387,63 +4436,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 }
             }
 
-            // case C: Buff Effects (BUFF_STATS)
-            const isBuffEffect = current.effect.type === 'BUFF_STATS';
-            if (isBuffEffect) {
-                const atkBuff = current.effect.value ?? 0;
-                const hpBuff = current.effect.value2 ?? 0;
-                const targetPid = current.sourcePlayerId; // Buff typically applies to own followers
-
-                // Determine target based on targetType
-                if (current.effect.targetType === 'SELF') {
-                    // Buff self (the source card)
-                    const vBoard = targetPid === currentPlayerId ? visualPlayerBoard : visualOpponentBoard;
-                    const vIdx = vBoard.findIndex(v => v?.instanceId === (current.sourceCard as any).instanceId);
-                    if (vIdx !== -1) {
-                        playBuffEffectWithSync(targetPid, vIdx, atkBuff, hpBuff, (current.sourceCard as any).instanceId);
-                    }
-                } else if (current.effect.targetType === 'ALL_FOLLOWERS') {
-                    // Buff all own followers (with optional conditions like tag / characterIn)
-                    const vBoard = targetPid === currentPlayerId ? visualPlayerBoard : visualOpponentBoard;
-                    const board = gameState.players[targetPid].board;
-                    const conditions = current.effect.conditions;
-                    board.forEach((c) => {
-                        if (c) {
-                            // Apply conditions if present
-                            if (!matchesCardFilter(c, conditions)) return;
-
-                            const vIdx = vBoard.findIndex(v => v?.instanceId === c.instanceId);
-                            if (vIdx !== -1) {
-                                playBuffEffectWithSync(targetPid, vIdx, atkBuff, hpBuff, c.instanceId);
-                            }
-                        }
-                    });
-                } else if (current.effect.targetType === 'ALL_OTHER_FOLLOWERS') {
-                    // Buff all own followers except source (with optional conditions)
-                    const vBoard = targetPid === currentPlayerId ? visualPlayerBoard : visualOpponentBoard;
-                    const board = gameState.players[targetPid].board;
-                    const conditions = current.effect.conditions;
-                    board.forEach((c) => {
-                        if (c && c.instanceId !== (current.sourceCard as any).instanceId) {
-                            // Apply conditions if present
-                            if (!matchesCardFilter(c, conditions)) return;
-
-                            const vIdx = vBoard.findIndex(v => v?.instanceId === c.instanceId);
-                            if (vIdx !== -1) {
-                                playBuffEffectWithSync(targetPid, vIdx, atkBuff, hpBuff, c.instanceId);
-                            }
-                        }
-                    });
-                } else if (current.targetId) {
-                    // Single target buff
-                    const vBoard = targetPid === currentPlayerId ? visualPlayerBoard : visualOpponentBoard;
-                    const vIdx = vBoard.findIndex(v => v?.instanceId === current.targetId);
-                    if (vIdx !== -1) {
-                        playBuffEffectWithSync(targetPid, vIdx, atkBuff, hpBuff, current.targetId);
-                    }
-                }
-            }
-
+            // case C: BUFF_STATS / RALLY / COMBO / SET_HP はエンジンの statFxEvents を元に解決後再生（二重再生防止）
             // case D: VISUAL_BUFF_ONLY - 召喚後にバフエフェクト表示（視覚エフェクトのみ、実際のバフは召喚時に適用済み）
             if (isSummonBuffedEffect) {
                 const atkBuff = current.effect.value ?? 0;
@@ -4503,6 +4496,28 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             resolveEffects([current]);
         }
     }, [gameState.pendingEffects, gameState.winnerId, isProcessingEffect, currentPlayerId, opponentPlayerId, gameMode, connected, adapter, isJoinSide, isHost]);
+
+    // 効果処理が何らかの理由で解放されない場合の保険（進行不能防止）
+    React.useEffect(() => {
+        if (isJoinSide || isSpectator || gameState.winnerId || !isProcessingEffect) return;
+        const head = gameState.pendingEffects?.[0];
+        if (!head) return;
+        const isRapid = head.effect.type === 'RANDOM_DAMAGE_BY_TURN';
+        const count = isRapid ? (head.targetIds?.length || gameState.turnCount) : 1;
+        const waitMs = isRapid ? Math.max(6000, count * rapidDamageInterval(count) + 3500) : 6000;
+        const watchdog = setTimeout(() => {
+            if (gameStateRef.current.winnerId || gameStateRef.current.pendingEffects?.[0] !== head) return;
+            console.warn('[PendingEffects] Watchdog triggered, forcing resolution:', head.effect.type);
+            clearTimeout(effectTimeoutRef.current ?? undefined);
+            effectTimeoutRef.current = null;
+            processingHandledRef.current = null;
+            isProcessingEffectRef.current = false;
+            setIsProcessingEffect(false);
+            setAnimatingCards([]);
+            dispatch({ type: 'EFFECT_RESOLUTION', expected: head });
+        }, waitMs);
+        return () => clearTimeout(watchdog);
+    }, [isJoinSide, isSpectator, gameState.winnerId, gameState.pendingEffects, gameState.turnCount, isProcessingEffect, dispatch]);
 
     // 連撃（RANDOM_DAMAGE_BY_TURN）の最終打の予定時刻。ターン終了の 3 秒の保険はここまで待つ（ホスト・ゲスト共通）
     const rapidDamageUntilRef = useRef(0);
@@ -4603,6 +4618,26 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }
     }, [gameState.players]);
 
+    // エンジンの解決結果（statFxEvents）からバフ／デバフ／連携／コンボ／HP変更の演出を再生。
+    // prevPlayersRef のダメージ数字検出より先に動かして、SET_HP（amandava 等）の赤数字重複を抑止する。
+    React.useEffect(() => {
+        const events = gameState.statFxEvents ?? [];
+        if (!events.length) return;
+        const unseen = events.filter(ev => ev.seq > lastStatFxSeqRef.current);
+        if (!unseen.length) return;
+        lastStatFxSeqRef.current = unseen[unseen.length - 1].seq;
+        const now = Date.now();
+        for (const ev of unseen) {
+            if (ev.reason === 'SET_HP' && ev.hpDelta < 0) {
+                setHpSuppressedRef.current.set(ev.targetInstanceId, now + 1500);
+            }
+            if (!isSpectator && (gameMode === 'CPU' || isHost)) {
+                const idx = gameState.players[ev.targetPid]?.board.findIndex(c => c?.instanceId === ev.targetInstanceId) ?? -1;
+                playBuffEffectWithSync(ev.targetPid, idx, ev.atkDelta, ev.hpDelta, ev.targetInstanceId);
+            }
+        }
+    }, [gameState.statFxEvents, isSpectator, gameMode, isHost]);
+
     React.useEffect(() => {
         const prevPlayers = prevPlayersRef.current;
         const currentPlayers = gameState.players;
@@ -4677,8 +4712,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         cardPositionsRef.current.set(prevCard.instanceId, coords);
 
                         if (currCard.currentHealth < prevCard.currentHealth) {
-                            const damage = prevCard.currentHealth - currCard.currentHealth;
-                            newDamages.push({ id: Date.now() + Math.random(), value: damage, x: coords.x, y: coords.y, color: '#e53e3e', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
+                            const suppressedUntil = setHpSuppressedRef.current.get(prevCard.instanceId);
+                            if (suppressedUntil && suppressedUntil > Date.now()) {
+                                setHpSuppressedRef.current.delete(prevCard.instanceId);
+                            } else {
+                                const damage = prevCard.currentHealth - currCard.currentHealth;
+                                newDamages.push({ id: Date.now() + Math.random(), value: damage, x: coords.x, y: coords.y, color: '#e53e3e', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
+                            }
                         } else if (currCard.currentHealth > prevCard.currentHealth) {
                             // Heal - but skip if this is from evolution (hasEvolved changed to true)
                             const isEvolution = currCard.hasEvolved && !prevCard.hasEvolved;
@@ -5047,6 +5087,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         isProcessingEffectRef.current = false;
         setIsProcessingEffect(false);
         setTargetingState(null);
+        lastStatFxSeqRef.current = 0;
+        setHpSuppressedRef.current.clear();
         cardPlayLockRef.current = false;
         isEndingTurnRef.current = false;
         setIsEndingTurn(false);
@@ -5162,6 +5204,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
         // 11. Update Game State
         hostSurrenderedRef.current = false;
+        lastStatFxSeqRef.current = freshState.statFxSeq ?? 0;
+        setHpSuppressedRef.current.clear();
         spectatorHub?.startRematch(freshState);
         dispatch({ type: 'SYNC_STATE', payload: freshState });
     }, [currentPlayerClass, opponentClass, opponentType, gameMode, spectatorHub, isHost, playerName, clearAwaitingEcho, clearGuestQueue]);
@@ -5360,10 +5404,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     opponentDeckRef.current = guestDeck;
                     const current = gameStateRef.current;
                     const opener = openerRef.current;
+                    const rebuilt = initializeGame(current.players.p1.name, current.players.p1.class, sanitizedName, current.players.p2.class,
+                        opener.seed, opener.p1First, { p1: getActiveDeck(current.players.p1.class), p2: guestDeck });
+                    lastStatFxSeqRef.current = rebuilt.statFxSeq ?? 0;
+                    setHpSuppressedRef.current.clear();
                     dispatch({
                         type: 'SYNC_STATE',
-                        payload: initializeGame(current.players.p1.name, current.players.p1.class, sanitizedName, current.players.p2.class,
-                            opener.seed, opener.p1First, { p1: getActiveDeck(current.players.p1.class), p2: guestDeck })
+                        payload: rebuilt
                     });
                 }
                 setHandshakeReceived(true);
@@ -5388,6 +5435,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 }
                 initialStateReceivedRef.current = true;
                 console.log('[GameScreen] JOIN side: Received initial game state from HOST');
+                lastStatFxSeqRef.current = (msg.payload as GameState).statFxSeq ?? 0;
+                setHpSuppressedRef.current.clear();
                 dispatch({ type: 'SYNC_STATE', payload: msg.payload as GameState });
 
                 // Re-apply local player name after SYNC_STATE (fixes JOIN-side name overwrite)
@@ -5493,6 +5542,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             if (msg.type === 'GAME_STATE') {
                 if (!isJoinSide) return;
                 console.log('[GameScreen] JOIN: Received GAME_STATE sync from HOST');
+                lastStatFxSeqRef.current = (msg.payload as GameState).statFxSeq ?? 0;
+                setHpSuppressedRef.current.clear();
                 dispatch({ type: 'SYNC_STATE', payload: msg.payload as GameState });
                 // The host keeps a shortened guest name, so restore both names as after INIT_GAME.
                 dispatch({ type: 'UPDATE_PLAYER_NAME', payload: { playerId: currentPlayerId, name: playerName } });
@@ -6051,17 +6102,23 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }));
     }, [isSpectator, spectatorSync.seq]);
     const spectateFeed = spectate?.feed;
+    const spectatorRoundRef = useRef(spectate?.feed.snapshot?.round ?? 0);
     useEffect(() => {
         if (!spectateFeed) return;
-        const apply = (state: GameState, sync: SpectateSync, reason?: VictoryReason) => {
+        const apply = (state: GameState, sync: SpectateSync, reason?: VictoryReason, round?: number) => {
+            if (round !== undefined && round !== spectatorRoundRef.current) {
+                spectatorRoundRef.current = round;
+                lastStatFxSeqRef.current = 0;
+                setHpSuppressedRef.current.clear();
+            }
             dispatch({ type: 'SYNC_STATE', payload: state });
             setSpectatorSync(sync);
             if (reason) setVictoryReason(reason);
         };
         // 作ってから購読するまでの間に届いた写し
-        if (spectateFeed.state && spectateFeed.state !== gameStateRef.current) apply(spectateFeed.state, spectateFeed.sync, spectateFeed.snapshot?.reason);
+        if (spectateFeed.state && spectateFeed.state !== gameStateRef.current) apply(spectateFeed.state, spectateFeed.sync, spectateFeed.snapshot?.reason, spectateFeed.snapshot?.round);
         return spectateFeed.subscribe({
-            state: (state, snapshot, sync) => apply(state, sync, snapshot.reason),
+            state: (state, snapshot, sync) => apply(state, sync, snapshot.reason, snapshot.round),
             fx: (fx, after) => {
                 for (const ready of spectatorFxQueueRef.current.push(fx, after, spectatorDrawnSeqRef.current)) spectatorHandlersRef.current.fx(ready);
             },
@@ -6210,6 +6267,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // CRITICAL: Use instanceId to ensure animation and processing target the same card
     const handleEvolveWithAnimation = (visualIndex: number, useSep: boolean, targetId?: string, instanceId?: string, targetIds?: string[]) => {
         if (isSpectator) return; // 観戦者は操作しない
+        if (evolveAnimationRef.current) return;
         if (isAwaitingEcho()) return;
         const playerBoard = playerRef.current.board;
 
@@ -6327,12 +6385,38 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         if (gameState.activePlayerId !== currentPlayerId || gameState.winnerId || !choiceCard) setPlayChoice(null);
     }, [gameState.activePlayerId, currentPlayerId, gameState.winnerId, choiceCard]);
 
-    // Match the engine's basic play constraints before starting animations or opening choices.
-    const canStartHandPlay = (state: GameState, card: CardModel) => {
-        const owner = state.players[currentPlayerId];
-        return !isSpectator && !state.winnerId && state.phase !== 'GAME_OVER'
-            && state.activePlayerId === currentPlayerId && owner.pp >= card.cost
-            && (card.type !== 'FOLLOWER' || owner.board.filter(c => c !== null).length < 5);
+    // Match the engine's basic play constraints (including requireTarget) before starting animations or opening choices.
+    const canStartHandPlay = (state: GameState, card: CardModel) => !isSpectator && canPlayCard(state, currentPlayerId, card);
+
+    const buildPlayTargeting = (card: CardModel, index: number) => {
+        const fanfareEffects = selectEffectsOf(card, 'PLAY');
+        const slotted = slottedSelectEffectsOf(fanfareEffects);
+        if (slotted.length > 0) {
+            const first = slotted[0];
+            const firstIsAlly = first.targetType === 'SELECT_ALLY_FOLLOWER' || first.targetType === 'SELECT_OTHER_ALLY_FOLLOWER';
+            return {
+                type: 'PLAY' as const,
+                sourceIndex: index,
+                sourceInstanceId: card.instanceId,
+                allowedTargetPlayerId: firstIsAlly ? currentPlayerId : opponentPlayerId,
+                allowLeader: first.targetType === 'SELECT_ENEMY_OR_LEADER',
+                excludeInstanceId: first.targetType === 'SELECT_OTHER_ALLY_FOLLOWER' ? card.instanceId : undefined,
+                steps: slotted,
+                pickedIds: [] as string[],
+            };
+        }
+        const firstEffect = fanfareEffects[0];
+        const isAllyTarget = firstEffect?.targetType === 'SELECT_ALLY_FOLLOWER' || firstEffect?.targetType === 'SELECT_OTHER_ALLY_FOLLOWER';
+        const allowedTargetPlayerId = isAllyTarget ? currentPlayerId : opponentPlayerId;
+        const allowLeader = fanfareEffects.some(e => e.targetType === 'SELECT_ENEMY_OR_LEADER');
+        return {
+            type: 'PLAY' as const,
+            sourceIndex: index,
+            sourceInstanceId: card.instanceId,
+            allowedTargetPlayerId,
+            allowLeader,
+            multi: multiSelectionFor(card, 'PLAY'),
+        };
     };
 
     const canPlaySelectedHandCard = (card: CardModel) => {
@@ -6421,7 +6505,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         console.log(`[handlePlayCard] needsTarget: ${needsTarget}, allowedTarget: ${allowedTargetPlayerId}, allowLeader: ${allowLeader}, hasValidTargets: ${hasValidTargets}`);
 
         if (needsTarget && hasValidTargets) {
-            setTargetingState({ type: 'PLAY', sourceIndex: index, sourceInstanceId: card.instanceId, allowedTargetPlayerId, allowLeader, multi: multiSelectionFor(card, 'PLAY') });
+            setTargetingState(buildPlayTargeting(card, index));
             setDragState(null); // Stop dragging
             return;
         }
@@ -6634,9 +6718,25 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     useEffect(() => {
         if (!targetingState) return;
-        const { allowedTargetPlayerId, excludeInstanceId, sourceInstanceId, type } = targetingState;
+        const { allowedTargetPlayerId, excludeInstanceId, sourceInstanceId, type, steps, pickedIds } = targetingState;
         const source = gameState.players[currentPlayerId];
         const sourceCards = type === 'PLAY' ? source.hand : source.board;
+        if (steps) {
+            const picked = pickedIds ?? [];
+            const allPickedAlive = steps.slice(0, picked.length).every((step, i) => {
+                const isAlly = step.targetType === 'SELECT_ALLY_FOLLOWER' || step.targetType === 'SELECT_OTHER_ALLY_FOLLOWER';
+                const pid = isAlly ? currentPlayerId : opponentPlayerId;
+                return gameState.players[pid].board.some(card => card?.instanceId === picked[i]);
+            });
+            const remainingValid = steps.slice(picked.length).every(step =>
+                selectCandidates(gameState, currentPlayerId, step, sourceInstanceId).some(id => !picked.includes(id))
+            );
+            if (!gameState.winnerId && allPickedAlive && remainingValid && (!sourceInstanceId || sourceCards.some(card => card?.instanceId === sourceInstanceId))) return;
+            setTargetingState(null);
+            cardPlayLockRef.current = false;
+            lastPlayedInstanceIdRef.current = null;
+            return;
+        }
         const targetId = allowedTargetPlayerId ?? opponentPlayerId;
         const hasTarget = Boolean(targetingState.allowLeader) || gameState.players[targetId].board.some(card => card &&
             card.instanceId !== excludeInstanceId && (targetId === currentPlayerId ||
@@ -6924,7 +7024,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         const enemyThreat = calculateEnemyThreat(state);
                         for (const trig of triggers) {
                             if (trig.trigger === 'FANFARE') {
-                                for (const eff of trig.effects || []) {
+                                const fanfareEffs = trig.effects || [];
+                                const trade = allyEnemyDestroyTradeValue(state, opponentPlayerId, card);
+                                if (trade !== null) {
+                                    score += Math.round(trade * 6);
+                                    continue;
+                                }
+                                for (const eff of fanfareEffs) {
                                     if (eff.type === 'DESTROY') {
                                         score += 60 + (enemyThreat > 10 ? 30 : 0);
                                     }
@@ -7330,18 +7436,17 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 while (cardsPlayedThisTurn < maxCardsToPlay) {
                     const state = gameStateRef.current;
                     const aiHand = state.players[opponentPlayerId].hand;
-                    const aiPp = state.players[opponentPlayerId].pp;
                     const aiBoard = state.players[opponentPlayerId].board.filter((c: any) => c !== null);
-
-                    // Check board space for followers
-                    const boardIsFull = aiBoard.length >= 5;
 
                     // Get playable cards
                     let playable = aiHand
                         .map((c, i) => ({ ...c, originalIndex: i }))
-                        .filter(c => c.cost <= aiPp)
-                        .filter(c => !(c.type === 'FOLLOWER' && boardIsFull)) // Don't play followers if board is full
+                        .filter(c => canPlayCard(state, opponentPlayerId, c))
                         .filter(c => !(needsAllyOnly(c) && aiBoard.length === 0)) // 味方がいないと空振りするスペルは出さない
+                        .filter(c => {
+                            const trade = allyEnemyDestroyTradeValue(state, opponentPlayerId, c);
+                            return trade === null || trade >= 0;
+                        }) // 実際に選ぶ対象で不利トレード・耐性相手への自爆プレイは出さない
                         .filter(c => !isSelfLethal(c, ['FANFARE'], state.players[opponentPlayerId])); // 自分のダメージで倒れる手は出さない
 
                     if (playable.length === 0) break;
@@ -7361,8 +7466,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     const bestCard = playable[0];
 
                     // 対象を選ぶ効果は、効果ごとの側（相手・味方・他の味方）の候補から選ぶ（エンジンの検証と同じ候補）。
-                    // 味方を選ぶ時は pickAllyTarget と同じ好み。複数選ぶ効果は良さそうな順。出す直前の場で選び直す
-                    const allyScoreFor = (card: any) => (c: any) => c.instanceId === pickAllyTarget(card, gameStateRef.current) ? 1 : 0;
+                    // 味方を選ぶ時は pickAllyTarget と同じ好み（ただし味方破壊スペルは犠牲価値評価を使う）。複数選ぶ効果は良さそうな順。出す直前の場で選び直す
+                    const hasAllyDestroy = fanfareEffectsOf(bestCard).some(e => e.type === 'DESTROY' && isAllySelect(e));
+                    const allyScoreFor = (card: any) => hasAllyDestroy ? undefined : (c: any) => c.instanceId === pickAllyTarget(card, gameStateRef.current) ? 1 : 0;
                     const chooseTargets = () => pickCpuTargets(gameStateRef.current, opponentPlayerId, bestCard, 'PLAY', { best: aiDifficulty === 'HARD' || fanfareEffectsOf(bestCard).some(isAllySelect), allyScore: allyScoreFor(bestCard) });
                     let { targetId } = chooseTargets();
 
@@ -7965,29 +8071,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // Block evolve while pendingEffects are being processed
         const currentState = gameStateRef.current;
 
-        // 勝敗決着後は操作をブロック
-        if (currentState.winnerId) {
-            console.log("UI: Evolve drag blocked - game has ended");
-            return;
-        }
-
-        if (currentState.pendingEffects && currentState.pendingEffects.length > 0) {
-            console.log("UI: Evolve drag blocked - pendingEffects still processing");
-            return;
-        }
-
-        // 返事待ち・カードを出す演出・進化の演出の間は進化を始めない
-        if (isAwaitingEcho() || playingCardAnimRef.current || evolveAnimationRef.current || pendingEvolveRef.current) return;
-
-        // Client-side visual check
-        const isFirstPlayer = currentPlayerId === gameState.firstPlayerId;
-        if (useSepFlag) {
-            // Check super evolve conditions (includes canEvolveThisTurn check)
-            if (!canSuperEvolve(player, gameState.turnCount, isFirstPlayer)) return;
-        } else {
-            // Check normal evolve conditions (includes canEvolveThisTurn check)
-            if (!canEvolve(player, gameState.turnCount, isFirstPlayer)) return;
-        }
+        // 進化ドラッグ・進化ボタン共通の操作可否チェック
+        if (!canStartEvolveInteraction(useSepFlag, currentState)) return;
 
         // Use EP/SEP element center as start position (not mouse position)
         const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -8276,7 +8361,19 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     }
                     if ((currentDrag as any).canDrag && dragDistanceTotal > 30 && isOverBoard) {
                         const card = playerRef.current.hand[handIndex];
-                        if (card && playerRef.current.pp >= card.cost) {
+                        if (card && canPlayCard(gameStateRef.current, currentPlayerId, card)) {
+                            const fanfareEffects = selectEffectsOf(card, 'PLAY');
+                            const slotted = slottedSelectEffectsOf(fanfareEffects);
+                            if (slotted.length > 0) {
+                                cardPlayLockRef.current = true;
+                                lastPlayedInstanceIdRef.current = card.instanceId || null;
+                                setTargetingState(buildPlayTargeting(card, handIndex));
+                                ignoreClickRef.current = true;
+                                setTimeout(() => { ignoreClickRef.current = false; }, 100);
+                                dragStateRef.current = null;
+                                setDragState(null);
+                                return;
+                            }
                             // Check for Target Selection Requirement (Play Trigger)
                             const needsEnemyLeaderTarget = card.triggerAbilities?.FANFARE?.targetType === 'SELECT_ENEMY_OR_LEADER' ||
                                 card.triggers?.some(t => t.trigger === 'FANFARE' && t.effects.some(e => e.targetType === 'SELECT_ENEMY_OR_LEADER'));
@@ -8315,7 +8412,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     // CRITICAL: Set lock when entering targeting mode to prevent other cards from being played
                                     cardPlayLockRef.current = true;
                                     lastPlayedInstanceIdRef.current = card.instanceId || null;
-                                    setTargetingState({ type: 'PLAY', sourceIndex: handIndex, sourceInstanceId: card.instanceId, allowedTargetPlayerId, allowLeader: needsEnemyLeaderTarget, multi: multiSelectionFor(card, 'PLAY') });
+                                    setTargetingState(buildPlayTargeting(card, handIndex));
                                     // Don't collapse hand - only collapse on background click
                                     // Keep selected card visible during targeting
                                     ignoreClickRef.current = true; // Prevent quick close
@@ -8502,6 +8599,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     // Already evolved cards cannot evolve or super-evolve again
                     if (card.hasEvolved) {
                         console.log('[GameScreen] Cannot evolve: card already evolved (drag drop)');
+                        setDragState(null);
+                        dragStateRef.current = null;
+                        setHoveredTarget(null);
                         return;
                     }
 
@@ -8749,8 +8849,34 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 if (!targetingState.allowLeader) return;
                 targetId = ENEMY_LEADER_TARGET_ID;
             }
-            // 複数選ぶ効果: 選ぶ・外す（外すと後ろの番号が詰まる）。上限に達したらその場で発動
-            if (targetingState.multi && targetId) {
+            // targetSlot 方式: 段階ごとに異なる候補群から順番に選ぶ（例: 味方1体 → 相手1体）
+            if (targetingState.steps && targetId) {
+                const picked = targetingState.pickedIds ?? [];
+                const currentStep = targetingState.steps[picked.length];
+                const candidates = currentStep ? selectCandidates(gameStateRef.current, currentPlayerId, currentStep, targetingState.sourceInstanceId) : [];
+                if (!currentStep || picked.includes(targetId) || !candidates.includes(targetId)) {
+                    playSE('cancel');
+                    triggerShake();
+                    return;
+                }
+                const nextPicked = [...picked, targetId];
+                if (nextPicked.length < targetingState.steps.length) {
+                    const nextStep = targetingState.steps[nextPicked.length];
+                    const nextIsAlly = nextStep.targetType === 'SELECT_ALLY_FOLLOWER' || nextStep.targetType === 'SELECT_OTHER_ALLY_FOLLOWER';
+                    playSE('card_pick.mp3', 0.4);
+                    setTargetingState({
+                        ...targetingState,
+                        pickedIds: nextPicked,
+                        allowedTargetPlayerId: nextIsAlly ? currentPlayerId : opponentPlayerId,
+                        allowLeader: nextStep.targetType === 'SELECT_ENEMY_OR_LEADER',
+                        excludeInstanceId: nextStep.targetType === 'SELECT_OTHER_ALLY_FOLLOWER' ? targetingState.sourceInstanceId : undefined,
+                    });
+                    return;
+                }
+                targetIds = nextPicked;
+                targetId = nextPicked[0];
+                actualTargetIndex = gameState.players[targetPlayerId].board.findIndex(c => c?.instanceId === targetId);
+            } else if (targetingState.multi && targetId) {
                 const next = toggleSelection(targetingState.multi, targetId);
                 if (!isSelectionFull(next)) {
                     playSE('card_pick.mp3', 0.4);
@@ -8781,6 +8907,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     console.error('[handleTargetClick] Card not found with instanceId:', targetingState.sourceInstanceId);
                     setTargetingState(null);
                     cardPlayLockRef.current = false;
+                    lastPlayedInstanceIdRef.current = null;
                     return;
                 }
             }
@@ -8789,6 +8916,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 console.error('[handleTargetClick] Card not found at index:', index);
                 setTargetingState(null);
                 cardPlayLockRef.current = false;
+                lastPlayedInstanceIdRef.current = null;
                 return;
             }
 
@@ -9118,27 +9246,33 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 const hasCardLock = cardPlayLockRef.current;
                 // ゲスト: 前の操作の返事を待つ（届けば手番が変わったか分かり、二重のターン終了を送らない）
                 const awaitingHost = isAwaitingEcho();
+                const hasGuestQueue = guestQueueRef.current.length > 0;
 
                 // Debug log to help identify what's blocking
-                if (!hasPending && !hasActiveEffects && !isAnimatingCards && !isPlayingCard && !isEvolving && !isProcessing && !hasCardLock && !awaitingHost) {
+                if (!hasPending && !hasActiveEffects && !isAnimatingCards && !isPlayingCard && !isEvolving && !isProcessing && !hasCardLock && !awaitingHost && !hasGuestQueue) {
                     return true; // All idle
                 }
                 return false;
             };
 
-            // Wait up to 3 seconds for processing to complete (reduced from 10)
+            // Wait up to 3 seconds after animations finish (hard cap 20 seconds to avoid infinite wait)
             const maxWait = 3000;
+            const hardMaxWait = 20000;
             const checkInterval = 50; // Check more frequently
             let waited = 0;
+            let totalWaited = 0;
             let consecutiveIdleCount = 0;
 
-            // The host reply wait has its own 8 s limit, so keep waiting for it past maxWait.
-            // A rapid multi-hit effect also keeps the wait going until its last hit (it must not spill into the next turn).
-            while (waited < maxWait || isAwaitingEcho() || Date.now() < rapidDamageUntilRef.current) {
+            // Keep waiting past maxWait while evolving/playing animations, host replies, queued moves, or rapid multi-hits are active.
+            while (totalWaited < hardMaxWait && (waited < maxWait || isAwaitingEcho() || evolveAnimationRef.current !== null || playingCardAnimRef.current !== null || guestQueueRef.current.length > 0 || Date.now() < rapidDamageUntilRef.current)) {
                 // CRITICAL: Abort if turn has changed during wait (e.g., remote END_TURN received)
                 if (!stillMyTurn()) {
                     console.log('[handleEndTurn] Turn changed during wait, aborting local END_TURN');
                     return false; // Signal to abort
+                }
+
+                if (evolveAnimationRef.current !== null || playingCardAnimRef.current !== null) {
+                    waited = 0;
                 }
 
                 if (checkIdle()) {
@@ -9152,9 +9286,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 }
                 await new Promise(r => setTimeout(r, checkInterval));
                 waited += checkInterval;
+                totalWaited += checkInterval;
             }
 
-            if (waited >= maxWait) {
+            if (totalWaited >= hardMaxWait || waited >= maxWait) {
                 console.warn('[handleEndTurn] Timeout waiting for processing to complete - forcing end turn');
             }
             return true; // Signal to proceed
@@ -9198,17 +9333,32 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         return () => clearTimeout(timer);
     }, [isHost, gameMode, isSpectator, timerEnabled, timerStarted, gameState.winnerId, gameState.activePlayerId, gameState.turnCount, gameState.firstPlayerId, opponentPlayerId, sendBattleAction]);
 
+    // 進化ドラッグ・進化ボタン共通の操作可否判定（未解決効果・演出・通信待ちの間は対象選択も開始しない）
+    const canStartEvolveInteraction = (useSep: boolean, state = gameStateRef.current): boolean => {
+        if (isSpectator || state.winnerId) return false;
+        if (state.activePlayerId !== currentPlayerId) return false;
+        if (state.pendingEffects && state.pendingEffects.length > 0) return false;
+        if (isAwaitingEcho() || playingCardAnimRef.current || evolveAnimationRef.current || pendingEvolveRef.current || isEndingTurnRef.current) return false;
+        const me = state.players[currentPlayerId];
+        if (!me) return false;
+        const first = currentPlayerId === state.firstPlayerId;
+        return useSep ? canSuperEvolve(me, state.turnCount, first) : canEvolve(me, state.turnCount, first);
+    };
+
     // 盤面のカードを選んで出る進化・超進化のボタン（PC とスマホで同じ。効果に対象が要れば対象選びに入る）
     const handleSelectedEvolveButton = (useSep: boolean) => {
+        const liveState = gameStateRef.current;
+        if (!canStartEvolveInteraction(useSep, liveState)) return;
         const selectedInstanceId = selectedCard?.card?.instanceId;
         if (!selectedInstanceId) return;
-        const boardIndex = player.board.findIndex(c => c && (c as any).instanceId === selectedInstanceId);
-        const visualIndex = player.board.slice(0, boardIndex + 1).filter(c => c).length - 1;
+        const livePlayer = liveState.players[currentPlayerId];
+        const boardIndex = livePlayer.board.findIndex(c => c && (c as any).instanceId === selectedInstanceId);
+        const visualIndex = livePlayer.board.slice(0, boardIndex + 1).filter(c => c).length - 1;
         if (boardIndex < 0) return;
 
         // Check if evolve effect needs target selection (same logic as drag & drop)
-        const follower = player.board[boardIndex];
-        if (!follower) return;
+        const follower = livePlayer.board[boardIndex];
+        if (!follower || follower.hasEvolved) return;
 
         const triggersToCheck = useSep ? ['SUPER_EVOLVE', 'EVOLVE'] : ['EVOLVE'];
 
@@ -9237,7 +9387,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
         // Check valid targets based on target type
         const targetPlayerIdForValidation = needsAllyTarget ? currentPlayerId : opponentPlayerId;
-        const targetBoardForValidation = gameState.players[targetPlayerIdForValidation].board;
+        const targetBoardForValidation = liveState.players[targetPlayerIdForValidation].board;
         const hasValidTargets = allowLeader || targetBoardForValidation.some(c => {
             if (!c) return false;
             // For ally targets, exclude self if SELECT_OTHER_ALLY_FOLLOWER
@@ -9319,10 +9469,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const isEvolveUnlocked = playerOwnTurnCount >= playerEvolveThreshold;
     const isSuperEvolveUnlocked = playerOwnTurnCount >= playerSuperEvolveThreshold;
 
-    // Check if evolution is currently usable (on player's turn with remaining evolves)
-    const canEvolveUI = player?.canEvolveThisTurn && remainingEvolves > 0 && gameState.activePlayerId === currentPlayerId && isEvolveUnlocked;
-    // BUGFIX: Use canSuperEvolve() directly to ensure UI state matches the actual check in handleEvolveMouseDown
-    const canSuperEvolveUI = gameState.activePlayerId === currentPlayerId && player && canSuperEvolve(player, gameState.turnCount, isPlayerFirstPlayer);
+    // Check if evolution is currently usable (on player's turn with remaining evolves and no busy animations/effects)
+    const evolveBusy = (gameState.pendingEffects?.length ?? 0) > 0 || !!playingCardAnim || !!evolveAnimation || !!echoPending || isEndingTurn;
+    const isEndTurnDisabled = isSpectator || gameState.activePlayerId !== currentPlayerId || isEndingTurn || !!evolveAnimation || !!playingCardAnim;
+    const canEvolveUI = !evolveBusy && gameState.activePlayerId === currentPlayerId && !!player && canEvolve(player, gameState.turnCount, isPlayerFirstPlayer);
+    // Use canSuperEvolve() directly to ensure UI state matches the actual check in handleEvolveMouseDown/handleSelectedEvolveButton
+    const canSuperEvolveUI = !evolveBusy && gameState.activePlayerId === currentPlayerId && !!player && canSuperEvolve(player, gameState.turnCount, isPlayerFirstPlayer);
 
     // Opponent's evolve unlock status
     const isOpponentFirstPlayer = opponentPlayerId === gameState.firstPlayerId;
@@ -9647,11 +9799,27 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     <div style={{
                         position: 'absolute', top: '15%', left: '50%', transform: 'translate(-50%, -50%)',
                         background: 'rgba(0, 0, 0, 0.7)', color: '#fff', padding: '10px 20px', borderRadius: 20,
-                        pointerEvents: targetingState.multi ? 'auto' : 'none', zIndex: 1000, fontWeight: 'bold',
+                        pointerEvents: (targetingState.multi || targetingState.steps) ? 'auto' : 'none', zIndex: 1000, fontWeight: 'bold',
                         border: targetingState.allowedTargetPlayerId === currentPlayerId ? '2px solid #48bb78' : '2px solid #f56565',
                         display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6
                     }} onClick={e => e.stopPropagation()}>
-                        {targetingState.allowedTargetPlayerId === currentPlayerId
+                        {targetingState.steps ? (() => {
+                            const picked = targetingState.pickedIds ?? [];
+                            const cur = targetingState.steps[picked.length];
+                            const stepText = cur?.type === 'DESTROY' && (cur.targetType === 'SELECT_ALLY_FOLLOWER' || cur.targetType === 'SELECT_OTHER_ALLY_FOLLOWER')
+                                ? `破壊する味方のフォロワーを選択してください (${picked.length + 1}/${targetingState.steps.length})`
+                                : cur?.type === 'DESTROY' && cur.targetType === 'SELECT_FOLLOWER'
+                                ? `破壊する相手のフォロワーを選択してください (${picked.length + 1}/${targetingState.steps.length})`
+                                : targetingState.allowedTargetPlayerId === currentPlayerId
+                                ? `味方のフォロワーを選択してください (${picked.length + 1}/${targetingState.steps.length})`
+                                : `相手のフォロワーを選択してください (${picked.length + 1}/${targetingState.steps.length})`;
+                            return (
+                                <>
+                                    <div>{stepText}</div>
+                                    <button style={{ padding: '4px 14px', borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer', background: '#718096', color: '#fff' }} onClick={() => handleBackgroundClick()}>やめる</button>
+                                </>
+                            );
+                        })() : targetingState.allowedTargetPlayerId === currentPlayerId
                             ? '味方のフォロワーを選択してください'
                             : targetingState.allowLeader
                             ? '相手のフォロワーかリーダーを選択してください'
@@ -10360,8 +10528,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             top: 0,
                                             transform: `translateX(calc(-50% + ${offsetX}px))`,
                                             transition: 'transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1), left 0.4s ease',
-                                            border: (targetingState && c && targetingState.allowedTargetPlayerId === opponentPlayerId) ? '2px solid #f56565' : 'none',
-                                            boxShadow: (targetingState && c && targetingState.allowedTargetPlayerId === opponentPlayerId) ? '0 0 15px #f56565' : 'none',
+                                            border: (targetingState && c && targetingState.allowedTargetPlayerId === opponentPlayerId && !c.passiveAbilities?.includes('STEALTH') && !c.passiveAbilities?.includes('AURA')) ? '2px solid #f56565' : 'none',
+                                            boxShadow: (targetingState && c && targetingState.allowedTargetPlayerId === opponentPlayerId && !c.passiveAbilities?.includes('STEALTH') && !c.passiveAbilities?.includes('AURA')) ? '0 0 15px #f56565' : 'none',
                                             borderRadius: 8,
                                             cursor: targetingState ? 'crosshair' : 'default',
                                             width: CARD_WIDTH * scale,
@@ -10370,7 +10538,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             opacity: (evolveAnimation && evolveAnimation.sourcePlayerId === opponentPlayerId && evolveAnimation.followerIndex === i) ? 0 : (c as any)?.isDying ? 0.8 : 1,
                                             transitionProperty: (evolveAnimation && evolveAnimation.sourcePlayerId === opponentPlayerId && evolveAnimation.followerIndex === i) ? 'none' : 'transform, left, opacity'
                                         }}>
-                                        {c && <MultiPickBadge n={(targetingState?.multi?.picked.indexOf(c.instanceId!) ?? -1) + 1} scale={scale} />}
+                                        {c && <MultiPickBadge n={((targetingState?.multi?.picked.indexOf(c.instanceId!) ?? -1) + 1) || ((targetingState?.pickedIds?.indexOf(c.instanceId!) ?? -1) + 1)} scale={scale} />}
                                         {/* Card wrapper for 3D flip structure with sleeve (opponent's cards) */}
                                         <div style={{ width: '100%', height: '100%', perspective: '800px' }}>
                                             <div
@@ -10530,15 +10698,15 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             pointerEvents: 'auto',
                                             width: CARD_WIDTH * scale,
                                             height: CARD_HEIGHT * scale,
-                                            border: (targetingState && c && targetingState.allowedTargetPlayerId === currentPlayerId) ? '2px solid #48bb78' : 'none',
-                                            boxShadow: (targetingState && c && targetingState.allowedTargetPlayerId === currentPlayerId) ? '0 0 15px #48bb78' : 'none',
+                                            border: (targetingState && c && targetingState.allowedTargetPlayerId === currentPlayerId && c.instanceId !== targetingState.excludeInstanceId) ? '2px solid #48bb78' : 'none',
+                                            boxShadow: (targetingState && c && targetingState.allowedTargetPlayerId === currentPlayerId && c.instanceId !== targetingState.excludeInstanceId) ? '0 0 15px #48bb78' : 'none',
                                             borderRadius: 8,
                                             zIndex: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 10 : 1,
                                             opacity: (evolveAnimation && evolveAnimation.sourcePlayerId === currentPlayerId && evolveAnimation.followerIndex === i) ? 0 : (c as any)?.isDying ? 0.8 : 1,
                                             transitionProperty: (evolveAnimation && evolveAnimation.sourcePlayerId === currentPlayerId && evolveAnimation.followerIndex === i) ? 'none' : 'transform, left, opacity'
                                         } as React.CSSProperties}
                                         >
-                                        {c && <MultiPickBadge n={(targetingState?.multi?.picked.indexOf(c.instanceId!) ?? -1) + 1} scale={scale} />}
+                                        {c && <MultiPickBadge n={((targetingState?.multi?.picked.indexOf(c.instanceId!) ?? -1) + 1) || ((targetingState?.pickedIds?.indexOf(c.instanceId!) ?? -1) + 1)} scale={scale} />}
                                         {/* Card wrapper for attack rotation - 3D flip structure with sleeve */}
                                         <div style={{ width: '100%', height: '100%', perspective: '800px' }}>
                                             <div
@@ -10695,16 +10863,16 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             />
                             <button
                                 ref={endTurnButtonRef}
-                                disabled={isSpectator || gameState.activePlayerId !== currentPlayerId || isEndingTurn}
+                                disabled={isEndTurnDisabled}
                                 onMouseDown={(e) => {
                                     e.stopPropagation();
-                                    if (gameState.activePlayerId === currentPlayerId && !isEndingTurn) {
+                                    if (!isEndTurnDisabled) {
                                         setIsEndTurnPressed(true);
                                     }
                                 }}
                                 onMouseUp={(e) => {
                                     e.stopPropagation();
-                                    if (isEndTurnPressed && gameState.activePlayerId === currentPlayerId && !isEndingTurn) {
+                                    if (isEndTurnPressed && !isEndTurnDisabled) {
                                         setIsEndTurnPressed(false);
                                         // SE再生
                                         playSE('sisiodosi.mp3', 0.6);

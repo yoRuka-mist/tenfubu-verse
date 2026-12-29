@@ -52,6 +52,10 @@ export interface AbilityEffect {
     select?: { min: number; max: number };
     // 選んだ順番ごとの効果（1 体目に slots[0]、2 体目に slots[1]…）。無ければこの効果そのものを選んだ全員に
     slots?: AbilityEffect[];
+    /** 選べる対象が 1 体もいなければプレイ不可 */
+    requireTarget?: boolean;
+    /** PLAY_CARD.targetIds の何番目を使うか（未指定時は従来通り targetIds[0]） */
+    targetSlot?: number;
 }
 
 export interface TriggerDefinition {
@@ -165,6 +169,15 @@ export interface LeaderEffect {
 
 export type GamePhase = 'INIT' | 'MULLIGAN' | 'TURN_START' | 'MAIN' | 'COMBAT' | 'TURN_END' | 'GAME_OVER';
 
+export interface StatFxEvent {
+    seq: number;
+    targetPid: string;
+    targetInstanceId: string;
+    atkDelta: number;
+    hpDelta: number;
+    reason: 'BUFF_STATS' | 'COMBO' | 'RALLY' | 'SET_HP' | 'SUMMON_BUFF';
+}
+
 export interface GameState {
     phase: GamePhase;
     turnCount: number;
@@ -179,6 +192,9 @@ export interface GameState {
     actionSequence?: number;
     effectSequence?: number;
     rejectedEndTurn?: boolean;
+    // 演出専用（getStateCheck の照合対象外）: 実際に変わったスタッツ変化の記録
+    statFxSeq?: number;
+    statFxEvents?: StatFxEvent[];
     // Host only: battle actions waiting to be sent after render (never sent over the wire).
     netOutbox?: { action: GameAction; sequence: number; effectsBefore: number; request?: number }[];
     pendingEffects: {

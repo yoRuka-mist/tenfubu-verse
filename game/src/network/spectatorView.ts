@@ -69,19 +69,32 @@ function viewPlayer(pid: 'p1' | 'p2', side: SpectatorPlayer, handsVisible: boole
 
 export function spectatorView(snapshot: SpectatorSnapshot): GameState {
     const winnerId = snapshot.winnerId;
+    const p1 = viewPlayer('p1', snapshot.players.p1, snapshot.handsVisible);
+    const p2 = viewPlayer('p2', snapshot.players.p2, snapshot.handsVisible);
+    const p1Aliases = new Set(p1.board.filter((c): c is BoardCard => !!c).map(c => c.instanceId));
+    const p2Aliases = new Set(p2.board.filter((c): c is BoardCard => !!c).map(c => c.instanceId));
+    const setHpEvents = (snapshot.setHpEvents ?? []).filter(ev => p1Aliases.has(ev.target) || p2Aliases.has(ev.target));
     return {
         phase: winnerId ? 'GAME_OVER' : (snapshot.phase || 'INIT'),
         turnCount: snapshot.turnCount,
         activePlayerId: snapshot.activePlayerId ?? 'p1',
         firstPlayerId: snapshot.firstPlayerId ?? 'p1',
         winnerId,
-        players: {
-            p1: viewPlayer('p1', snapshot.players.p1, snapshot.handsVisible),
-            p2: viewPlayer('p2', snapshot.players.p2, snapshot.handsVisible)
-        },
+        players: { p1, p2 },
         logs: [...snapshot.logs],
         rngSeed: 0,
-        pendingEffects: []
+        pendingEffects: [],
+        ...(setHpEvents.length ? {
+            statFxSeq: setHpEvents[setHpEvents.length - 1].seq,
+            statFxEvents: setHpEvents.map(ev => ({
+                seq: ev.seq,
+                targetPid: p2Aliases.has(ev.target) ? 'p2' : 'p1',
+                targetInstanceId: ev.target,
+                atkDelta: 0,
+                hpDelta: -1,
+                reason: 'SET_HP' as const,
+            })),
+        } : {})
     };
 }
 
