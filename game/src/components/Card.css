@@ -142,6 +142,13 @@
     background-size: contain;
 }
 
+/* バウンス（手札に戻る時）: 場の枠を即座に隠して 3D 飛行オーバーレイへ引き継ぐ */
+.card-bounced {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transition: none !important;
+}
+
 /* Death Animation - White fade out */
 .card-dying {
     animation: cardDeathFade 0.7s ease-out forwards !important;

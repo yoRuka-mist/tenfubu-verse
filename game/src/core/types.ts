@@ -157,6 +157,9 @@ export interface Player {
     // コンボカウンター（そのターンにプレイしたカードの枚数）
     comboCount: number;
 
+    // このゲーム中に自分の場に出た「ハムチャン」の累計体数
+    hamuchanSummonedCount?: number;
+
     // リーダー効果（永続的な効果、例: ハムチャンが場に出た時疾走を得る）
     leaderEffects?: LeaderEffect[];
 }
@@ -184,7 +187,7 @@ export interface GameState {
     activePlayerId: string;
     players: { [id: string]: Player };
     winnerId?: string;
-    winReason?: 'DECK_OUT'; // 決着の理由（リーダーの体力・降参・切断は無し）。山札切れだけ画面に出す
+    winReason?: 'DECK_OUT' | 'SURRENDER'; // 決着の理由（リーダーの体力・切断は無し）。山札切れと降参をエンジンで確定する
     logs: string[];
     rngSeed: number;
     firstPlayerId: string;

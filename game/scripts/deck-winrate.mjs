@@ -39,7 +39,7 @@ for (const [name, [cls, list]] of Object.entries(DECKS)) { const v = E.validateD
 
 // ===== 頭脳 =====
 const W = { normal: { face: 1, board: 1 }, face: { face: 1.5, board: 0.8 }, board: { face: 0.7, board: 1.25 } }[STYLE];
-const LEADER = { damage_cap_3: 8, follower_face_double: 6, guts_once: 5, end_turn_self_damage: -5 };
+const LEADER = { damage_cap_3: 8, follower_face_double: 6, guts_once: 5, hamuchan_atk_10: 6, end_turn_self_damage: -5 };
 const has = (c, p) => c.passiveAbilities?.includes(p);
 const other = id => id === 'p1' ? 'p2' : 'p1';
 const hpValue = hp => hp <= 0 ? -50 : hp * 0.7 + Math.min(hp, 10) * 0.8; // 10 以下の体力は重い

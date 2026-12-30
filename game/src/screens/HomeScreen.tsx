@@ -3,6 +3,7 @@ import type { AIDifficulty, AudioSettings, ClassType } from '../core/types';
 import { MOCK_CARDS } from '../core/engine';
 import { DECK_SIZE } from '../core/cardPool';
 import { getActiveClass, takeInvalidActiveDecks } from '../core/deckStorage';
+import { syncCosmeticsWithFirebase } from '../core/leaderFrameStorage';
 import { getAllClassRatings } from '../firebase/playerData';
 import { getRankFromRating, RANK_DISPLAY_NAMES, type ClassRating } from '../firebase/rating';
 import { parseBattleInvite } from '../network/peerConfig';
@@ -33,7 +34,7 @@ type Overlay =
 const TABS: { id: Tab; icon: IconName; label: string; color: string }[] = [
     { id: 'home', icon: 'home', label: 'ホーム', color: '#f5a623' },
     { id: 'deck', icon: 'deck', label: 'デッキ・カード', color: '#e0669a' },
-    { id: 'ranking', icon: 'crown', label: 'ランキング', color: '#9a6cf0' },
+    { id: 'ranking', icon: 'chart', label: 'データ', color: '#9a6cf0' },
     { id: 'settings', icon: 'gear', label: '設定', color: '#9aa0aa' },
 ];
 const DIFFICULTIES: { id: AIDifficulty; label: string; color: string }[] = [
@@ -188,6 +189,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         getAllClassRatings(playerId)
             .then(ratings => { if (alive) setClassRatings(ratings); })
             .catch(error => console.error('Failed to fetch class ratings:', error));
+        void syncCosmeticsWithFirebase(playerId);
         return () => { alive = false; };
     }, [playerId]);
     useEffect(() => () => clearTimeout(leaveTimer.current), []);
@@ -291,7 +293,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             <div className="v-tabbody v-fade" key={tab}>
                 {tab === 'home' && <>
-                    <button type="button" className="v-who v-panel v-rise" aria-label="ランキングと戦績を見る" onClick={() => setTab('ranking')}>
+                    <button type="button" className="v-who v-panel v-rise" aria-label="データと戦績を見る" onClick={() => setTab('ranking')}>
                         <div className="face" style={{ backgroundImage: `url(${classInfo.leader})` }} />
                         <div><div className="nm">{playerLabel}</div><div className="rk">{rankName} <b>{rating}</b></div></div>
                     </button>
@@ -350,7 +352,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </>}
 
                 {tab === 'deck' && (
-                    <DeckSelectPanel mode="tab" activeClass={activeClass} cls={browseClass} onClassChange={setBrowseClass} version={deckVersion} onPicked={deckPicked} onEdit={setBuilder} />
+                    <DeckSelectPanel mode="tab" activeClass={activeClass} cls={browseClass} onClassChange={setBrowseClass} version={deckVersion} playerId={playerId} onPicked={deckPicked} onEdit={setBuilder} />
                 )}
                 {tab === 'ranking' && (
                     <RankingPanel playerId={playerId} playerName={currentPlayerName} activeClass={activeClass} classRatings={classRatings} onPlayerNameUpdate={onPlayerNameUpdate} />

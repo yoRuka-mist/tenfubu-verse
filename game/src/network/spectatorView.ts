@@ -63,6 +63,7 @@ function viewPlayer(pid: 'p1' | 'p2', side: SpectatorPlayer, handsVisible: boole
         extraPpUsedEarly: side.extraPpUsedEarly, extraPpUsedLate: side.extraPpUsedLate, extraPpActive: side.extraPpActive,
         leaderDamageShield: side.leaderDamageShield,
         comboCount: side.comboCount,
+        hamuchanSummonedCount: side.hamuchanSummonedCount,
         leaderEffects: side.leaderEffects.map(id => ({ id, description: '' }))
     };
 }

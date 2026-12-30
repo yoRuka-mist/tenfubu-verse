@@ -118,5 +118,21 @@ export const APPROVED_CARDS: Card[] = [
             { type: 'DESTROY', targetType: 'SELECT_ALLY_FOLLOWER', targetSlot: 0, requireTarget: true },
             { type: 'DESTROY', targetType: 'SELECT_FOLLOWER', targetSlot: 1, requireTarget: true }
         ] }]
+    },
+    {
+        id: 'c_hamu_king', name: 'ハムキング', cost: 5, type: 'FOLLOWER', attack: 2, health: 3, attackEffectType: 'IMPACT',
+        imageUrl: '/cards/hamuking.png', evolvedImageUrl: '/cards/hamuking_2.png',
+        description: 'ファンファーレ：自分のリーダーは、「自分の場に「ハムチャン」が出た時、このゲーム中に自分の場に出た「ハムチャン」の合計が10体以上なら+1/+0する。」を得る。「ハムチャン」2体を場に出す。\n進化時：相手のランダムなフォロワー1体を破壊する。',
+        relatedCards: ['TOKEN_HAMUCHAN'],
+        triggers: [
+            { trigger: 'FANFARE', effects: [
+                { type: 'GRANT_LEADER_EFFECT', conditions: { effectId: 'hamuchan_atk_10' } },
+                summon('TOKEN_HAMUCHAN'),
+                summon('TOKEN_HAMUCHAN')
+            ] },
+            { trigger: 'EVOLVE', effects: [
+                { type: 'RANDOM_DESTROY', value: 1, targetType: 'OPPONENT' }
+            ] }
+        ]
     }
 ];

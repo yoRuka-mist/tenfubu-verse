@@ -142,6 +142,7 @@ export function getStateCheck(state: GameState): StateCheck {
         active: state.activePlayerId,
         first: state.firstPlayerId,
         winner: state.winnerId,
+        winReason: state.winReason,
         rng: state.rngSeed,
         players: [first, second],
         pending: state.pendingEffects,

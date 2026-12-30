@@ -1,6 +1,21 @@
 import { database } from './config';
-import { ref, get, set, update, runTransaction, push } from 'firebase/database';
+import { ref, get, set, update, runTransaction, push, onValue, query, limitToLast, type Database, type DatabaseReference } from 'firebase/database';
 import { ClassType } from '../core/types';
+import {
+    applyPendingRewards,
+    buyFrame,
+    createInitialCosmetics,
+    equipFrame,
+    isLeaderFrameId,
+    isValidClassType,
+    normalizeCosmetics,
+    normalizeMatchId,
+    type BuyFrameFailureReason,
+    type EquipFrameFailureReason,
+    type LeaderCosmeticsData,
+    type LeaderFrameId,
+    type PendingCoinReward,
+} from '../core/leaderFrames';
 import { PlayerData, ClassRating, createInitialClassRating, RatingCalculationResult, MatchRecord, MatchPlayer, RankType, getRankFromRating } from './rating';
 
 // プレイヤーデータを取得（なければ作成）
@@ -104,6 +119,380 @@ export const updatePlayerName = async (
     await update(playerRef, { playerName: newPlayerName });
 };
 
+// ===== リーダー枠・コイン（Cosmetics）=====
+// /players ランキング取得から分離するため userCosmetics/{playerId} に保存する
+
+const COSMETICS_TX_TIMEOUT_MS = 10_000;
+export const cosmeticsDbPath = (playerId: string): string => `userCosmetics/${playerId}`;
+
+export class CosmeticsTxTimeoutError extends Error {
+    constructor(message: string = 'Firebase cosmetics transaction timed out') {
+        super(message);
+        this.name = 'CosmeticsTxTimeoutError';
+    }
+}
+
+export type CosmeticsFetchResult =
+    | { status: 'found'; data: LeaderCosmeticsData }
+    | { status: 'missing' }
+    | { status: 'error'; error: unknown };
+
+export type RemoteBuyAndEquipResult =
+    | { ok: true; data: LeaderCosmeticsData }
+    | { ok: false; reason: BuyFrameFailureReason | EquipFrameFailureReason; data?: LeaderCosmeticsData };
+
+export type RemoteEquipResult =
+    | { ok: true; data: LeaderCosmeticsData }
+    | { ok: false; reason: EquipFrameFailureReason; data?: LeaderCosmeticsData };
+
+export type RemoteApplyRewardsResult =
+    | { ok: true; data: LeaderCosmeticsData; appliedIds?: string[] }
+    | { ok: false; error: unknown };
+
+export type LateCommitHandler = (
+    playerId: string,
+    data: LeaderCosmeticsData,
+    appliedMatchIds?: string[]
+) => void;
+
+const withTimeout = <T>(promise: Promise<T>, timeoutMs: number, errorFactory: () => Error): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(errorFactory()), timeoutMs);
+        promise.then(
+            value => { clearTimeout(timer); resolve(value); },
+            err => { clearTimeout(timer); reject(err); }
+        );
+    });
+
+const waitForConnected = async (db: Database, timeoutMs: number): Promise<void> => {
+    const connectedRef = ref(db, '.info/connected');
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let unsub: (() => void) | undefined;
+    try {
+        await new Promise<void>((resolve, reject) => {
+            timer = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                reject(new Error('Firebase is offline'));
+            }, timeoutMs);
+            unsub = onValue(
+                connectedRef,
+                snapshot => {
+                    if (snapshot.val() !== true || settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    resolve();
+                },
+                err => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    reject(err);
+                }
+            );
+        });
+    } finally {
+        clearTimeout(timer);
+        if (unsub) unsub();
+    }
+};
+
+export interface FirebaseCosmeticsApiOptions {
+    timeoutMs?: number;
+    onLateCommit?: LateCommitHandler;
+}
+
+/**
+ * Firebase JS SDK のオフライン時先行書き込み・未確定キャッシュ読み取り・API単体並列呼び出し競合を防ぐ:
+ * 1) 最初の await より前に同期的に UID 単位の予約 Promise を登録し、同一 UID の最大同時実行数を 1 に制限
+ * 2) .info/connected === true を確認してから開始（オフライン時は SDK へ未確定書き込みを積まない）
+ * 3) onValue 初回同期後に runTransaction(..., { applyLocally: false }) を実行
+ * 4) UI タイムアウト後も実トランザクションを追跡し、遅延確定時のみ onLateCommit で通知
+ */
+export const createFirebaseCosmeticsApi = (db: Database, options?: FirebaseCosmeticsApiOptions) => {
+    const timeoutMs = options?.timeoutMs ?? COSMETICS_TX_TIMEOUT_MS;
+    let lateCommitHandler: LateCommitHandler | undefined = options?.onLateCommit;
+    const inFlightTxByUid = new Map<string, Promise<void>>();
+
+    const setLateCommitHandler = (handler: LateCommitHandler | undefined) => {
+        lateCommitHandler = handler;
+    };
+
+    const fetchCosmetics = async (playerId: string): Promise<CosmeticsFetchResult> => {
+        try {
+            const cosmeticsRef = ref(db, cosmeticsDbPath(playerId));
+            const snapshot = await withTimeout(get(cosmeticsRef), timeoutMs, () => new Error('Firebase cosmetics fetch timed out'));
+            if (!snapshot.exists()) return { status: 'missing' };
+            return { status: 'found', data: normalizeCosmetics(snapshot.val()) };
+        } catch (error) {
+            console.warn('[Cosmetics] Failed to fetch from Firebase:', error);
+            return { status: 'error', error };
+        }
+    };
+
+    const primeAndRunTransaction = async (
+        playerId: string,
+        cosmeticsRef: DatabaseReference,
+        updater: (currentData: unknown) => LeaderCosmeticsData | undefined,
+        onLateResult?: (res: Awaited<ReturnType<typeof runTransaction>>) => void
+    ) => {
+        const deadline = Date.now() + timeoutMs;
+        const remainingMs = () => Math.max(1, deadline - Date.now());
+
+        // 最初の await より前に同期的に予約し、API 単体の並列呼び出しでも最大同時実行数を 1 にする
+        const prev = inFlightTxByUid.get(playerId);
+        let releaseLock!: () => void;
+        const myLock = new Promise<void>(resolve => { releaseLock = resolve; });
+        const tailLock = (prev ? prev.catch(() => undefined) : Promise.resolve()).then(() => myLock);
+        inFlightTxByUid.set(playerId, tailLock);
+        // Map からの削除は先行トランザクションを含めた tailLock 全体の完了後に行う（連続タイムアウト時の並行実行防止）
+        void tailLock.finally(() => {
+            if (inFlightTxByUid.get(playerId) === tailLock) {
+                inFlightTxByUid.delete(playerId);
+            }
+        });
+
+        let handedOffToTracked = false;
+        let primeTimer: ReturnType<typeof setTimeout> | undefined;
+        let unsub: (() => void) | undefined;
+
+        const finishLock = () => {
+            releaseLock();
+        };
+
+        try {
+            if (prev) {
+                await withTimeout(prev, remainingMs(), () => new Error('Previous Firebase cosmetics transaction still pending'));
+            }
+
+            await waitForConnected(db, remainingMs());
+
+            let primeSettled = false;
+            await new Promise<void>((resolve, reject) => {
+                primeTimer = setTimeout(() => {
+                    if (primeSettled) return;
+                    primeSettled = true;
+                    reject(new Error('Firebase cosmetics sync timed out'));
+                }, remainingMs());
+                unsub = onValue(
+                    cosmeticsRef,
+                    () => {
+                        if (primeSettled) return;
+                        primeSettled = true;
+                        clearTimeout(primeTimer);
+                        resolve();
+                    },
+                    err => {
+                        if (primeSettled) return;
+                        primeSettled = true;
+                        clearTimeout(primeTimer);
+                        reject(err);
+                    }
+                );
+            });
+
+            let timedOut = false;
+            const txPromise = runTransaction(cosmeticsRef, updater, { applyLocally: false });
+            handedOffToTracked = true;
+            txPromise
+                .then(
+                    res => {
+                        if (timedOut && res.committed) {
+                            onLateResult?.(res);
+                        }
+                    },
+                    () => undefined
+                )
+                .finally(() => {
+                    if (unsub) {
+                        unsub();
+                        unsub = undefined;
+                    }
+                    finishLock();
+                });
+
+            return await withTimeout(txPromise, remainingMs(), () => {
+                timedOut = true;
+                return new CosmeticsTxTimeoutError();
+            });
+        } finally {
+            clearTimeout(primeTimer);
+            if (!handedOffToTracked) {
+                if (unsub) {
+                    unsub();
+                    unsub = undefined;
+                }
+                finishLock();
+            }
+        }
+    };
+
+    const buyAndEquip = async (
+        playerId: string,
+        cls: ClassType,
+        frameId: LeaderFrameId
+    ): Promise<RemoteBuyAndEquipResult> => {
+        if (!isLeaderFrameId(frameId)) return { ok: false, reason: 'INVALID_FRAME' };
+        if (!isValidClassType(cls)) return { ok: false, reason: 'INVALID_CLASS' };
+        try {
+            const cosmeticsRef = ref(db, cosmeticsDbPath(playerId));
+            let rejectReason: BuyFrameFailureReason | EquipFrameFailureReason | undefined;
+            const result = await primeAndRunTransaction(
+                playerId,
+                cosmeticsRef,
+                (currentData) => {
+                    rejectReason = undefined;
+                    const base = normalizeCosmetics(currentData);
+                    const bought = buyFrame(base, frameId);
+                    if (!bought.ok) {
+                        rejectReason = bought.reason;
+                        return undefined;
+                    }
+                    const equipped = equipFrame(bought.data, cls, frameId, bought.data.updatedAt + 1);
+                    if (!equipped.ok) {
+                        rejectReason = equipped.reason;
+                        return undefined;
+                    }
+                    return equipped.data;
+                },
+                (lateRes) => {
+                    if (lateRes.snapshot.exists()) {
+                        lateCommitHandler?.(playerId, normalizeCosmetics(lateRes.snapshot.val()));
+                    }
+                }
+            );
+            if (result.committed && result.snapshot.exists()) {
+                return { ok: true, data: normalizeCosmetics(result.snapshot.val()) };
+            }
+            if (!result.committed && rejectReason) {
+                return {
+                    ok: false,
+                    reason: rejectReason,
+                    data: result.snapshot.exists() ? normalizeCosmetics(result.snapshot.val()) : createInitialCosmetics(),
+                };
+            }
+            return { ok: false, reason: 'SAVE_FAILED' };
+        } catch (error) {
+            if (error instanceof CosmeticsTxTimeoutError) {
+                return { ok: false, reason: 'TIMEOUT' };
+            }
+            console.warn('[Cosmetics] Failed to buy/equip frame in Firebase:', error);
+            return { ok: false, reason: 'SAVE_FAILED' };
+        }
+    };
+
+    const equip = async (
+        playerId: string,
+        cls: ClassType,
+        frameId: LeaderFrameId
+    ): Promise<RemoteEquipResult> => {
+        if (!isValidClassType(cls)) return { ok: false, reason: 'INVALID_CLASS' };
+        if (!isLeaderFrameId(frameId)) return { ok: false, reason: 'NOT_OWNED' };
+        try {
+            const cosmeticsRef = ref(db, cosmeticsDbPath(playerId));
+            let rejectReason: EquipFrameFailureReason | undefined;
+            const result = await primeAndRunTransaction(
+                playerId,
+                cosmeticsRef,
+                (currentData) => {
+                    rejectReason = undefined;
+                    const base = normalizeCosmetics(currentData);
+                    const equipped = equipFrame(base, cls, frameId);
+                    if (!equipped.ok) {
+                        rejectReason = equipped.reason;
+                        return undefined;
+                    }
+                    return equipped.data;
+                },
+                (lateRes) => {
+                    if (lateRes.snapshot.exists()) {
+                        lateCommitHandler?.(playerId, normalizeCosmetics(lateRes.snapshot.val()));
+                    }
+                }
+            );
+            if (result.committed && result.snapshot.exists()) {
+                return { ok: true, data: normalizeCosmetics(result.snapshot.val()) };
+            }
+            if (!result.committed && rejectReason) {
+                return {
+                    ok: false,
+                    reason: rejectReason,
+                    data: result.snapshot.exists() ? normalizeCosmetics(result.snapshot.val()) : createInitialCosmetics(),
+                };
+            }
+            return { ok: false, reason: 'SAVE_FAILED' };
+        } catch (error) {
+            if (error instanceof CosmeticsTxTimeoutError) {
+                return { ok: false, reason: 'TIMEOUT' };
+            }
+            console.warn('[Cosmetics] Failed to equip frame in Firebase:', error);
+            return { ok: false, reason: 'SAVE_FAILED' };
+        }
+    };
+
+    const applyRewards = async (
+        playerId: string,
+        rewards: readonly PendingCoinReward[]
+    ): Promise<RemoteApplyRewardsResult> => {
+        if (rewards.length === 0) {
+            const fetched = await fetchCosmetics(playerId);
+            if (fetched.status === 'found') return { ok: true, data: fetched.data, appliedIds: [] };
+            if (fetched.status === 'missing') return { ok: true, data: createInitialCosmetics(), appliedIds: [] };
+            return { ok: false, error: fetched.error };
+        }
+        const safeBatchIds = rewards
+            .map(item => normalizeMatchId(item.matchId))
+            .filter((id): id is string => id !== null);
+        try {
+            const cosmeticsRef = ref(db, cosmeticsDbPath(playerId));
+            let allAlreadyApplied = false;
+            const result = await primeAndRunTransaction(
+                playerId,
+                cosmeticsRef,
+                (currentData) => {
+                    allAlreadyApplied = false;
+                    const applied = applyPendingRewards(normalizeCosmetics(currentData), rewards);
+                    if (!applied.changed) {
+                        allAlreadyApplied = true;
+                        return undefined;
+                    }
+                    return applied.data;
+                },
+                (lateRes) => {
+                    if (lateRes.snapshot.exists()) {
+                        lateCommitHandler?.(playerId, normalizeCosmetics(lateRes.snapshot.val()), safeBatchIds);
+                    }
+                }
+            );
+            if (result.committed || allAlreadyApplied) {
+                const data = result.snapshot.exists() ? normalizeCosmetics(result.snapshot.val()) : createInitialCosmetics();
+                return { ok: true, data, appliedIds: safeBatchIds };
+            }
+            return { ok: false, error: new Error('Reward transaction aborted') };
+        } catch (error) {
+            console.warn('[Cosmetics] Failed to apply rewards in Firebase:', error);
+            return { ok: false, error };
+        }
+    };
+
+    return {
+        fetchCosmetics,
+        buyAndEquip,
+        equip,
+        applyRewards,
+        setLateCommitHandler,
+    };
+};
+
+const defaultCosmeticsApi = createFirebaseCosmeticsApi(database);
+
+export const setLateCosmeticsCommitHandler = defaultCosmeticsApi.setLateCommitHandler;
+export const getPlayerCosmetics = defaultCosmeticsApi.fetchCosmetics;
+export const buyAndEquipFrameInFirebase = defaultCosmeticsApi.buyAndEquip;
+export const equipFrameInFirebase = defaultCosmeticsApi.equip;
+export const applyRewardsInFirebase = defaultCosmeticsApi.applyRewards;
+
 // ===== 対戦履歴（Match History）=====
 
 // 対戦履歴保存用のパラメータ
@@ -161,13 +550,27 @@ export const saveMatchRecord = async (params: SaveMatchRecordParams): Promise<st
         player2,
         winnerId: params.winnerId,
         winnerSide: params.winnerId === params.myPlayerId ? 'player1' : 'player2',
-        duration: params.duration,
+        ...(params.duration !== undefined ? { duration: params.duration } : {}),
     };
 
     await set(newMatchRef, matchRecord);
     console.log('[MatchHistory] Saved match record:', matchId, matchRecord);
 
     return matchId;
+};
+
+// 直近の対戦履歴を取得（デッキ分析用。push キーの時系列順なので追加 index 不要）
+export const getMatchRecords = async (limit: number = 1000): Promise<MatchRecord[]> => {
+    const safeLimit = Math.max(1, Math.min(2000, Math.floor(limit)));
+    const matchesRef = query(ref(database, 'matches'), limitToLast(safeLimit));
+    const snapshot = await get(matchesRef);
+    if (!snapshot.exists()) return [];
+    const records: MatchRecord[] = [];
+    snapshot.forEach(child => {
+        const val = child.val();
+        if (val && typeof val === 'object') records.push(val as MatchRecord);
+    });
+    return records;
 };
 
 // ===== ランキング機能 =====

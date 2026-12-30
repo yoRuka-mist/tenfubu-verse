@@ -41,6 +41,7 @@ export const CARD_FX_OVERRIDES: Readonly<Record<string, AttackFxId>> = {
     c_tsubumaru_truth: 'RAPID_PUNCH',     // つぶまる(真の姿) / SLASH / 筋肉で殴る
     c_tsubumaru_human: 'FEATHER',         // つぶまる（人の姿） / SLASH / 鷹を連れている
     TOKEN_HAMUCHAN: 'BITE',               // ハムチャン / SLASH / ハムスター
+    c_hamu_king: 'STOMP',                 // ハムキング / IMPACT / 王者の威圧・踏みつけ
     c_dog: 'BITE',                        // 犬 / SLASH / 柴犬
     c_tsulion: 'BITE',                    // ツライオン / SLASH / ライオン
     c_irakuma: 'CLAW',                    // イラックマ / IMPACT / 熊

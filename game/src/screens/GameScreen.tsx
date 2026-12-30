@@ -6,7 +6,9 @@ import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, 
 import { tagLabel } from '../core/cardPool';
 import { allyEnemyDestroyTradeValue, canConfirmSelection, canHitsKillLeader, canSkipSelection, isSelectionFull, pickCpuTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
 import { getActiveDeck } from '../core/deckStorage';
-import { PROTOCOL_VERSION } from '../network/types';
+import { calculateMatchCoinReward, getEquippedFrame, sanitizeFrameId, type LeaderCosmeticsData, type LeaderFrameId } from '../core/leaderFrames';
+import { awardMatchCoins, createMatchRewardId, loadLocalCosmetics, queueLocalMatchReward, subscribeCosmetics } from '../core/leaderFrameStorage';
+import { PROTOCOL_VERSION, type NetworkMessage } from '../network/types';
 import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState, AbilityEffect } from '../core/types';
 import { Card } from '../components/Card';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
@@ -1622,6 +1624,38 @@ interface BattleStats {
 // 勝利理由の型
 type VictoryReason = 'normal' | 'disconnect' | 'surrender' | 'deckout';
 
+type HostResultReason = GameState['winReason'] | 'NORMAL';
+type BounceAnimState = {
+    key: string;
+    instanceId: string;
+    card: CardModel;
+    playerClass: ClassType;
+    hidden: boolean;
+    startX: number;
+    startY: number;
+    midX: number;
+    midY: number;
+    endX: number;
+    endY: number;
+};
+
+const buildGameResultMessage = (state: GameState, sequence: number): NetworkMessage => ({
+    type: 'GAME_RESULT',
+    winnerId: state.winnerId!,
+    sequence,
+    winReason: state.winReason ?? 'NORMAL',
+    turnCount: state.turnCount,
+});
+
+const resolveVictoryReason = (
+    winReason: GameState['winReason'],
+    victoryReason: VictoryReason
+): VictoryReason => {
+    if (winReason === 'SURRENDER') return 'surrender';
+    if (winReason === 'DECK_OUT') return 'deckout';
+    return victoryReason;
+};
+
 // ランクカラー取得
 const getRankColor = (rank: RankType): string => {
     const colors: Record<RankType, string> = {
@@ -1661,6 +1695,9 @@ interface GameOverScreenProps {
     spectatorWinnerName?: string;
     // トーナメントの試合: 再戦・クラス変更を出さず、退出はトーナメント表へ
     isTournament?: boolean;
+    // 試合終了時のコイン獲得数（0 または観戦時は非表示）
+    coinReward?: number;
+    coinSaveWarning?: boolean;
 }
 
 // リザルト画面のアニメーションフェーズ
@@ -1673,7 +1710,7 @@ type ResultAnimPhase =
     | 'buttons'         // ボタン
     | 'complete';       // 完了
 
-const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematching, onLeave, isOnline, isRoomMatch = true, canRematch = true, myRematchRequested, opponentRematchRequested, battleStats, selectedCardInfo, onCardInfoClick, victoryReason = 'normal', isRankedMatch = false, ratingResult, scale = 1, spectatorWinnerName, isTournament = false }: GameOverScreenProps) => {
+const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematching, onLeave, isOnline, isRoomMatch = true, canRematch = true, myRematchRequested, opponentRematchRequested, battleStats, selectedCardInfo, onCardInfoClick, victoryReason = 'normal', isRankedMatch = false, ratingResult, scale = 1, spectatorWinnerName, isTournament = false, coinReward = 0, coinSaveWarning = false }: GameOverScreenProps) => {
     useCardArtVersion(); // 拡張の絵が読めないと分かったら元の絵で描き直す
     const isSpectator = spectatorWinnerName !== undefined;
     const isVictory = winnerId === playerId;
@@ -2122,6 +2159,29 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                     </div>
                     </>}
                 </div>
+
+                {/* コイン獲得表示（観戦以外・獲得数 > 0） */}
+                {!isSpectator && coinReward > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: Math.max(6 * scale, 3), marginTop: Math.max(-16 * scale, -6), marginBottom: Math.max(20 * scale, 8) }}>
+                        <div
+                            className="v-result-coin"
+                            style={{
+                                fontSize: `${Math.max(1.15 * scale, 0.72)}rem`,
+                                opacity: phaseIndex >= 3 ? 1 : 0,
+                                transform: phaseIndex >= 3 ? 'translateY(0)' : 'translateY(16px)',
+                                transition: 'opacity 0.4s ease-out 0.12s, transform 0.4s ease-out 0.12s',
+                            }}
+                        >
+                            <i aria-hidden="true" />
+                            <span>+{coinReward} コイン獲得</span>
+                        </div>
+                        {coinSaveWarning && (
+                            <span style={{ fontSize: `${Math.max(0.75 * scale, 0.5)}rem`, color: '#fc8181' }}>
+                                ※通信・保存に失敗したためコインが反映されない場合があります
+                            </span>
+                        )}
+                    </div>
+                )}
 
                 {/* Rate display - phase 4 (rate) - ランクマッチ用 */}
                 {isRankedMatch && ratingResult && (() => {
@@ -2946,6 +3006,53 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const rematchDeckRef = useRef<ClassType | null>(null);
     const opponentRematchRef = useRef(false);
     const opponentRematchClassRef = useRef<ClassType>();
+    const opponentRematchFrameRef = useRef<LeaderFrameId>();
+    const myRematchFrameRef = useRef<LeaderFrameId>();
+    const [myCosmetics, setMyCosmetics] = React.useState<LeaderCosmeticsData>(() => loadLocalCosmetics(authPlayerId));
+    const [lockedMatchFrame, setLockedMatchFrame] = React.useState<LeaderFrameId>(() => getEquippedFrame(loadLocalCosmetics(authPlayerId), playerClass));
+    const lockedMatchFrameRef = useRef<LeaderFrameId>(lockedMatchFrame);
+    const [opponentLeaderFrame, setOpponentLeaderFrame] = React.useState<LeaderFrameId>('n');
+    const [matchCoinReward, setMatchCoinReward] = React.useState(0);
+    const [matchCoinSaveWarning, setMatchCoinSaveWarning] = React.useState(false);
+    const coinRewardDoneRef = useRef(false);
+    const matchRewardIdRef = useRef<string | null>(null);
+    if (!matchRewardIdRef.current) {
+        matchRewardIdRef.current = createMatchRewardId();
+    }
+    const matchOwnerUidRef = useRef<string | null | undefined>(authPlayerId);
+    const hostResultMetaRef = useRef<{ winnerId: string; winReason?: HostResultReason; turnCount?: number } | undefined>(undefined);
+    const [bounceAnims, setBounceAnims] = React.useState<BounceAnimState[]>([]);
+    const bouncedIdsRef = React.useRef<Set<string>>(new Set());
+    const bounceTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+    const playerHandSlotRefs = React.useRef<Map<string, HTMLDivElement>>(new Map());
+    const opponentHandSlotRefs = React.useRef<Map<string, HTMLDivElement>>(new Map());
+    const clearBounceAnims = useCallback(() => {
+        bounceTimersRef.current.forEach(t => clearTimeout(t));
+        bounceTimersRef.current.clear();
+        bouncedIdsRef.current.clear();
+        setBounceAnims([]);
+    }, []);
+    const finishBounceAnim = useCallback((key: string) => {
+        const timer = bounceTimersRef.current.get(key);
+        if (timer) {
+            clearTimeout(timer);
+            bounceTimersRef.current.delete(key);
+        }
+        setBounceAnims(prev => prev.filter(item => item.key !== key));
+    }, []);
+    useEffect(() => () => {
+        bounceTimersRef.current.forEach(t => clearTimeout(t));
+        bounceTimersRef.current.clear();
+    }, []);
+
+    React.useEffect(() => {
+        lockedMatchFrameRef.current = lockedMatchFrame;
+    }, [lockedMatchFrame]);
+
+    React.useEffect(() => {
+        setMyCosmetics(loadLocalCosmetics(authPlayerId));
+        return subscribeCosmetics(authPlayerId, setMyCosmetics);
+    }, [authPlayerId]);
     // ゲストが再戦で送ってきた使うデッキ（ホストが再戦の状態を組む時に使う）
     const opponentRematchDeckRef = useRef<DeckList>();
     const rematchStartingRef = useRef(false);
@@ -2967,7 +3074,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const [victoryReason, setVictoryReason] = React.useState<VictoryReason>(spectate?.feed.snapshot?.reason ?? 'normal');
     useEffect(() => {
         const reason = hostSurrenderedRef.current && gameState.winnerId === 'p2' ? 'surrender'
-            : gameState.winReason === 'DECK_OUT' && victoryReason === 'normal' ? 'deckout' : victoryReason;
+            : resolveVictoryReason(gameState.winReason, victoryReason);
         spectatorHub?.record(gameState, reason, coinTossPhase === 'DONE');
     }, [spectatorHub, gameState, victoryReason, coinTossPhase]);
 
@@ -3033,6 +3140,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         fetchRanks();
     }, [gameMode, authPlayerId, currentPlayerClass, propOpponentRating]);
 
+    // ホストは正本の勝敗、ゲストはホストの確定と一致した時か、接続が切れて修復が来なくなった時だけ確定
+    // 終了の演出・結果画面・自動切断・報酬付与・大会報告のすべてで同じ確定条件を使う
+    const isResultFinal = !isJoinSide ||
+        (!!gameState.winnerId && (hostResult === gameState.winnerId || opponentDisconnected || resultWaitExpired));
+
     // ゲーム終了時にOutro演出を開始 + ランクマッチのレート更新
     React.useEffect(() => {
         console.log('[GameScreen] winnerId changed:', {
@@ -3051,8 +3163,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // レート変動は常に適用（ブースティング防止はマッチング時の5分制限で対応）
         // ホストは正本の勝敗、ゲストはホストの確定と一致した時か、接続が切れて修復が来なくなった時だけ確定
         // 終了の演出・結果画面・自動切断も同じ条件で始める（暫定の勝敗のまま切ると修復も確定も届かなくなる）
-        const resultFinal = !isJoinSide ||
-            (!!gameState.winnerId && (hostResult === gameState.winnerId || opponentDisconnected || resultWaitExpired));
+        const resultFinal = isResultFinal;
         const shouldUpdateRating = gameState.winnerId && gameMode === 'RANKED_MATCH' && authPlayerId && !ratingUpdateDone && resultFinal;
         const shouldSaveMatchHistory = gameState.winnerId && (gameMode === 'RANKED_MATCH' || gameMode === 'CASUAL_MATCH') && authPlayerId && isHost && !ratingUpdateDone;
 
@@ -3181,15 +3292,64 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }
     }, [gameState.winnerId, outroCompleted, showBattleOutro, gameMode, gameState.phase, authPlayerId, currentPlayerId, currentPlayerClass, propOpponentRating, ratingUpdateDone, isHost, _authOpponentPlayerId, opponentClass, playerName, propOpponentName, gameState.players, gameState.firstPlayerId, hostResult, opponentDisconnected, resultWaitExpired, isJoinSide]);
 
+    // 自分・相手のリーダー枠を解決（観戦時はホストから届いた snapshot の枠を参照、対戦側は試合開始時の枠を固定）
+    const resolvedPlayerFrame: LeaderFrameId = isSpectator
+        ? sanitizeFrameId(spectate?.feed.snapshot?.players[currentPlayerId]?.leaderFrame)
+        : lockedMatchFrame;
+    const resolvedOpponentFrame: LeaderFrameId = isSpectator
+        ? sanitizeFrameId(spectate?.feed.snapshot?.players[opponentPlayerId]?.leaderFrame)
+        : opponentLeaderFrame;
+
+    // ホストから観戦者へ双方のリーダー枠を渡す
+    React.useEffect(() => {
+        if (!spectatorHub) return;
+        const p1Frame = currentPlayerId === 'p1' ? resolvedPlayerFrame : resolvedOpponentFrame;
+        const p2Frame = currentPlayerId === 'p2' ? resolvedPlayerFrame : resolvedOpponentFrame;
+        spectatorHub.setLeaderFrames({ p1: p1Frame, p2: p2Frame });
+    }, [spectatorHub, currentPlayerId, resolvedPlayerFrame, resolvedOpponentFrame]);
+
+    // 試合終了時のコイン報酬付与（1試合1回・観戦以外・resultFinal確定後）
+    React.useEffect(() => {
+        if (isSpectator || coinRewardDoneRef.current || !gameState.winnerId || !isResultFinal) return;
+        coinRewardDoneRef.current = true;
+        const isWin = gameState.winnerId === currentPlayerId;
+        const meta = hostResultMetaRef.current?.winnerId === gameState.winnerId ? hostResultMetaRef.current : undefined;
+        const effectiveWinReason = meta?.winReason !== undefined
+            ? (meta.winReason === 'NORMAL' ? undefined : meta.winReason)
+            : gameState.winReason;
+        const resolvedReason = resolveVictoryReason(effectiveWinReason, victoryReason);
+        const resolvedTurnCount = meta?.turnCount !== undefined ? meta.turnCount : gameState.turnCount;
+        const reward = calculateMatchCoinReward({
+            gameMode,
+            isWin,
+            turnCount: resolvedTurnCount,
+            victoryReason: resolvedReason,
+        });
+        if (reward > 0) {
+            setMatchCoinReward(reward);
+            const ownerUid = matchOwnerUidRef.current;
+            const rewardId = matchRewardIdRef.current ?? createMatchRewardId();
+            if (ownerUid === authPlayerId) {
+                void awardMatchCoins(ownerUid, reward, rewardId).then(res => {
+                    if (matchRewardIdRef.current === rewardId && !res.synced && !res.persisted) {
+                        setMatchCoinSaveWarning(true);
+                    }
+                });
+            } else {
+                // 対戦中にアカウントが切り替わった場合は新アカウントへ付与せず、元UIDの未同期報酬へ退避する
+                const queued = queueLocalMatchReward(ownerUid, reward, rewardId);
+                if (!queued.persisted) setMatchCoinSaveWarning(true);
+            }
+        }
+    }, [isSpectator, gameState.winnerId, gameState.winReason, gameState.turnCount, victoryReason, isResultFinal, currentPlayerId, gameMode, authPlayerId]);
+
     // トーナメント: 勝敗が確定したら（結果の画面と同じ条件）主催へ知らせる
     const tournamentReportedRef = useRef(false);
     React.useEffect(() => {
-        if (!tournament || tournamentReportedRef.current || !gameState.winnerId) return;
-        const resultFinal = !isJoinSide || hostResult === gameState.winnerId || opponentDisconnected || resultWaitExpired;
-        if (!resultFinal) return;
+        if (!tournament || tournamentReportedRef.current || !gameState.winnerId || !isResultFinal) return;
         tournamentReportedRef.current = true;
         tournament.onResult(gameState.winnerId === currentPlayerId);
-    }, [tournament, gameState.winnerId, isJoinSide, hostResult, opponentDisconnected, resultWaitExpired, currentPlayerId]);
+    }, [tournament, gameState.winnerId, isResultFinal, currentPlayerId]);
 
     // 爆散時の画面振動オフセットをリアルタイムで計算
     React.useEffect(() => {
@@ -3911,6 +4071,15 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const prevHandSizeRef = React.useRef<{ player: number, opponent: number }>(spectate
         ? { player: gameState.players[currentPlayerId].hand.length, opponent: gameState.players[opponentPlayerId].hand.length }
         : { player: 0, opponent: 0 });
+    // バウンスで場から手札へ戻ったカードをドロー演出から除外するための既知盤面 ID・前回手札 ID 集合
+    const knownBoardIdsRef = React.useRef<{ player: Set<string>, opponent: Set<string> }>({
+        player: new Set(),
+        opponent: new Set(),
+    });
+    const prevHandIdsRef = React.useRef<{ player: Set<string>, opponent: Set<string> }>({
+        player: new Set(spectate ? gameState.players[currentPlayerId].hand.map(c => c.instanceId).filter((id): id is string => !!id) : []),
+        opponent: new Set(spectate ? gameState.players[opponentPlayerId].hand.map(c => c.instanceId).filter((id): id is string => !!id) : []),
+    });
 
     const [audioSettings, setAudioSettings] = React.useState(() => {
         const defaults = { bgm: 0.3, se: 0.5, voice: 0.5, bgmEnabled: true, seEnabled: true, streamingMode: false };
@@ -4193,8 +4362,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         const key = roundVersionRef.current + ':' + gameState.winnerId;
         if (sentResultRef.current === key) return;
         sentResultRef.current = key;
-        adapter.send({ type: 'GAME_RESULT', winnerId: gameState.winnerId, sequence: gameState.actionSequence ?? 0 });
-    }, [gameState.winnerId, gameState.actionSequence, adapter, isHost, gameMode]);
+        adapter.send(buildGameResultMessage(gameState, gameState.actionSequence ?? 0));
+    }, [gameState.winnerId, gameState.actionSequence, gameState.winReason, gameState.turnCount, adapter, isHost, gameMode]);
 
     React.useEffect(() => {
         // Debug: Log pending effects state
@@ -4302,12 +4471,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const isSetHpEffect = current.effect.type === 'RANDOM_SET_HP';
             const isSetMaxHpEffect = current.effect.type === 'SET_MAX_HP' ||
                 (current.effect.type === 'SET_LEADER_HP' && current.effect.targetType === 'OPPONENT');
-            const isBounceEffect = current.effect.type === 'RETURN_TO_HAND';
             const isSummonEffect = current.effect.type === 'SUMMON_CARD' || current.effect.type === 'SUMMON_CARD_RUSH';
             const isSummonBuffedEffect = current.effect.type === 'VISUAL_BUFF_ONLY';
             const isBuffEffectType = current.effect.type === 'BUFF_STATS' || current.effect.type === 'COMBO_BUFF_SELF';
 
-            const delay = (isHealEffect || isBounceEffect || isSummonEffect || isSummonBuffedEffect || isBuffEffectType) ? 600 : 50;
+            const delay = (isHealEffect || isSummonEffect || isSummonBuffedEffect || isBuffEffectType) ? 600 : 50;
 
             if (isDamageEffect) {
                 // カードの攻撃エフェクト（割り当ての表 src/fx/cardFxOverrides.ts → 無ければ attackEffectType）
@@ -4824,15 +4992,86 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // 墓地へ行ったカードだけ割る（手札へ戻る・消滅は今までどおり薄れて消える）
     const isDestroyedCard = (pid: string, instanceId?: string) =>
         !!instanceId && !!gameState.players[pid]?.graveyard.some((g: any) => g && g.instanceId === instanceId);
+    const isBouncedCard = (pid: string, instanceId?: string) =>
+        !!instanceId && !!gameState.players[pid]?.hand.some((h: any) => h && h.instanceId === instanceId);
+    // 飛行中の bounceAnims に加え、useVisualBoard の isDying 更新前の初回描画時点から着地前の手札カードを即座に隠す
+    const pendingBounceIds = React.useMemo(() => {
+        const ids = new Set<string>();
+        for (const b of bounceAnims) ids.add(b.instanceId);
+        const collect = (visualBoard: any[], realBoard: any[], hand: any[]) => {
+            const realIds = new Set<string>();
+            for (const rc of realBoard) if (rc?.instanceId) realIds.add(rc.instanceId);
+            for (const vc of visualBoard) {
+                const id = vc?.instanceId;
+                if (!id) continue;
+                if (!bouncedIdsRef.current.has(id) && !realIds.has(id) && hand.some((h: any) => h && h.instanceId === id)) {
+                    ids.add(id);
+                }
+            }
+        };
+        collect(visualPlayerBoard, gameState.players[currentPlayerId]?.board ?? [], gameState.players[currentPlayerId]?.hand ?? []);
+        collect(visualOpponentBoard, gameState.players[opponentPlayerId]?.board ?? [], gameState.players[opponentPlayerId]?.hand ?? []);
+        return ids;
+    }, [bounceAnims, visualPlayerBoard, visualOpponentBoard, gameState.players, currentPlayerId, opponentPlayerId]);
     const dyingClass = (pid: string, c: any) =>
-        !c?.isDying ? '' : isDestroyedCard(pid, c.instanceId) ? 'card-dying card-shatter' : 'card-dying';
+        !c?.isDying ? '' : isDestroyedCard(pid, c.instanceId) ? 'card-dying card-shatter' : isBouncedCard(pid, c.instanceId) ? 'card-bounced' : 'card-dying';
     const shatteredIdsRef = React.useRef<Set<string>>(new Set());
-    React.useEffect(() => {
+    React.useLayoutEffect(() => {
         const seen = new Set<string>();
+        const seenBounce = new Set<string>();
         const added: ActiveEffectState[] = [];
+        const addedBounces: BounceAnimState[] = [];
         let mineBroken = false;
+        let anyBounced = false;
+        const boardRect = boardRef.current?.getBoundingClientRect();
+        const midBase = boardRect
+            ? screenToGameCoords(boardRect.left + boardRect.width / 2, boardRect.top + boardRect.height / 2)
+            : { x: 960 * scale, y: 540 * scale };
+        const boardTL = boardRect ? screenToGameCoords(boardRect.left, boardRect.top) : null;
+        const boardBR = boardRect ? screenToGameCoords(boardRect.right, boardRect.bottom) : null;
         const scan = (board: any[], slots: (HTMLDivElement | null)[], pid: string) => board.forEach((card, index) => {
             if (!card?.isDying || !card.instanceId) return;
+            if (isBouncedCard(pid, card.instanceId)) {
+                seenBounce.add(card.instanceId);
+                if (bouncedIdsRef.current.has(card.instanceId)) return;
+                bouncedIdsRef.current.add(card.instanceId);
+                const slot = slots[index];
+                const body = slot?.querySelector<HTMLElement>('[data-fx-body]') ?? slot;
+                const rect = body?.getBoundingClientRect();
+                const start = rect
+                    ? screenToGameCoords(rect.left + rect.width / 2, rect.top + rect.height / 2)
+                    : { x: midBase.x, y: midBase.y };
+                const returnedCard = (gameState.players[pid]?.hand.find((h: any) => h && h.instanceId === card.instanceId) ?? card) as CardModel;
+                const isOwn = pid === currentPlayerId;
+                const handEl = isOwn
+                    ? playerHandSlotRefs.current.get(card.instanceId)
+                    : opponentHandSlotRefs.current.get(card.instanceId);
+                const handRect = handEl?.getBoundingClientRect();
+                const end = handRect && handRect.width > 0 && handRect.height > 0
+                    ? screenToGameCoords(handRect.left + handRect.width / 2, handRect.top + handRect.height / 2)
+                    : (boardTL && boardBR
+                        ? {
+                            x: isOwn ? boardBR.x - 210 * scale : (boardTL.x + boardBR.x) / 2,
+                            y: isOwn ? boardBR.y - 95 * scale : boardTL.y + 36 * scale,
+                        }
+                        : { x: midBase.x + (isOwn ? 220 : 0) * scale, y: midBase.y + (isOwn ? 320 : -320) * scale });
+                const key = `${card.instanceId}_${Date.now()}_${addedBounces.length}`;
+                addedBounces.push({
+                    key,
+                    instanceId: card.instanceId,
+                    card: returnedCard,
+                    playerClass: gameState.players[pid]?.class || 'SENKA',
+                    hidden: isSpectator && isSpectatorHiddenCard(returnedCard),
+                    startX: start.x,
+                    startY: start.y,
+                    midX: midBase.x,
+                    midY: midBase.y,
+                    endX: end.x,
+                    endY: end.y,
+                });
+                anyBounced = true;
+                return;
+            }
             seen.add(card.instanceId);
             if (shatteredIdsRef.current.has(card.instanceId) || !isDestroyedCard(pid, card.instanceId)) return;
             shatteredIdsRef.current.add(card.instanceId);
@@ -4852,12 +5091,45 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         scan(visualOpponentBoard, opponentBoardRefs.current, opponentPlayerId);
         // 場から片付いたカードは覚えから外す
         shatteredIdsRef.current.forEach(id => { if (!seen.has(id)) shatteredIdsRef.current.delete(id); });
+        bouncedIdsRef.current.forEach(id => { if (!seenBounce.has(id)) bouncedIdsRef.current.delete(id); });
+        if (addedBounces.length > 0) {
+            const count = addedBounces.length;
+            const spread = addedBounces.map((item, idx) => ({
+                ...item,
+                midX: item.midX + (idx - (count - 1) / 2) * CARD_WIDTH * 0.9 * scale,
+            }));
+            setBounceAnims(prev => [...prev, ...spread]);
+            spread.forEach(item => {
+                const timer = setTimeout(() => finishBounceAnim(item.key), 1500);
+                bounceTimersRef.current.set(item.key, timer);
+            });
+        }
+        if (anyBounced) sfx('card.mp3', 0.65);
         if (added.length === 0) return;
         setActiveEffects(prev => [...prev, ...added]);
         // 自分のカードが壊された時は大きく鳴らす
         sfx('destroy', mineBroken ? 0.7 : 0.55);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [visualPlayerBoard, visualOpponentBoard]);
+
+    // 飛行中に手札を展開／収納した場合、最新の手札 DOM 座標へ着地点を更新する
+    React.useLayoutEffect(() => {
+        if (bounceAnims.length === 0) return;
+        setBounceAnims(prev => {
+            let changed = false;
+            const next = prev.map(item => {
+                const handEl = playerHandSlotRefs.current.get(item.instanceId) ?? opponentHandSlotRefs.current.get(item.instanceId);
+                const rect = handEl?.getBoundingClientRect();
+                if (!rect || rect.width <= 0 || rect.height <= 0) return item;
+                const updated = screenToGameCoords(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                if (Math.abs(updated.x - item.endX) < 0.5 && Math.abs(updated.y - item.endY) < 0.5) return item;
+                changed = true;
+                return { ...item, endX: updated.x, endY: updated.y };
+            });
+            return changed ? next : prev;
+        });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isHandExpanded]);
 
     // --- Destruction Effect (IMPACT on death) ---
     // REMOVED: Replaced by CSS animation 'cardDie' (glowing fade out)
@@ -5079,6 +5351,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         setDamageNumbers([]);
         setActiveEffects([]);
         setAnimatingCards([]);
+        clearBounceAnims();
         setPlayingCardAnim(null);
         setEvolveAnimation(null);
         setDrawAnimation(null);
@@ -5135,12 +5408,29 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         setRatingResult(null);
         setRatingUpdateDone(false);
         setVictoryReason('normal');
+        coinRewardDoneRef.current = false;
+        matchRewardIdRef.current = createMatchRewardId();
+        matchOwnerUidRef.current = authPlayerId;
+        hostResultMetaRef.current = undefined;
+        setMatchCoinReward(0);
+        setMatchCoinSaveWarning(false);
+        const nextOpponentFrame: LeaderFrameId = opponentType === 'ONLINE' && opponentRematchFrameRef.current
+            ? opponentRematchFrameRef.current
+            : opponentLeaderFrame;
+        if (opponentType === 'ONLINE' && opponentRematchFrameRef.current) {
+            setOpponentLeaderFrame(nextOpponentFrame);
+        }
+        opponentRematchFrameRef.current = undefined;
 
         // 5. Update player class if new deck type is provided
         const deckToUse = newDeckType || currentPlayerClass;
         if (newDeckType) {
             setCurrentPlayerClass(newDeckType);
         }
+        const nextMyFrame: LeaderFrameId = myRematchFrameRef.current ?? getEquippedFrame(myCosmetics, deckToUse);
+        myRematchFrameRef.current = undefined;
+        lockedMatchFrameRef.current = nextMyFrame;
+        setLockedMatchFrame(nextMyFrame);
 
         // 6. Determine opponent class based on new player class
         // CPUは自分と違うクラスをランダムで選択（YORUKAの場合はSENKAかAJA）
@@ -5167,6 +5457,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }
         prevPlayersRef.current = freshState.players;
         prevHandSizeRef.current = { player: freshState.players.p1.hand.length, opponent: freshState.players.p2.hand.length };
+        knownBoardIdsRef.current.player.clear();
+        knownBoardIdsRef.current.opponent.clear();
+        prevHandIdsRef.current = {
+            player: new Set(freshState.players.p1.hand.map(c => c.instanceId).filter((id): id is string => !!id)),
+            opponent: new Set(freshState.players.p2.hand.map(c => c.instanceId).filter((id): id is string => !!id)),
+        };
 
         // 8. Force BGM re-roll and restart
         setBgmLoadedForClass(null);
@@ -5208,15 +5504,20 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         hostSurrenderedRef.current = false;
         lastStatFxSeqRef.current = freshState.statFxSeq ?? 0;
         setHpSuppressedRef.current.clear();
-        spectatorHub?.startRematch(freshState);
+        spectatorHub?.startRematch(freshState, {
+            p1: currentPlayerId === 'p1' ? nextMyFrame : nextOpponentFrame,
+            p2: currentPlayerId === 'p2' ? nextMyFrame : nextOpponentFrame,
+        });
         dispatch({ type: 'SYNC_STATE', payload: freshState });
-    }, [currentPlayerClass, opponentClass, opponentType, gameMode, spectatorHub, isHost, playerName, clearAwaitingEcho, clearGuestQueue]);
+    }, [currentPlayerClass, opponentClass, opponentType, gameMode, spectatorHub, isHost, playerName, clearAwaitingEcho, clearGuestQueue, myCosmetics, currentPlayerId, opponentLeaderFrame, authPlayerId]);
 
     const acceptRematchAsHost = () => {
         const deck = rematchDeckRef.current;
         if (!isHost || !deck || !opponentRematchRef.current || rematchStartingRef.current || !adapter?.isConnected()) return;
         rematchStartingRef.current = true;
-        adapter.send({ type: 'REMATCH_ACCEPT', playerClass: deck });
+        const nextFrame = getEquippedFrame(myCosmetics, deck);
+        myRematchFrameRef.current = nextFrame;
+        adapter.send({ type: 'REMATCH_ACCEPT', playerClass: deck, frame: nextFrame });
         startRematch(deck, opponentRematchClassRef.current);
     };
 
@@ -5389,6 +5690,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 }
                 // 相手のタイマーの設定（ホストが代わりにターンを終えるのは、相手もタイマーを使っている時だけ。古い版は知らせないので使っていない扱い）
                 opponentTimerRef.current = msg.payload?.timer === true;
+                setOpponentLeaderFrame(sanitizeFrameId(msg.payload?.frame));
                 const rawName = msg.payload?.name;
                 // Validate and sanitize received name (max 12 chars, trim, fallback to default)
                 const sanitizedName = typeof rawName === 'string'
@@ -5510,7 +5812,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     if (check.action !== action || check.effect !== effect || check.hash !== getStateCheck(state).hash) {
                         sendStateRepair(state);
                     }
-                    adapter.send({ type: 'GAME_RESULT', winnerId: state.winnerId, sequence: action });
+                    adapter.send(buildGameResultMessage(state, action));
                     return;
                 }
                 if (check.action !== action || check.effect !== effect) {
@@ -5529,6 +5831,19 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
             if (msg.type === 'GAME_RESULT') {
                 if (!isJoinSide || (msg.winnerId !== 'p1' && msg.winnerId !== 'p2')) return;
+                const safeWinReason: HostResultReason | undefined =
+                    msg.winReason === 'SURRENDER' || msg.winReason === 'DECK_OUT' || msg.winReason === 'NORMAL'
+                        ? msg.winReason
+                        : undefined;
+                const safeTurnCount = typeof msg.turnCount === 'number' && Number.isSafeInteger(msg.turnCount) && msg.turnCount >= 0
+                    ? msg.turnCount
+                    : undefined;
+                const prevMeta = hostResultMetaRef.current?.winnerId === msg.winnerId ? hostResultMetaRef.current : undefined;
+                hostResultMetaRef.current = {
+                    winnerId: msg.winnerId,
+                    winReason: safeWinReason !== undefined ? safeWinReason : prevMeta?.winReason,
+                    turnCount: safeTurnCount !== undefined ? safeTurnCount : prevMeta?.turnCount,
+                };
                 setHostResult(msg.winnerId);
                 return;
             }
@@ -5749,6 +6064,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 opponentRematchRef.current = true;
                 opponentRematchClassRef.current = isClassType(msg.playerClass) ? msg.playerClass : undefined;
                 opponentRematchDeckRef.current = Array.isArray(msg.deck) ? msg.deck as DeckList : undefined;
+                opponentRematchFrameRef.current = sanitizeFrameId(msg.frame);
                 setOpponentRematchRequested(true);
                 acceptRematchAsHost();
                 return;
@@ -5759,6 +6075,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 const deck = rematchDeckRef.current;
                 if (!isJoinSide || !deck || rematchStartingRef.current || !gameStateRef.current.winnerId) return;
                 rematchStartingRef.current = true;
+                opponentRematchFrameRef.current = sanitizeFrameId(msg.frame);
                 console.log('[GameScreen] Opponent accepted rematch - starting new game');
                 startRematch(deck, isClassType(msg.playerClass) ? msg.playerClass : undefined);
                 return;
@@ -5899,8 +6216,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             handshakeSentRef.current = true;
             adapter.send({
                 type: 'HANDSHAKE',
-                // ゲストは使うデッキも送る（ホストがエンジンで組む）
-                payload: { name: playerName, class: playerClass, timer: timerEnabled, proto: PROTOCOL_VERSION, deck: isJoinSide ? getActiveDeck(playerClass) : undefined }
+                // ゲストは使うデッキとリーダー枠も送る（ホストがエンジンで組む）
+                payload: { name: playerName, class: playerClass, timer: timerEnabled, proto: PROTOCOL_VERSION, deck: isJoinSide ? getActiveDeck(playerClass) : undefined, frame: lockedMatchFrameRef.current }
             });
             console.log('[GameScreen] Sent HANDSHAKE:', playerName, playerClass);
         }
@@ -6645,8 +6962,23 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const state = gameStateRef.current;
             console.warn('[GameScreen] Host result did not settle', state.winnerId, hostResult);
             if (hostResult && state.winnerId !== hostResult) {
-                // ホストの確定は届いている: ホストの勝敗に合わせて終える（ホストの保存と食い違わない）
-                dispatch({ type: 'SYNC_STATE', payload: { ...state, phase: 'GAME_OVER', winnerId: hostResult } });
+                // ホストの確定は届いている: ホストの勝敗・決着理由・ターン数に合わせて終える（ホストの保存と食い違わない）
+                const meta = hostResultMetaRef.current?.winnerId === hostResult ? hostResultMetaRef.current : undefined;
+                const nextWinReason = meta?.winReason === 'NORMAL'
+                    ? undefined
+                    : meta?.winReason !== undefined
+                        ? meta.winReason
+                        : state.winReason;
+                dispatch({
+                    type: 'SYNC_STATE',
+                    payload: {
+                        ...state,
+                        phase: 'GAME_OVER',
+                        winnerId: hostResult,
+                        winReason: nextWinReason,
+                        ...(meta?.turnCount !== undefined ? { turnCount: meta.turnCount } : {}),
+                    },
+                });
             } else {
                 setResultWaitExpired(true);
             }
@@ -6680,29 +7012,62 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     const ignoreClickRef = React.useRef(false);
 
-    // --- Detect Draw (Hand Size Increase) ---
+    // --- Track board instanceIds so bounced cards returning to hand do not trigger draw FX ---
     React.useEffect(() => {
-        const prev = prevHandSizeRef.current;
+        for (const c of player.board) if (c?.instanceId) knownBoardIdsRef.current.player.add(c.instanceId);
+        for (const c of opponent.board) if (c?.instanceId) knownBoardIdsRef.current.opponent.add(c.instanceId);
+    }, [player.board, opponent.board]);
+
+    // --- Detect Draw (Hand instanceId diff, excluding bounced cards from board; handles same-count play+bounce) ---
+    React.useEffect(() => {
+        const prevSize = prevHandSizeRef.current;
         const currP = player.hand.length;
         const currO = opponent.hand.length;
 
-        if (currP > prev.player) {
-            // Player Drew - show all cards simultaneously
-            const count = currP - prev.player;
-            setDrawAnimation({ isPlayer: true, count });
+        const countDrawn = (
+            hand: typeof player.hand,
+            prevIds: Set<string>,
+            knownBoardIds: Set<string>,
+            prevLen: number
+        ): { drawn: number; nextIds: Set<string> } => {
+            const nextIds = new Set<string>();
+            let added = 0;
+            let bounced = 0;
+            let missingIds = false;
+            for (const c of hand) {
+                if (!c?.instanceId) { missingIds = true; continue; }
+                nextIds.add(c.instanceId);
+                if (!prevIds.has(c.instanceId)) {
+                    if (knownBoardIds.has(c.instanceId)) {
+                        knownBoardIds.delete(c.instanceId);
+                        bounced += 1;
+                    } else {
+                        added += 1;
+                    }
+                }
+            }
+            // instanceId が無い非公開手札では枚数差分にフォールバック
+            const drawn = missingIds ? Math.max(0, (hand.length - prevLen) - bounced) : Math.max(0, added);
+            return { drawn, nextIds };
+        };
+
+        const pRes = countDrawn(player.hand, prevHandIdsRef.current.player, knownBoardIdsRef.current.player, prevSize.player);
+        const oRes = countDrawn(opponent.hand, prevHandIdsRef.current.opponent, knownBoardIdsRef.current.opponent, prevSize.opponent);
+
+        if (pRes.drawn > 0) {
+            setDrawAnimation({ isPlayer: true, count: pRes.drawn });
             playSE('card.mp3', 0.5);
             setTimeout(() => setDrawAnimation(null), DRAW_ANIMATION_DURATION);
         }
-        if (currO > prev.opponent) {
-            // Opponent Drew - show all cards simultaneously
-            const count = currO - prev.opponent;
-            setDrawAnimation({ isPlayer: false, count });
+        if (oRes.drawn > 0) {
+            setDrawAnimation({ isPlayer: false, count: oRes.drawn });
             playSE('card.mp3', 0.5);
             setTimeout(() => setDrawAnimation(null), DRAW_ANIMATION_DURATION);
         }
 
+        prevHandIdsRef.current = { player: pRes.nextIds, opponent: oRes.nextIds };
         prevHandSizeRef.current = { player: currP, opponent: currO };
-    }, [player.hand.length, opponent.hand.length, audioSettings, playSE]);
+    }, [player.hand, opponent.hand, audioSettings, playSE]);
 
     // --- AI Logic (Restored) ---
 
@@ -6963,6 +7328,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             if (id === 'guts_once') score += ai.hp <= 8 ? 40 : 10;
                             if (id === 'damage_cap_3') score += 25;
                             if (id === 'follower_face_double') score += 15 + 10 * aiBoard.filter((c: any) => c.canAttack).length;
+                            if (id === 'hamuchan_atk_10') score += 18 + Math.min(ai.hamuchanSummonedCount || 0, 10) * 2;
                         }
                     }
                     return score;
@@ -10240,6 +10606,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     </div>
                                     <LeaderFrame
                                         leaderSizePx={LEADER_SIZE * scale}
+                                        frameId={resolvedOpponentFrame}
                                         isTargetable={oppTargetable}
                                         isHovered={oppHovered}
                                         auraColor={oppAuraColor}
@@ -10263,7 +10630,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             }}
                         />
                         {/* リーダー効果の印（幻影の陣など）: 体力の反対側 */}
-                        <LeaderEffectMarks effects={opponent.leaderEffects} scale={scale}
+                        <LeaderEffectMarks effects={opponent.leaderEffects} hamuchanSummonedCount={opponent.hamuchanSummonedCount} scale={scale}
                             style={{ bottom: 12 * scale, left: '50%', marginLeft: 115 * scale, opacity: leaderUiFadeIn ? 1 : 0 }} />
 
                         {/* Opponent EP - Circular Frame */}
@@ -10407,15 +10774,29 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 position: 'absolute', top: 54 * scale, right: 20 * scale,
                                 width: width + step * (count - 1), height, zIndex: 50, pointerEvents: 'none'
                             }}>
-                                {opponent.hand.map((c, i) => (
-                                    <div key={c.instanceId ?? i} data-spx-iid={c.instanceId} style={{
-                                        pointerEvents: 'auto',
-                                        position: 'absolute', left: i * step, top: 0, width, height,
-                                        filter: 'drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6))'
-                                    }}>
-                                        <Card card={c} scale={0.5 * scale} style={{ width, height }} />
-                                    </div>
-                                ))}
+                                {opponent.hand.map((c, i) => {
+                                    const isOppBounceFlying = !!c.instanceId && pendingBounceIds.has(c.instanceId);
+                                    return (
+                                        <div
+                                            key={c.instanceId ?? i}
+                                            ref={el => {
+                                                if (!c.instanceId) return;
+                                                if (el) opponentHandSlotRefs.current.set(c.instanceId, el);
+                                                else opponentHandSlotRefs.current.delete(c.instanceId);
+                                            }}
+                                            data-spx-iid={c.instanceId}
+                                            style={{
+                                                pointerEvents: isOppBounceFlying ? 'none' : 'auto',
+                                                opacity: isOppBounceFlying ? 0 : 1,
+                                                transition: isOppBounceFlying ? 'none' : undefined,
+                                                position: 'absolute', left: i * step, top: 0, width, height,
+                                                filter: 'drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6))'
+                                            }}
+                                        >
+                                            <Card card={c} scale={0.5 * scale} style={{ width, height }} />
+                                        </div>
+                                    );
+                                })}
                             </div>
                         );
                     })()}
@@ -10455,6 +10836,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             <div className="g-hud-plate" style={{ padding: `${4 * scale}px ${10 * scale}px`, fontSize: `${Math.max(0.68, 0.72 * scale)}rem` }}>
                                 <HudFlameIcon />
                                 <span>コンボ</span><b>{opponent.comboCount || 0}</b>
+                                <span style={{ opacity: 0.45, margin: '0 4px' }}>|</span>
+                                <span>ハム</span><b>{opponent.hamuchanSummonedCount || 0}</b>
                             </div>
                         )}
                     </div>
@@ -11079,6 +11462,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     <div className="g-hud-plate" style={{ padding: '4px 12px', fontSize: '0.92rem' }}>
                                         <HudFlameIcon />
                                         <span>コンボ</span><b>{player.comboCount || 0}</b>
+                                        <span style={{ opacity: 0.45, margin: '0 4px' }}>|</span>
+                                        <span>ハム</span><b>{player.hamuchanSummonedCount || 0}</b>
                                     </div>
                                 )}
                             </div>
@@ -11326,6 +11711,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     </div>
                                     <LeaderFrame
                                         leaderSizePx={LEADER_SIZE * scale}
+                                        frameId={resolvedPlayerFrame}
                                         isMyActiveTurn={gameState.activePlayerId === currentPlayerId}
                                         auraColor={myAuraColor}
                                         outroStyle={myOutroStyle}
@@ -11349,7 +11735,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             }}
                         />
                         {/* リーダー効果の印（幻影の陣など）: 体力の反対側 */}
-                        <LeaderEffectMarks effects={player.leaderEffects} scale={scale}
+                        <LeaderEffectMarks effects={player.leaderEffects} hamuchanSummonedCount={player.hamuchanSummonedCount} scale={scale}
                             style={{ top: 12 * scale, left: '50%', marginLeft: 115 * scale, opacity: leaderUiFadeIn ? 1 : 0 }} />
 
                         {/* Player EP - Circular Frame */}
@@ -11465,6 +11851,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         {player.hand.map((c, i) => {
                             // Hide card in hand if it's currently being animated (playing)
                             // Also keep a sent card hidden until the host's reply removes it from the hand.
+                            const isBounceFlying = !!c.instanceId && pendingBounceIds.has(c.instanceId);
                             const isBeingPlayed = (playingCardAnim !== null && playingCardAnim.sourceIndex === i) ||
                                 (!!echoPending?.cardId && c.instanceId === echoPending.cardId) ||
                                 guestQueue.some(entry => entry.action.type === 'PLAY_CARD' && entry.sourceId === c.instanceId);
@@ -11533,7 +11920,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             const isPlayable = !isHiddenCard && canStartHandPlay(gameState, c);
 
                             return (
-                                <div key={c.instanceId} data-spx-hand={i}
+                                <div
+                                    key={c.instanceId}
+                                    ref={el => {
+                                        if (!c.instanceId) return;
+                                        if (el) playerHandSlotRefs.current.set(c.instanceId, el);
+                                        else playerHandSlotRefs.current.delete(c.instanceId);
+                                    }}
+                                    data-spx-hand={i}
                                     onMouseDown={(e) => {
                                         // Click to select/lift
                                         handleHandMouseDown(e, i); // Pass event to drag handler
@@ -11557,14 +11951,17 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         bottom: 5 * scale, // Slightly higher to avoid cut-off
                                         // Mobile: smaller translateY on selection to avoid overlapping leader UI
                                         transform: `translateX(calc(-50% + ${offsetX}px)) translateY(${translateY}px) rotate(${rotate}deg) ${dragState?.sourceType === 'HAND' && dragState.sourceIndex === i ? 'scale(1.05) translateY(-10px)' : (isHandExpanded ? 'translateY(-3px)' : '')}`,
-                                        transition: cancellingDragIndex === i
-                                            ? 'all 0.3s ease-in' // Ease-in for falling animation
-                                            : (dragState?.sourceType === 'HAND' && dragState.sourceIndex === i ? 'none' : 'all 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)'),
+                                        transition: isBounceFlying
+                                            ? 'none'
+                                            : cancellingDragIndex === i
+                                                ? 'all 0.3s ease-in' // Ease-in for falling animation
+                                                : (dragState?.sourceType === 'HAND' && dragState.sourceIndex === i ? 'none' : 'all 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)'),
                                         zIndex: dragState?.sourceType === 'HAND' && dragState.sourceIndex === i ? 1000 : i + 100,
                                         // Mobile: larger cards (80x115) for better visibility
                                         width: (isMobile ? 80 : CARD_WIDTH) * scale,
                                         height: (isMobile ? 115 : CARD_HEIGHT) * scale,
-                                        pointerEvents: 'auto',
+                                        pointerEvents: isBounceFlying ? 'none' : 'auto',
+                                        opacity: isBounceFlying ? 0 : 1,
                                         cursor: isPlayable ? 'grab' : 'not-allowed'
                                     }}
                                     onClick={(e) => e.stopPropagation()}
@@ -11630,6 +12027,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 <div className="g-hud-plate" style={{ padding: `${6 * scale}px ${14 * scale}px`, fontSize: `${1.32 * scale}rem` }}>
                                     <HudFlameIcon />
                                     <span>コンボ</span><b>{player.comboCount || 0}</b>
+                                    <span style={{ opacity: 0.45, margin: '0 4px' }}>|</span>
+                                    <span>ハム</span><b>{player.hamuchanSummonedCount || 0}</b>
                                 </div>
                             )}
                         </div>
@@ -12440,6 +12839,100 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     )
                 }
 
+                {/* --- Bounce Return 3D Animation Overlay --- */}
+                {bounceAnims.length > 0 && (
+                    <div
+                        data-bounce-overlay=""
+                        style={{ position: 'absolute', inset: 0, zIndex: 9500, pointerEvents: 'none', perspective: '1200px', overflow: 'hidden' }}
+                    >
+                        <style>{`
+                            @keyframes bounceCardFlight {
+                                0% {
+                                    transform: translate(var(--bx0), var(--by0)) translate(-50%, -50%) scale(1) rotateY(0deg);
+                                    opacity: 1;
+                                    animation-timing-function: linear;
+                                }
+                                20% {
+                                    transform: translate(calc((var(--bx0) + var(--bmx)) * 0.5), calc((var(--by0) + var(--bmy)) * 0.5)) translate(-50%, -50%) scale(1.32) rotateY(180deg);
+                                    opacity: 1;
+                                    animation-timing-function: linear;
+                                }
+                                40% {
+                                    transform: translate(var(--bmx), var(--bmy)) translate(-50%, -50%) scale(1.55) rotateY(360deg);
+                                    opacity: 1;
+                                    animation-timing-function: ease-out;
+                                }
+                                64% {
+                                    transform: translate(var(--bmx), var(--bmy)) translate(-50%, -50%) scale(1.6) rotateY(360deg);
+                                    opacity: 1;
+                                    animation-timing-function: cubic-bezier(0.35, 0, 0.25, 1);
+                                }
+                                92% {
+                                    transform: translate(var(--bex), var(--bey)) translate(-50%, -50%) scale(0.45) rotateY(360deg);
+                                    opacity: 0.92;
+                                }
+                                100% {
+                                    transform: translate(var(--bex), var(--bey)) translate(-50%, -50%) scale(0.35) rotateY(360deg);
+                                    opacity: 0;
+                                }
+                            }
+                        `}</style>
+                        {bounceAnims.map(item => (
+                            <div
+                                key={item.key}
+                                data-bounce-card={item.instanceId}
+                                onAnimationEnd={e => {
+                                    if (e.target === e.currentTarget) finishBounceAnim(item.key);
+                                }}
+                                style={{
+                                    position: 'absolute',
+                                    left: 0,
+                                    top: 0,
+                                    width: CARD_WIDTH * scale,
+                                    height: CARD_HEIGHT * scale,
+                                    transformStyle: 'preserve-3d',
+                                    animation: 'bounceCardFlight 1.15s forwards',
+                                    '--bx0': `${item.startX}px`,
+                                    '--by0': `${item.startY}px`,
+                                    '--bmx': `${item.midX}px`,
+                                    '--bmy': `${item.midY}px`,
+                                    '--bex': `${item.endX}px`,
+                                    '--bey': `${item.endY}px`,
+                                } as React.CSSProperties}
+                            >
+                                <div className="play-card-front" style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', position: 'absolute', inset: 0 }}>
+                                    {item.hidden ? (
+                                        <img src={getSleeveImg(item.playerClass)} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 * scale, boxShadow: '0 0 36px rgba(125,211,252,0.85)' }} />
+                                    ) : (
+                                        <Card
+                                            card={item.card}
+                                            isOnBoard={true}
+                                            suppressPassives={true}
+                                            scale={scale}
+                                            style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, boxShadow: '0 0 42px rgba(125,211,252,0.85), 0 0 18px rgba(255,215,100,0.65)' } as React.CSSProperties}
+                                        />
+                                    )}
+                                </div>
+                                <div
+                                    className="play-card-back"
+                                    style={{
+                                        backfaceVisibility: 'hidden',
+                                        WebkitBackfaceVisibility: 'hidden',
+                                        position: 'absolute',
+                                        inset: 0,
+                                        transform: 'rotateY(180deg) translateZ(1px)',
+                                        borderRadius: 12 * scale,
+                                        overflow: 'hidden',
+                                        boxShadow: '0 0 36px rgba(125,211,252,0.85)',
+                                    }}
+                                >
+                                    <img src={getSleeveImg(item.playerClass)} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 * scale }} />
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+
                 {/* --- Card Generation Animation Overlay - Multiple cards with X offset --- */}
                 {
                     animatingCards.length > 0 && animatingCards.map((animCard, idx) => (
@@ -12654,9 +13147,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             }}
                             selectedCardInfo={resultCardInfo}
                             onCardInfoClick={setResultCardInfo}
-                            victoryReason={gameState.winReason === 'DECK_OUT' && victoryReason === 'normal' ? 'deckout' : victoryReason}
+                            victoryReason={resolveVictoryReason(gameState.winReason, victoryReason)}
                             isRankedMatch={gameMode === 'RANKED_MATCH'}
                             ratingResult={ratingResult}
+                            coinReward={matchCoinReward}
+                            coinSaveWarning={matchCoinSaveWarning}
                             onRematching={onRematching}
                             scale={scale}
                             onRematch={(deckType: ClassType) => {
@@ -12664,8 +13159,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     if (!adapter?.isConnected() || rematchDeckRef.current) return;
                                     rematchStartingRef.current = false;
                                     rematchDeckRef.current = deckType;
+                                    const nextFrame = getEquippedFrame(myCosmetics, deckType);
+                                    myRematchFrameRef.current = nextFrame;
                                     setMyRematchRequested(true);
-                                    adapter.send({ type: 'REMATCH_REQUEST', playerClass: deckType, deck: isJoinSide ? getActiveDeck(deckType) : undefined });
+                                    adapter.send({ type: 'REMATCH_REQUEST', playerClass: deckType, deck: isJoinSide ? getActiveDeck(deckType) : undefined, frame: nextFrame });
                                     acceptRematchAsHost();
                                 } else {
                                     // CPU mode: Start new game with selected deck

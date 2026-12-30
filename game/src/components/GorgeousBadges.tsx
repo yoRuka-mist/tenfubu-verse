@@ -1,4 +1,5 @@
 import React from 'react';
+import { getFrameDef, type LeaderFrameId } from '../core/leaderFrames';
 import './GorgeousBadges.css';
 
 // GitHub Pages サブパス配信に対応した素材 URL 解決
@@ -21,9 +22,6 @@ export const COST_META = { cx: 0.4971, cy: 0.4913, fw: 0.668, fh: 0.645, fs: 0.6
 
 // hp_a.png の赤い面の重心（王冠と月桂樹を除く）
 export const LEADER_HP_META = { cx: 0.498, cy: 0.488 } as const;
-
-// frame_n.png の内径比率（docs/v2/battle_ux/mock/assets/gen_meta.json）
-export const FRAME_NORMAL_RIN = 0.40152156025155744;
 
 // 攻撃力（剣）の数字の高さを体力（盾）の数字の高さにそろえるための縦ずらし（負値＝上方向）
 export const statNumDy = (atkSize: number, defSize: number): number =>
@@ -260,6 +258,7 @@ export const LeaderHpBadge: React.FC<LeaderHpBadgeProps> = ({
 
 export interface LeaderFrameProps {
     leaderSizePx: number;
+    frameId?: LeaderFrameId;
     isMyActiveTurn?: boolean;
     isTargetable?: boolean;
     isHovered?: boolean;
@@ -269,14 +268,16 @@ export interface LeaderFrameProps {
 
 export const LeaderFrame: React.FC<LeaderFrameProps> = ({
     leaderSizePx,
+    frameId = 'n',
     isMyActiveTurn = false,
     isTargetable = false,
     isHovered = false,
     auraColor = null,
     outroStyle,
 }) => {
+    const def = getFrameDef(frameId);
     const innerR = leaderSizePx / 2 - Math.max(1, leaderSizePx * 0.008);
-    const frameSize = innerR / FRAME_NORMAL_RIN;
+    const frameSize = innerR / def.rin;
     const modClass = isTargetable || isHovered
         ? ' is-targetable'
         : auraColor === 'cyan'
@@ -289,7 +290,7 @@ export const LeaderFrame: React.FC<LeaderFrameProps> = ({
 
     return (
         <img
-            src={getUiAssetUrl('/ui/frame_n.png')}
+            src={getUiAssetUrl(def.file)}
             alt=""
             draggable={false}
             className={`g-leader-frame${modClass}`}

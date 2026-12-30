@@ -36,11 +36,11 @@ const stats = c => [c.currentAttack, c.currentHealth, c.maxHealth];
 const log = console.log;
 try {
     console.log = () => {};
-    const ids = ['c_tenmuho_senka','s_joint_training','s_meteor_fist','c_god_aja','s_visitor','s_delete_data','s_dream_ember','s_michizure_onibi'];
+    const ids = ['c_tenmuho_senka','s_joint_training','s_meteor_fist','c_god_aja','s_visitor','s_delete_data','s_dream_ember','s_michizure_onibi','c_hamu_king'];
     ids.forEach((key,i) => {
         assert.ok(getCardDefinition(key));
         for (const cls of ['SENKA','AJA','YORUKA','TSUBUMARU','GENEI'])
-            assert.equal(isCardAllowedInClass(key,cls), cls === (i < 3 ? 'SENKA' : i < 6 ? 'AJA' : 'YORUKA'));
+            assert.equal(isCardAllowedInClass(key,cls), cls === (i < 3 ? 'SENKA' : i < 6 ? 'AJA' : i < 8 ? 'YORUKA' : 'TSUBUMARU'));
     });
     assert.equal(getCardDefinition('s_dream_ember').imageUrl, '/cards/dream_ember.png', '夢の残り火は専用絵に差し替え');
     assert.equal(getCardDefinition('s_michizure_onibi').cost, 2);
@@ -480,6 +480,130 @@ try {
         const cFoe = unit('c_yuki'); stC2WithFoe.players.p2.board = [cFoe];
         assert.equal(canPlayCard(stC2WithFoe, 'p1', comboReqCard), true, 'プレイ後コンボ3: 対象ありなら可');
         assert.equal(isValidPlayTargets(stC2WithFoe, 'p1', comboReqCard, [cFoe.instanceId]), true, 'プレイ後コンボ3: 有効対象で可');
+    }
+
+    // ハムキング（c_hamu_king）: つぶまる 5コスト 2/3、リーダー効果先行・重複なし・10体以降+1/+0・進化時ランダム1体破壊
+    {
+        const hkDef = getCardDefinition('c_hamu_king');
+        assert.equal(hkDef.name, 'ハムキング');
+        assert.equal(hkDef.cost, 5);
+        assert.equal(hkDef.type, 'FOLLOWER');
+        assert.equal(hkDef.attack, 2);
+        assert.equal(hkDef.health, 3);
+        assert.equal(hkDef.imageUrl, '/cards/hamuking.png');
+        assert.equal(hkDef.evolvedImageUrl, '/cards/hamuking_2.png');
+        assert.deepEqual(hkDef.relatedCards, ['TOKEN_HAMUCHAN']);
+        assert.equal(getDeckLimit('c_hamu_king', 'TSUBUMARU'), 3);
+        assert.ok(hkDef.description.startsWith('ファンファーレ：自分のリーダーは、'), 'リーダー効果が先の記載順');
+        assert.ok(
+            hkDef.description.indexOf('自分のリーダーは、') < hkDef.description.indexOf('「ハムチャン」2体を場に出す。'),
+            'リーダー効果の記載が召喚より先'
+        );
+        assert.ok(hkDef.description.includes('進化時：相手のランダムなフォロワー1体を破壊する。'));
+
+        // 1) Turn 1 からの累計カウント: 手札プレイは +1、TRANSFORM は加算しない、盤面満杯(5/5)で出ない時は加算しない
+        {
+            let ct = setup();
+            ct.turnCount = 1;
+            assert.equal(ct.players.p1.hamuchanSummonedCount, 0);
+            ct = play(ct, 'TOKEN_HAMUCHAN');
+            assert.equal(ct.players.p1.hamuchanSummonedCount, 1, '手札プレイで +1');
+
+            // TRANSFORM で相手フォロワーをハムチャンに変化させても双方とも増えない
+            ct.players.p2.board = [unit('c_yuki'), unit('c_shieko')];
+            ct.players.p2.hamuchanSummonedCount = 0;
+            ct.pendingEffects = [{
+                sourcePlayerId: 'p1', sourceCard: hand('c_tsubumaru_human'),
+                effect: { type: 'TRANSFORM', value: 2, targetCardId: 'TOKEN_HAMUCHAN', targetType: 'OPPONENT' },
+            }];
+            ct = drain(ct);
+            assert.equal(ct.players.p1.hamuchanSummonedCount, 1, 'TRANSFORM では自分側は増えない');
+            assert.equal(ct.players.p2.hamuchanSummonedCount, 0, 'TRANSFORM では相手側も増えない');
+
+            // 盤面が5体で満杯なら召喚が起きず増えない
+            ct.players.p1.board = [unit('c_mono'), unit('c_mono'), unit('c_mono'), unit('c_mono'), unit('c_mono')];
+            ct.pendingEffects = [{
+                sourcePlayerId: 'p1', sourceCard: hand('c_hamu_king'),
+                effect: { type: 'SUMMON_CARD', targetCardId: 'TOKEN_HAMUCHAN' },
+            }];
+            ct = drain(ct);
+            assert.equal(ct.players.p1.hamuchanSummonedCount, 1, '盤面満杯の失敗召喚は増えない');
+        }
+
+        // 2) 累計 0 からプレイ: 効果付与→2体召喚（両方 1/1、累計 2）
+        {
+            let s0 = setup();
+            s0 = play(s0, 'c_hamu_king');
+            assert.equal(s0.players.p1.pp, 5);
+            assert.equal(s0.players.p1.leaderEffects?.filter(e => e.id === 'hamuchan_atk_10').length, 1);
+            assert.equal(s0.players.p1.hamuchanSummonedCount, 2);
+            const hams = s0.players.p1.board.filter(c => c?.defId === 'TOKEN_HAMUCHAN');
+            assert.equal(hams.length, 2);
+            assert.deepEqual(hams.map(stats), [[1, 1, 1], [1, 1, 1]]);
+        }
+
+        // 3) 累計 8 からプレイ: 1体目は9体目(1/1)、2体目は10体目(2/1 + SUMMON_BUFF)
+        {
+            let s8 = setup();
+            s8.players.p1.hamuchanSummonedCount = 8;
+            s8 = play(s8, 'c_hamu_king');
+            assert.equal(s8.players.p1.hamuchanSummonedCount, 10);
+            const hams = s8.players.p1.board.filter(c => c?.defId === 'TOKEN_HAMUCHAN');
+            assert.equal(hams.length, 2);
+            assert.deepEqual(stats(hams[0]), [1, 1, 1], '9体目は +0');
+            assert.deepEqual(stats(hams[1]), [2, 1, 1], '10体目は +1/+0');
+            assert.equal(hams[1].baseAttack, 1, 'バフ表示のため baseAttack は 1');
+            assert.ok(
+                (s8.statFxEvents ?? []).some(e => e.reason === 'SUMMON_BUFF' && e.targetInstanceId === hams[1].instanceId && e.atkDelta === 1 && e.hpDelta === 0),
+                '10体目に SUMMON_BUFF +1/+0 を記録'
+            );
+        }
+
+        // 4) 累計 9 からプレイ: 1体目(10体目)と2体目(11体目)がどちらも 2/1。既存場のハムチャンは遡及バフされない
+        {
+            let s9 = setup();
+            const existingHam = unit('TOKEN_HAMUCHAN');
+            s9.players.p1.board = [existingHam];
+            s9.players.p1.hamuchanSummonedCount = 9;
+            s9 = play(s9, 'c_hamu_king');
+            assert.equal(s9.players.p1.hamuchanSummonedCount, 11);
+            assert.deepEqual(stats(s9.players.p1.board[0]), [1, 1, 1], '既存のハムチャンは遡及強化しない');
+            const summoned = s9.players.p1.board.slice(2).filter(c => c?.defId === 'TOKEN_HAMUCHAN');
+            assert.deepEqual(summoned.map(stats), [[2, 1, 1], [2, 1, 1]]);
+        }
+
+        // 5) 2体目のハムキングを出しても重複しない（+1/+0 のまま）＋ hamuchan_storm と併用可能
+        {
+            let sd = setup();
+            sd.players.p1.hamuchanSummonedCount = 10;
+            sd.players.p1.leaderEffects = [{ id: 'hamuchan_storm', description: '' }];
+            sd = play(sd, 'c_hamu_king');
+            sd = play(sd, 'c_hamu_king');
+            assert.equal(sd.players.p1.leaderEffects.filter(e => e.id === 'hamuchan_atk_10').length, 1, 'leaderEffect 重複なし');
+            sd.players.p1.board = [];
+            sd = play(sd, 'TOKEN_HAMUCHAN');
+            const h = sd.players.p1.board[0];
+            assert.deepEqual(stats(h), [2, 1, 1], '2体出しても +1/+0 のまま');
+            assert.ok(h.passiveAbilities.includes('STORM'), 'hamuchan_storm と併用して疾走を得る');
+            assert.equal(h.canAttack, true, '疾走で即攻撃可');
+        }
+
+        // 6) 進化時: 相手のランダムなフォロワー1体を破壊（耐性 immuneToEffects は破壊されない）
+        {
+            let se = setup();
+            se = play(se, 'c_hamu_king');
+            se.players.p2.board = [unit('c_yuki')];
+            se = evolve(se, false);
+            assert.equal(se.players.p2.board.filter(Boolean).length, 0, '通常フォロワーを破壊');
+
+            let si = setup();
+            si = play(si, 'c_hamu_king');
+            const imm = { ...unit('c_god_aja'), immuneToEffects: true };
+            si.players.p2.board = [imm];
+            si = evolve(si, false);
+            assert.equal(si.players.p2.board.filter(Boolean).length, 1, '耐性フォロワーは破壊されない');
+            assert.equal(si.players.p2.board.find(Boolean).instanceId, imm.instanceId);
+        }
     }
 } finally { console.log = log; }
 log('approved cards PASS');

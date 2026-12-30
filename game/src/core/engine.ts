@@ -1621,10 +1621,19 @@ function applyEnterBoardEffects(state: GameState, player: Player, card: BoardCar
         card.canAttack = hasAttacksLeft(card);
         state.logs.push(`${card.name} は 盞華 の効果で疾走を得た！`);
     }
-    if (defIdOf(card) === 'TOKEN_HAMUCHAN' && player.leaderEffects?.some(e => e.id === 'hamuchan_storm') && !card.passiveAbilities.includes('STORM')) {
-        card.passiveAbilities.push('STORM');
-        card.canAttack = hasAttacksLeft(card);
-        state.logs.push(`${card.name} はリーダー効果で疾走を得た！`);
+    if (defIdOf(card) === 'TOKEN_HAMUCHAN') {
+        player.hamuchanSummonedCount = (player.hamuchanSummonedCount ?? 0) + 1;
+        if (player.leaderEffects?.some(e => e.id === 'hamuchan_storm') && !card.passiveAbilities.includes('STORM')) {
+            card.passiveAbilities.push('STORM');
+            card.canAttack = hasAttacksLeft(card);
+            state.logs.push(`${card.name} はリーダー効果で疾走を得た！`);
+        }
+        if (player.hamuchanSummonedCount >= 10 && hasLeaderEffect(player, 'hamuchan_atk_10')) {
+            if (card.baseAttack === undefined) card.baseAttack = card.attack ?? card.currentAttack;
+            card.currentAttack += 1;
+            state.logs.push(`${card.name} はリーダー効果で+1/+0された！（累計${player.hamuchanSummonedCount}体）`);
+            recordStatFx(state, { targetPid: player.id, targetInstanceId: card.instanceId, atkDelta: 1, hpDelta: 0, reason: 'SUMMON_BUFF' });
+        }
     }
 }
 
@@ -1632,6 +1641,7 @@ function applyEnterBoardEffects(state: GameState, player: Player, card: BoardCar
 // リーダー効果（Player.leaderEffects の id）の説明文。画面（リーダーの所の表示・観戦）もここから引く
 export const LEADER_EFFECT_TEXT: Readonly<Record<string, string>> = {
     hamuchan_storm: '自分のハムチャンが場に出た時、それは疾走を得る',
+    hamuchan_atk_10: '自分の場に「ハムチャン」が出た時、このゲーム中に自分の場に出た「ハムチャン」の合計が10体以上なら+1/+0する。',
     guts_once: '自分のリーダーの体力が0になるとき、1度だけ体力1で耐える。',
     damage_cap_3: '自分のリーダーがダメージを受けるとき、3以上のダメージはすべて3になる。',
     follower_face_double: '自分のフォロワーが相手のリーダーにダメージを与えるとき、そのダメージを2倍にする。',
@@ -1854,7 +1864,8 @@ export function createPlayer(id: string, name: string, cls: ClassType, rng: () =
         extraPpUsedEarly: false,  // 1~5ターン目で使用済みか
         extraPpUsedLate: false,   // 6ターン目以降で使用済みか
         extraPpActive: false,     // 現在のターンでエクストラPPを有効化しているか
-        comboCount: 0             // コンボカウンター（ターン中にプレイしたカード枚数）
+        comboCount: 0,            // コンボカウンター（ターン中にプレイしたカード枚数）
+        hamuchanSummonedCount: 0  // ゲーム中に自分の場に出たハムチャンの累計体数
     };
 }
 
@@ -3623,6 +3634,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             newState.phase = 'GAME_OVER';
             newState.winnerId = opponentId;
+            newState.winReason = 'SURRENDER';
             newState.logs.push(`${concedingPlayer.name} が降参しました`);
 
             console.log(`[Engine] CONCEDE: ${concedingPlayerId} surrendered. Winner: ${opponentId}`);

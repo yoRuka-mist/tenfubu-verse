@@ -38,7 +38,7 @@ try {
         spectatorView, SpectatorFxQueue,
     } = E;
 
-    assert.equal(PROTOCOL_VERSION, 5, 'PROTOCOL_VERSION must be 5');
+    assert.equal(PROTOCOL_VERSION, 6, 'PROTOCOL_VERSION must be 6');
 
     let seqId = 0;
     const wire = v => unpack(pack(v));
@@ -384,6 +384,27 @@ try {
         p.guest = wire(p.host);
         applyBoth(p, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: mf.instanceId, targetId: ENEMY_LEADER_TARGET_ID } });
         assert.equal(p.host.players.p2.hp, 18);
+    }
+
+    // 9) c_hamu_king ワイヤ同期＋hamuchanSummonedCount ハッシュ反映確認
+    {
+        const p = makePair('TSUBUMARU', 'AJA', 42);
+        const hk = card('c_hamu_king');
+        p.host.players.p1.pp = 10;
+        p.host.players.p1.maxPp = 10;
+        p.host.players.p1.hamuchanSummonedCount = 8;
+        p.host.players.p1.hand = [hk];
+        p.host.players.p2.board = [unit('c_yuki')];
+        p.guest = wire(p.host);
+        const diffCount = structuredClone(p.host);
+        diffCount.players.p1.hamuchanSummonedCount = 9;
+        assert.notEqual(getStateCheck(diffCount).hash, getStateCheck(p.host).hash, 'hamuchanSummonedCount must affect state check hash');
+        applyBoth(p, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: hk.instanceId } });
+        assert.equal(p.host.players.p1.hamuchanSummonedCount, 10);
+        assert.equal(p.guest.players.p1.hamuchanSummonedCount, 10);
+        applyBoth(p, { type: 'EVOLVE', playerId: 'p1', payload: { followerIndex: 0, useSep: false } });
+        assert.equal(p.host.players.p2.board.filter(Boolean).length, 0);
+        assert.deepEqual(getStateCheck(p.guest), getStateCheck(p.host));
     }
 } finally {
     console.log = log;

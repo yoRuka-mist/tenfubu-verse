@@ -43,7 +43,7 @@ assert.equal(placed.instanceId, handAlias, 'hand alias carries over to the board
 for (const pid of ['p1', 'p2']) {
     const a = real.players[pid];
     const b = view.players[pid];
-    for (const key of ['name', 'class', 'hp', 'maxHp', 'pp', 'maxPp', 'sep', 'evolutionsUsed', 'canEvolveThisTurn', 'extraPpUsedEarly', 'extraPpUsedLate', 'extraPpActive', 'comboCount']) {
+    for (const key of ['name', 'class', 'hp', 'maxHp', 'pp', 'maxPp', 'sep', 'evolutionsUsed', 'canEvolveThisTurn', 'extraPpUsedEarly', 'extraPpUsedLate', 'extraPpActive', 'comboCount', 'hamuchanSummonedCount']) {
         assert.equal(b[key], a[key], `${pid}.${key}`);
     }
     assert.equal(b.id, pid);
@@ -273,6 +273,21 @@ console.log('PASS: spectatorView (hands shown): board, numbers, deck/graveyard c
     assert.equal(viewed.players.p1.board[1].baseAttack, 0, 'explicit 0 baseAttack preserved');
     assert.equal(viewed.players.p1.board[1].baseHealth, 0, 'explicit 0 baseHealth preserved');
     console.log('PASS: spectator preserves undefined vs 0 for baseAttack and baseHealth');
+}
+
+// 11. leaderFrame は有効IDのみ保持し、不正値は落とす
+{
+    const st = quiet(() => initializeGame('ホスト', 'SENKA', 'ゲスト', 'AJA', 103));
+    const snap = JSON.parse(JSON.stringify(createSpectatorSnapshot(st, 1, 'normal', true, {
+        alias: createSpectatorAliases(), handsVisible: false, frames: { p1: 'b', p2: 'c' }
+    })));
+    assert.equal(snap.players.p1.leaderFrame, 'b');
+    assert.equal(snap.players.p2.leaderFrame, 'c');
+    snap.players.p2.leaderFrame = 'hack';
+    const cleaned = sanitizeSpectatorSnapshot(snap);
+    assert.equal(cleaned.players.p1.leaderFrame, 'b', 'valid leaderFrame preserved');
+    assert.equal(cleaned.players.p2.leaderFrame, undefined, 'invalid leaderFrame dropped');
+    console.log('PASS: spectator preserves valid leaderFrame and drops invalid values');
 }
 
 console.log('check-spectator-view PASS');

@@ -6,6 +6,7 @@ import {
     createSpectatorAliases, createSpectatorFx, createSpectatorSnapshot,
     type SpectatorFx, type SpectatorFxSource, type SpectatorResultReason
 } from './spectatorSnapshot';
+import type { LeaderFrameId } from '../core/leaderFrames';
 
 export type SpectatorStamp = { playerId: string; stampId: StampId; playerClass: ClassType };
 
@@ -184,6 +185,7 @@ export class SpectatorHub {
     private lastBroadcast?: string;
     // 部屋の設定「観戦者に手札を見せる」。安全側の既定は隠す（ロビーが設定を渡す）
     private showHands = false;
+    private leaderFrames: { p1?: LeaderFrameId; p2?: LeaderFrameId } = {};
     // 本物の instanceId → 通し番号の別名（試合ごとに作り直す）
     private alias = createSpectatorAliases();
     private readonly children = new SpectatorChildren(
@@ -238,6 +240,15 @@ export class SpectatorHub {
         if (this.latest) this.latest.encoded = undefined;
     }
 
+    setLeaderFrames(frames: { p1?: LeaderFrameId; p2?: LeaderFrameId }): void {
+        if (this.leaderFrames.p1 === frames.p1 && this.leaderFrames.p2 === frames.p2) return;
+        this.leaderFrames = { p1: frames.p1, p2: frames.p2 };
+        if (this.latest) {
+            this.latest.encoded = undefined;
+            this.flush();
+        }
+    }
+
     /** 演出の出来事を送る。先に未送信の最新の写しを出してから（攻撃前の写し → 出来事 → 攻撃後の写し） */
     fx(source: SpectatorFxSource): void {
         if (!this.children.hasChildren) return;
@@ -247,9 +258,12 @@ export class SpectatorHub {
         this.children.broadcast({ type: 'SPECTATE_FX', fx });
     }
 
-    startRematch(state: GameState): void {
+    startRematch(state: GameState, frames?: { p1?: LeaderFrameId; p2?: LeaderFrameId }): void {
         this.round += 1;
         this.alias = createSpectatorAliases();
+        if (frames) {
+            this.leaderFrames = { p1: frames.p1, p2: frames.p2 };
+        }
         this.latest = undefined;
         this.record(state, 'normal', false);
     }
@@ -273,7 +287,7 @@ export class SpectatorHub {
         if (!this.latest.encoded) {
             const snapshot = JSON.stringify(createSpectatorSnapshot(
                 this.latest.state, this.round, this.latest.reason, this.latest.started,
-                { alias: this.alias, handsVisible: this.showHands }
+                { alias: this.alias, handsVisible: this.showHands, frames: this.leaderFrames }
             ));
             this.latest.encoded = { type: 'SPECTATE_STATE', snapshot };
         }

@@ -55,6 +55,7 @@ export const CARD_POOL: Readonly<Record<string, CardAffiliation>> = {
     s_hamuchan_gather: 'TSUBUMARU', // 集まれハムチャン
     c_tsubumaru_human: 'TSUBUMARU', // つぶまる（人の姿）
     c_irakuma: 'TSUBUMARU',         // イラックマ（つぶまるクラスの動物・手札で働く仕組み）
+    c_hamu_king: 'TSUBUMARU',       // ハムキング
     // --- GENEI（幻影の陣）専用（cardsGenei.ts）。死ぬなよ～！（TOKEN_SHINANAIYO）はトークンなので載せない ---
     c_soushippu: 'GENEI',           // 双疾風
     c_masasan: 'GENEI',             // まささん
