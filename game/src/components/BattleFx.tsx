@@ -1,7 +1,18 @@
 // 対戦の演出の部品（当たりの閃光・破壊の破片・ターン開始の帯・回復と強化の光の柱）。
 // どれも位置と大きさだけを受け取る表示専用の部品で、盤面の状態には触らない。
 import React from 'react';
-import { type HitTier, shardPolygons } from './battleFxMotion';
+import {
+    DAMAGE_FADE_OUT_MS,
+    DAMAGE_SETTLE_MS,
+    DAMAGE_SLAM_IN_MS,
+    DAMAGE_TIERS,
+    type DamageKind,
+    type HitTier,
+    damageFontPx,
+    damageTierSpec,
+    reducedMotion,
+    shardPolygons,
+} from './battleFxMotion';
 import './BattleFx.css';
 
 const vars = (style: Record<string, string | number>) => style as React.CSSProperties;
@@ -190,4 +201,92 @@ export const DebuffVeil = ({ scale = 1, streaks = 6 }: { scale?: number; streaks
             ))}
         </div>
     );
+};
+
+// --- ダメージ・回復・無効化（0）の数字（v2/battle-ux §2-7: 明朝太字・2層金縁・叩きつけ・衝撃の輪） ---
+export const DamageNumber = ({ value, amount, x, y, kind = 'damage', scale = 1.25, onComplete }: {
+    value: string | number;
+    amount: number;
+    x: number;
+    y: number;
+    kind?: DamageKind;
+    scale?: number;
+    onComplete: () => void;
+}) => {
+    const numRef = React.useRef<HTMLDivElement>(null);
+    const spec = React.useMemo(() => (kind === 'damage' ? damageTierSpec(amount) : DAMAGE_TIERS[1]), [kind, amount]);
+    const fontPx = React.useMemo(() => damageFontPx(amount, scale, kind), [amount, scale, kind]);
+    const u = scale / 1.25;
+    const strokePx = `${Math.max(1.8, 3.2 * u).toFixed(2)}px`;
+    const ringSize = Math.round(120 * u);
+    const tot = DAMAGE_SLAM_IN_MS + DAMAGE_SETTLE_MS + spec.holdMs + DAMAGE_FADE_OUT_MS;
+    const rot = React.useMemo(() => (Math.random() * 8 - 4).toFixed(1), []);
+    const showRingSpec = kind === 'damage' && spec.ring;
+    const [ringOn, setRingOn] = React.useState(false);
+
+    useDone(onComplete, tot + 40);
+
+    React.useEffect(() => {
+        const el = numRef.current;
+        if (!el || typeof el.animate !== 'function') return;
+        const calm = reducedMotion();
+        const anim = calm
+            ? el.animate([
+                { opacity: 0, transform: 'translate(-50%, -50%) scale(1)' },
+                { opacity: 1, transform: 'translate(-50%, -50%) scale(1)', offset: 0.12 },
+                { opacity: 1, transform: 'translate(-50%, -50%) scale(1)', offset: 0.78 },
+                { opacity: 0, transform: 'translate(-50%, -50%) scale(1)' },
+            ], { duration: tot, fill: 'forwards' })
+            : (() => {
+                const startScale = kind === 'damage' && spec.tier >= 4 ? 1.55 : 2.0;
+                const tr = (sc: number, dy = 0) => `translate(-50%, calc(-50% + ${dy}px)) rotate(${rot}deg) scale(${sc})`;
+                return el.animate([
+                    { opacity: 0, transform: tr(startScale), easing: 'cubic-bezier(.6,0,.9,.3)' },
+                    { opacity: 1, transform: tr(0.9), offset: DAMAGE_SLAM_IN_MS / tot, easing: 'ease-out' },
+                    { opacity: 1, transform: tr(1), offset: (DAMAGE_SLAM_IN_MS + DAMAGE_SETTLE_MS) / tot },
+                    { opacity: 1, transform: tr(1, 2), offset: (DAMAGE_SLAM_IN_MS + DAMAGE_SETTLE_MS + spec.holdMs) / tot, easing: 'cubic-bezier(.6,0,.9,.3)' },
+                    { opacity: 0, transform: tr(0.96, 14) },
+                ], { duration: tot, fill: 'forwards' });
+            })();
+        return () => anim.cancel();
+    }, [kind, rot, spec.holdMs, spec.tier, tot]);
+
+    React.useEffect(() => {
+        if (!showRingSpec || reducedMotion()) return;
+        const timer = setTimeout(() => setRingOn(true), DAMAGE_SLAM_IN_MS);
+        return () => clearTimeout(timer);
+    }, [showRingSpec]);
+
+    return (
+        <>
+            {ringOn && (
+                <div
+                    className="bfx-dmg-ring"
+                    style={{
+                        left: x,
+                        top: y,
+                        width: ringSize,
+                        height: ringSize,
+                        marginLeft: -ringSize / 2,
+                        marginTop: -ringSize / 2,
+                        borderWidth: Math.max(3, 6 * u),
+                    }}
+                />
+            )}
+            <div
+                ref={numRef}
+                className={`bfx-dmg-num bfx-dmg-${kind}`}
+                style={{ left: x, top: y, fontSize: `${fontPx}px`, ...vars({ '--stroke': strokePx }) }}
+            >
+                <span className="bfx-dmg-stroke" aria-hidden="true">{value}</span>
+                <span className="bfx-dmg-fill">{value}</span>
+            </div>
+        </>
+    );
+};
+
+// --- 大ダメージ（実ダメージ12以上）の一瞬の白フラッシュ ---
+export const DamageWhiteout = ({ onComplete }: { onComplete: () => void }) => {
+    useDone(onComplete, 160);
+    return <div className="bfx-dmg-whiteout" aria-hidden="true" />;
 };

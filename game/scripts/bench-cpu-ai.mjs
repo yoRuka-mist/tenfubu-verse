@@ -17,6 +17,7 @@ const bundle = await build({
             export * from './src/core/engine.ts';
             export * from './src/core/multiTarget.ts';
             export * from './src/core/cardsApproved.ts';
+            export * from './src/core/cpuDecks.ts';
             export * from './src/ai/turnPlanner.ts';
             export * from './src/ai/opponentPolicy.ts';
         `,
@@ -33,7 +34,7 @@ E.setEngineSimulationMode(true);
 
 const CLASSES = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'];
 const CLASS_NAMES = { SENKA: '盞華', AJA: 'あじゃ', YORUKA: 'Y', TSUBUMARU: 'つぶまる', GENEI: '幻影の陣' };
-const DECKS = Object.fromEntries(CLASSES.map(c => [c, E.getDefaultDeck(c)]));
+const DECKS = Object.fromEntries(CLASSES.map(c => [c, E.getCpuDeck(c)]));
 
 const drain = (s) => {
     let cur = s;

@@ -10,7 +10,8 @@ import type { LeaderFrameId } from '../core/leaderFrames';
 // 5: ナックル・フォー②の変更（RECOVER_SEP）・天下布舞・ファイナルキャノン（相手リーダー体力5）
 // 6: つぶまる新カード「ハムキング」・hamuchanSummonedCount・リーダー効果 hamuchan_atk_10
 // 7: ハムキングに [突進] を追加
-export const PROTOCOL_VERSION = 7;
+// 8: 道連れの鬼火に墓地+1効果を追加
+export const PROTOCOL_VERSION = 8;
 
 // Protocol Types
 export type NetworkMessage =

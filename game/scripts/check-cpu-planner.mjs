@@ -697,6 +697,135 @@ try {
         }
     }
 
+    // 22) 進化・超進化の切り所改善（空盤面バニラ抑制・エース温存・EP優先・突進トレード・リーサル／被リーサル回避）
+    {
+        // 22a: 空盤面バニラ進化の抑制（通常EP）
+        const sEmpty = setup('SENKA', 'AJA', true);
+        sEmpty.turnCount = 5;
+        sEmpty.players.p1.pp = 0;
+        sEmpty.players.p1.sep = 0;
+        sEmpty.players.p1.evolutionsUsed = 0;
+        sEmpty.players.p1.board = [unit('c_valkyrie', { currentAttack: 2, currentHealth: 2, maxHealth: 2, turnPlayed: 5, canAttack: false, triggers: [], passiveAbilities: [], hasBarrier: false })];
+        sEmpty.players.p2.board = [];
+        sEmpty.players.p2.hp = 20;
+        for (const diff of ['NORMAL', 'HARD']) {
+            const r = planCpuTurn(sEmpty, { difficulty: diff, seed: 101 });
+            assert.equal(r.steps.some(st => st.move.type === 'EVOLVE'), false, `${diff}: must NOT waste normal EP on empty board vanilla`);
+        }
+
+        // 22b: 手札エース（〈ゴッド〉あじゃ）温存のため空盤面バニラ超進化（SEP）を抑制
+        const sSaveSep = setup('AJA', 'SENKA', false);
+        sSaveSep.turnCount = 6;
+        sSaveSep.players.p1.pp = 0;
+        sSaveSep.players.p1.evolutionsUsed = 2;
+        sSaveSep.players.p1.sep = 1;
+        sSaveSep.players.p1.hand = [hand('c_god_aja')];
+        sSaveSep.players.p1.board = [unit('c_valkyrie', { currentAttack: 2, currentHealth: 2, maxHealth: 2, turnPlayed: 6, canAttack: false, triggers: [], passiveAbilities: [], hasBarrier: false })];
+        sSaveSep.players.p2.board = [];
+        sSaveSep.players.p2.hp = 20;
+        for (const diff of ['NORMAL', 'HARD']) {
+            const r = planCpuTurn(sSaveSep, { difficulty: diff, seed: 103 });
+            assert.equal(r.steps.some(st => st.move.type === 'EVOLVE'), false, `${diff}: must NOT waste SEP on empty board vanilla while holding c_god_aja`);
+        }
+
+        // 22c: EP・SEP 両方ある盤面では通常EPを優先しSEPを温存
+        const sEpFirst = setup('SENKA', 'AJA', true);
+        sEpFirst.turnCount = 7;
+        sEpFirst.players.p1.pp = 0;
+        sEpFirst.players.p1.evolutionsUsed = 0;
+        sEpFirst.players.p1.sep = 2;
+        sEpFirst.players.p1.board = [unit('c_mono', { turnPlayed: 7, canAttack: false })];
+        sEpFirst.players.p2.board = [unit('c_valkyrie', { currentAttack: 3, currentHealth: 3, maxHealth: 3, triggers: [], passiveAbilities: [], hasBarrier: false })];
+        for (const diff of ['NORMAL', 'HARD']) {
+            const r = planCpuTurn(sEpFirst, { difficulty: diff, seed: 107 });
+            const evo = r.steps.find(st => st.move.type === 'EVOLVE');
+            assert.ok(evo, `${diff}: must evolve c_mono to clear 3/3`);
+            assert.equal(evo.move.useSep, false, `${diff}: must prefer normal EP over SEP`);
+        }
+
+        // 22d: 突進トレードで必ず進化する（NORMAL のビーム幅5を圧迫しても落ちない）
+        const sRushTrade = setup('TSUBUMARU', 'AJA', true);
+        sRushTrade.turnCount = 5;
+        sRushTrade.players.p1.pp = 2;
+        sRushTrade.players.p1.evolutionsUsed = 0;
+        sRushTrade.players.p1.sep = 0;
+        sRushTrade.players.p1.hand = [
+            hand('c_valkyrie', { cost: 2, attack: 2, health: 2, triggers: [], passiveAbilities: [] }),
+            hand('c_panda', { cost: 1, attack: 1, health: 1, triggers: [], passiveAbilities: [] }),
+        ];
+        sRushTrade.players.p1.board = [
+            unit('c_valkyrie', { currentAttack: 1, currentHealth: 1, maxHealth: 1, turnPlayed: 4, canAttack: true, triggers: [], passiveAbilities: [], hasBarrier: false }),
+        ];
+        sRushTrade.players.p2.hp = 20;
+        sRushTrade.players.p2.board = [
+            unit('c_valkyrie', { currentAttack: 3, currentHealth: 3, maxHealth: 3, triggers: [], passiveAbilities: [], hasBarrier: false }),
+        ];
+        for (const diff of ['NORMAL', 'HARD']) {
+            const r = planCpuTurn(sRushTrade, { difficulty: diff, seed: 109 });
+            const after = applyPlan(sRushTrade, r.steps);
+            assert.equal(after.players.p2.board.filter(Boolean).length, 0, `${diff}: must play, evolve, and rush-trade to clear 3/3`);
+            assert.equal(r.steps.some(st => st.move.type === 'EVOLVE' && !st.move.useSep), true, `${diff}: must use normal evolve for rush trade`);
+        }
+
+        // 22e: 高価値超進化エース（〈ゴッド〉あじゃ・ナックル・フォー②→〈てんむほ〉盞華）は必ず切る
+        const sGod = setup('AJA', 'SENKA', true);
+        sGod.turnCount = 8;
+        sGod.players.p1.pp = 8;
+        sGod.players.p1.evolutionsUsed = 2;
+        sGod.players.p1.sep = 1;
+        sGod.players.p1.hand = [hand('c_god_aja')];
+        sGod.players.p2.board = [];
+        sGod.players.p2.hp = 20;
+        {
+            const r = planCpuTurn(sGod, { difficulty: 'HARD', seed: 113 });
+            const after = applyPlan(sGod, r.steps);
+            assert.ok(after.players.p1.board.some(c => c?.defId === 'c_god_aja' && c.immuneToEffects), 'HARD: must play and super-evolve c_god_aja even on empty board');
+        }
+        const sKf = setup('SENKA', 'AJA', true);
+        sKf.turnCount = 9;
+        sKf.players.p1.pp = 10;
+        sKf.players.p1.evolutionsUsed = 2;
+        sKf.players.p1.sep = 0;
+        sKf.players.p1.hand = [hand('s_knuckle_four')];
+        sKf.players.p2.board = [unit('c_valkyrie', { currentAttack: 3, currentHealth: 3, maxHealth: 3, triggers: [], passiveAbilities: [], hasBarrier: false })];
+        {
+            const r = planCpuTurn(sKf, { difficulty: 'HARD', seed: 127 });
+            const playKf = r.steps.find(st => st.move.type === 'PLAY_CARD' && st.move.defId === 's_knuckle_four');
+            assert.ok(playKf && playKf.move.choice === 2, 'HARD: must pick s_knuckle_four choice 2');
+            assert.ok(r.steps.some(st => st.move.type === 'EVOLVE' && st.move.useSep && st.move.followerDefId === 'c_tenmuho_senka'), 'HARD: must super-evolve c_tenmuho_senka after SEP recovery');
+        }
+
+        // 22f: リーサル・被リーサル回避ではバニラでも必ず進化する
+        const sLethal = setup('SENKA', 'AJA', true);
+        sLethal.turnCount = 5;
+        sLethal.players.p1.pp = 0;
+        sLethal.players.p1.evolutionsUsed = 1;
+        sLethal.players.p1.sep = 0;
+        sLethal.players.p1.board = [unit('c_valkyrie', { currentAttack: 3, currentHealth: 3, maxHealth: 3, turnPlayed: 4, canAttack: true, triggers: [], passiveAbilities: [], hasBarrier: false })];
+        sLethal.players.p2.hp = 5;
+        sLethal.players.p2.board = [];
+        {
+            const r = planCpuTurn(sLethal, { difficulty: 'HARD', seed: 131 });
+            const after = applyPlan(sLethal, r.steps);
+            assert.equal(after.winnerId, 'p1', 'must evolve vanilla for lethal');
+            assert.equal(r.isDeterministicLethal, true);
+        }
+        const sSurvive = setup('SENKA', 'AJA', true);
+        sSurvive.turnCount = 5;
+        sSurvive.players.p1.hp = 5;
+        sSurvive.players.p1.pp = 0;
+        sSurvive.players.p1.evolutionsUsed = 1;
+        sSurvive.players.p1.sep = 0;
+        sSurvive.players.p1.board = [unit('c_valkyrie', { currentAttack: 3, currentHealth: 4, maxHealth: 4, turnPlayed: 5, canAttack: false, triggers: [], passiveAbilities: [], hasBarrier: false })];
+        sSurvive.players.p2.hp = 20;
+        sSurvive.players.p2.board = [unit('c_valkyrie', { currentAttack: 5, currentHealth: 5, maxHealth: 5, triggers: [], passiveAbilities: [], hasBarrier: false })];
+        {
+            const r = planCpuTurn(sSurvive, { difficulty: 'HARD', seed: 137 });
+            const after = applyPlan(sSurvive, r.steps);
+            assert.equal(after.players.p2.board.filter(Boolean).length, 0, 'must evolve vanilla to clear lethal threat');
+        }
+    }
+
     // setEngineSimulationMode の切替確認
     {
         const s = setup();

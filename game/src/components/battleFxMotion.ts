@@ -286,3 +286,50 @@ export function shardPolygons(count: number, seed: number): Shard[] {
     }
     return shards;
 }
+
+// ---- ダメージ数字の 5 段階（v2/battle-ux §2-7）。既存の 3 段階 HitTier/hitTier/shakeTier は維持する ----
+export type DamageKind = 'damage' | 'heal' | 'zero';
+export type DamageTier = 1 | 2 | 3 | 4 | 5;
+
+export interface DamageTierSpec {
+    tier: DamageTier;
+    min: number;
+    px: number;
+    stopMs: number;
+    holdMs: number;
+    shakePx: number;
+    shakeMs: number;
+    ring: boolean;
+    whiteout: boolean;
+}
+
+export const DAMAGE_TIERS: readonly DamageTierSpec[] = [
+    { tier: 1, min: 1,  px: 50,  stopMs: 50,  holdMs: 570, shakePx: 0,  shakeMs: 0,   ring: false, whiteout: false },
+    { tier: 2, min: 3,  px: 62,  stopMs: 70,  holdMs: 590, shakePx: 4,  shakeMs: 160, ring: false, whiteout: false },
+    { tier: 3, min: 5,  px: 78,  stopMs: 90,  holdMs: 610, shakePx: 7,  shakeMs: 230, ring: false, whiteout: false },
+    { tier: 4, min: 8,  px: 98,  stopMs: 110, holdMs: 630, shakePx: 11, shakeMs: 300, ring: true,  whiteout: false },
+    { tier: 5, min: 12, px: 122, stopMs: 130, holdMs: 650, shakePx: 16, shakeMs: 380, ring: true,  whiteout: true  },
+];
+
+export const DAMAGE_SLAM_IN_MS = 90;
+export const DAMAGE_SETTLE_MS = 60;
+export const DAMAGE_FADE_OUT_MS = 240;
+
+export const damageTier = (amount: number): DamageTier =>
+    amount >= 12 ? 5 : amount >= 8 ? 4 : amount >= 5 ? 3 : amount >= 3 ? 2 : 1;
+
+export const damageTierSpec = (amount: number): DamageTierSpec =>
+    DAMAGE_TIERS[damageTier(amount) - 1];
+
+/** 揺れの段階（リーダー被弾は +1 段・上限 5。0 以下は揺らさない） */
+export const damageShakeTier = (amount: number, isLeader: boolean): 0 | DamageTier => {
+    if (amount <= 0) return 0;
+    const boosted = Math.min(5, damageTier(amount) + (isLeader ? 1 : 0)) as DamageTier;
+    return DAMAGE_TIERS[boosted - 1].shakePx > 0 ? boosted : 0;
+};
+
+/** 画面倍率（1600×900 時に scale=1.25）に応じた文字サイズ。スマホ横でも 24px 未満にしない */
+export const damageFontPx = (amount: number, scale: number, kind: DamageKind = 'damage'): number => {
+    const basePx = kind === 'damage' ? damageTierSpec(amount).px : DAMAGE_TIERS[1].px;
+    return Math.max(24, Math.round(basePx * (scale / 1.25)));
+};

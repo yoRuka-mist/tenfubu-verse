@@ -484,7 +484,7 @@ function App() {
         setGameMode(mode);
         if (id) setRoomId(id);
         if (aiDifficulty) setAiDifficulty(aiDifficulty);
-        if (opponentClassType) setOpponentClass(opponentClassType);
+        setOpponentClass(opponentClassType);
         // ホーム画面からゲームを開始したら、returnToHomeフラグをリセット
         setReturnToHome(false);
 

@@ -112,11 +112,12 @@ export const APPROVED_CARDS: Card[] = [
     },
     {
         id: 's_michizure_onibi', name: '道連れの鬼火', cost: 2, type: 'SPELL',
-        description: '自分のフォロワー1体と相手のフォロワー1体を選び、破壊する。',
+        description: '自分のフォロワー1体と相手のフォロワー1体を選び、破壊する。\nその後、自分の墓地を1増やす。',
         imageUrl: '/cards/michizure_onibi.png', attackEffectType: 'FIRE',
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'DESTROY', targetType: 'SELECT_ALLY_FOLLOWER', targetSlot: 0, requireTarget: true },
-            { type: 'DESTROY', targetType: 'SELECT_FOLLOWER', targetSlot: 1, requireTarget: true }
+            { type: 'DESTROY', targetType: 'SELECT_FOLLOWER', targetSlot: 1, requireTarget: true },
+            { type: 'ADD_GRAVEYARD', value: 1 }
         ] }]
     },
     {

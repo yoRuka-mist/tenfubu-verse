@@ -361,9 +361,133 @@
     100% { transform: translateY(var(--drop)) scaleY(1.05); opacity: 0; }
 }
 
+/* ---- ダメージ量に応じた 5 段階の揺れ（v2/battle-ux §2-7: 減衰・初期最大） ---- */
+.bfx-shake-dmg-2 { animation: bfx-shake-dmg-2 160ms linear both; }
+.bfx-shake-dmg-3 { animation: bfx-shake-dmg-3 230ms linear both; }
+.bfx-shake-dmg-4 { animation: bfx-shake-dmg-4 300ms linear both; }
+.bfx-shake-dmg-5 { animation: bfx-shake-dmg-5 380ms linear both; }
+@keyframes bfx-shake-dmg-2 {
+    0%   { transform: translate3d(4px, 0px, 0); }
+    20%  { transform: translate3d(-2.3px, 2.2px, 0); }
+    40%  { transform: translate3d(0.2px, -2.4px, 0); }
+    60%  { transform: translate3d(1.0px, 1.2px, 0); }
+    80%  { transform: translate3d(-0.8px, -0.2px, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+@keyframes bfx-shake-dmg-3 {
+    0%   { transform: translate3d(7px, 0px, 0); }
+    14%  { transform: translate3d(-4.4px, 4.1px, 0); }
+    28%  { transform: translate3d(0.4px, -4.9px, 0); }
+    42%  { transform: translate3d(2.5px, 3.1px, 0); }
+    57%  { transform: translate3d(-2.9px, -0.5px, 0); }
+    71%  { transform: translate3d(1.6px, -1.2px, 0); }
+    85%  { transform: translate3d(-0.3px, 0.9px, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+@keyframes bfx-shake-dmg-4 {
+    0%   { transform: translate3d(11px, 0px, 0); }
+    11%  { transform: translate3d(-7.2px, 6.9px, 0); }
+    22%  { transform: translate3d(0.7px, -8.4px, 0); }
+    33%  { transform: translate3d(4.4px, 5.7px, 0); }
+    44%  { transform: translate3d(-5.8px, -1.0px, 0); }
+    55%  { transform: translate3d(3.9px, -2.8px, 0); }
+    66%  { transform: translate3d(-0.9px, 3.6px, 0); }
+    77%  { transform: translate3d(-1.4px, -2.0px, 0); }
+    88%  { transform: translate3d(1.2px, 0.2px, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+@keyframes bfx-shake-dmg-5 {
+    0%   { transform: translate3d(16px, 0px, 0); }
+    9%   { transform: translate3d(-10.8px, 10.3px, 0); }
+    18%  { transform: translate3d(1.1px, -12.9px, 0); }
+    27%  { transform: translate3d(7.1px, 9.1px, 0); }
+    36%  { transform: translate3d(-9.5px, -1.6px, 0); }
+    45%  { transform: translate3d(7.1px, -5.0px, 0); }
+    54%  { transform: translate3d(-1.9px, 7.1px, 0); }
+    63%  { transform: translate3d(-3.4px, -4.6px, 0); }
+    72%  { transform: translate3d(4.4px, 0.7px, 0); }
+    81%  { transform: translate3d(-2.5px, 1.8px, 0); }
+    90%  { transform: translate3d(0.4px, -1.4px, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+
+/* ---- ダメージ数字（v2/battle-ux §2-7: 明朝太字・2層金縁＋濃い縦グラデーション・赤い光のにじみ無し） ---- */
+.bfx-dmg-num {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    font-family: "Yu Mincho", "游明朝", "Hiragino Mincho ProN", "MS Mincho", serif;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
+    z-index: 6000;
+}
+.bfx-dmg-stroke {
+    display: block;
+    color: transparent;
+    -webkit-text-stroke: var(--stroke, 3.2px) #f6dfae;
+    filter: drop-shadow(0 3px 0 #1a0204) drop-shadow(0 0 2px #000) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.85));
+}
+.bfx-dmg-fill {
+    position: absolute;
+    inset: 0;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+}
+.bfx-dmg-damage .bfx-dmg-stroke {
+    -webkit-text-stroke-color: #f6dfae;
+}
+.bfx-dmg-damage .bfx-dmg-fill {
+    background-image: linear-gradient(180deg, #ff6b57 0%, #d81f24 38%, #8f0b14 72%, #4a0409 100%);
+}
+.bfx-dmg-zero .bfx-dmg-stroke {
+    -webkit-text-stroke-color: #e8f2ff;
+}
+.bfx-dmg-zero .bfx-dmg-fill {
+    background-image: linear-gradient(180deg, #cfe6ff 0%, #5d9be0 40%, #1f4f96 75%, #0c2452 100%);
+}
+.bfx-dmg-heal .bfx-dmg-stroke {
+    -webkit-text-stroke-color: #eafff1;
+}
+.bfx-dmg-heal .bfx-dmg-fill {
+    background-image: linear-gradient(180deg, #b9ffd0 0%, #2fbf71 40%, #0f7a44 75%, #06381f 100%);
+}
+.bfx-dmg-ring {
+    position: absolute;
+    border-radius: 50%;
+    border-style: solid;
+    border-color: #ffd9c8;
+    box-shadow: 0 0 22px #ff4a3a, inset 0 0 18px rgba(255, 90, 60, 0.8);
+    pointer-events: none;
+    z-index: 5990;
+    animation: bfx-dmg-ring 420ms cubic-bezier(.16, 1, .3, 1) both;
+}
+@keyframes bfx-dmg-ring {
+    0%   { opacity: 1; transform: scale(0.5); }
+    100% { opacity: 0; transform: scale(2.6); }
+}
+.bfx-dmg-whiteout {
+    position: fixed;
+    inset: 0;
+    background: #fff;
+    pointer-events: none;
+    z-index: 6100;
+    animation: bfx-dmg-whiteout 140ms ease-out both;
+}
+@keyframes bfx-dmg-whiteout {
+    0%   { opacity: 0.5; }
+    100% { opacity: 0; }
+}
+
 /* ---- 「動きを減らす」設定: 揺れ・閃光を弱め、飛び散りを小さくする ---- */
 @media (prefers-reduced-motion: reduce) {
     .bfx-shake-1, .bfx-shake-2, .bfx-shake-3 { animation: bfx-shake-calm 160ms ease-out both; }
+    .bfx-shake-dmg-2, .bfx-shake-dmg-3, .bfx-shake-dmg-4, .bfx-shake-dmg-5 { animation: none; }
+    .bfx-dmg-ring, .bfx-dmg-whiteout { display: none; }
     .bfx-impact { opacity: .45; }
     .bfx-impact-streak, .bfx-impact-spark { display: none; }
     .bfx-shatter-flash { opacity: .5; animation-name: bfx-fade-out; }

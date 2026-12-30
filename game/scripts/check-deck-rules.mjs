@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 
 const bundle = await build({
     stdin: {
-        contents: "export * from './src/core/engine.ts'; export * from './src/core/cardPool.ts'; export * from './src/core/deckStorage.ts'; export { countsFromList, deckSignature, fitDeckToRules } from './src/ui/deckUtil.ts';",
+        contents: "export * from './src/core/engine.ts'; export * from './src/core/cardPool.ts'; export * from './src/core/cpuDecks.ts'; export * from './src/core/deckStorage.ts'; export { countsFromList, deckSignature, fitDeckToRules } from './src/ui/deckUtil.ts';",
         resolveDir: fileURLToPath(new URL('..', import.meta.url)),
     },
     bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
@@ -14,6 +14,7 @@ const bundle = await build({
 const {
     validateDeck, getDeckLimit, getDefaultDeck, resolveDeckList, initializeGame, MOCK_CARDS, CARD_POOL,
     SENKA_DECK_TEMPLATE, AJA_DECK_TEMPLATE, YORUKA_DECK_TEMPLATE, TSUBUMARU_DECK_TEMPLATE, GENEI_DECK_TEMPLATE,
+    CPU_DECK_TEMPLATES, getCpuDeck,
     listDecks, saveDeck, deleteDeck, getActiveDeck, getActiveDeckId, setActiveDeck,
     DECK_STORAGE_KEY, MAX_DECKS_PER_CLASS,
     countsFromList, deckSignature, fitDeckToRules, takeInvalidActiveDecks,
@@ -349,6 +350,40 @@ try {
         assert.equal(setActiveClass('NOPE'), false); assert.equal(getActiveClass(), 'YORUKA');
         memory.set(ACTIVE_CLASS_KEY, 'junk'); assert.equal(getActiveClass(), 'SENKA', '壊れた値は SENKA');
         memory.clear();
+    }
+
+    // --- CPU 固定デッキ（全5クラス: 40枚・ルール合格・写し返却・種別内訳・initializeGame 反映） ---
+    const CPU_EXPECTED = {
+        AJA: { followers: 37, spells: 3, kinds: 18 },
+        SENKA: { followers: 26, spells: 14, kinds: 18 },
+        TSUBUMARU: { followers: 34, spells: 6, kinds: 16 },
+        GENEI: { followers: 36, spells: 4, kinds: 17 },
+        YORUKA: { followers: 32, spells: 8, kinds: 17 },
+    };
+    for (const cls of CLASSES) {
+        const cpuDeck = getCpuDeck(cls);
+        const res = validateDeck(cls, cpuDeck);
+        assert.deepEqual(res, { ok: true, errors: [] }, `CPU 固定デッキが合格: ${cls} ${res.errors.join(' / ')}`);
+        assert.notEqual(cpuDeck, CPU_DECK_TEMPLATES[cls], `CPU 固定デッキは写しを返す: ${cls}`);
+        assert.notEqual(getCpuDeck(cls), cpuDeck, `CPU 固定デッキは毎回新しい写しを返す: ${cls}`);
+        assert.equal(total(cpuDeck), 40, `CPU 固定デッキは 40 枚: ${cls}`);
+        let followers = 0;
+        let spells = 0;
+        for (const entry of cpuDeck) {
+            const def = MOCK_CARDS.find(c => c.id === entry.cardId);
+            assert.ok(def, `CPU 固定デッキのカード定義あり: ${entry.cardId}`);
+            if (def.type === 'FOLLOWER') followers += entry.count;
+            else if (def.type === 'SPELL') spells += entry.count;
+        }
+        assert.equal(followers, CPU_EXPECTED[cls].followers, `CPU フォロワー枚数: ${cls}`);
+        assert.equal(spells, CPU_EXPECTED[cls].spells, `CPU スペル枚数: ${cls}`);
+        assert.equal(cpuDeck.length, CPU_EXPECTED[cls].kinds, `CPU 種類数: ${cls}`);
+        const cpuState = initializeGame('P', 'SENKA', 'CPU', cls, 777, true, { p2: getCpuDeck(cls) });
+        assert.deepEqual(
+            [...cpuState.players.p2.deck, ...cpuState.players.p2.hand].map(c => c.defId ?? c.id).sort(),
+            cpuDeck.flatMap(e => Array(e.count).fill(e.cardId)).sort(),
+            `initializeGame p2 に CPU 固定デッキが反映: ${cls}`
+        );
     }
 
     // --- 壊れたデータは既定に戻る ---

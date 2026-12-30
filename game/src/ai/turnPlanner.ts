@@ -520,7 +520,7 @@ function leaderEffectValue(p: Player, effId: string, isSelf: boolean): number {
     return 3;
 }
 
-function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false): number {
+function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false, rootTurnCount = state.turnCount): number {
     if (state.winnerId) return state.winnerId === me ? 1_000_000 : -1_000_000;
     const foeId = otherId(me);
     const a = state.players[me];
@@ -536,11 +536,23 @@ function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false):
     // 相手ターン開始の 1 ドロー分は afterEndTurn では全員共通なので手札評価の差には響かない
     v += Math.min(a.hand.length, 8) * 2.15 - Math.min(b.hand.length, 8) * 2.15;
 
-    // 進化権・超進化権の温存価値（手札に超進化トリガー／無敵持ちがいれば SEP を重く評価）
-    const hasHighValueSuper = a.hand.some(c =>
-        c.immuneOnSuperEvolve || c.triggers?.some(t => t.trigger === 'SUPER_EVOLVE')
+    // 進化権・超進化権の温存価値（逓減テーブル＋バニラ純増超え。1枚につき1カテゴリのみ数え、場も重み付けしてプレイ崖を防止）
+    const isSuperPayoff = (c: Card | BoardCard): boolean =>
+        !!c.immuneOnSuperEvolve || !!c.triggers?.some(t => t.trigger === 'SUPER_EVOLVE');
+    const isEvolvePayoff = (c: Card | BoardCard): boolean =>
+        !isSuperPayoff(c) && !!c.triggers?.some(t => t.trigger === 'EVOLVE');
+    const boardWeight = afterEndTurn ? 0.5 : 1.0;
+    const superPayoffs = a.hand.filter(isSuperPayoff).length + mine.filter(c => !c.hasEvolved && isSuperPayoff(c)).length * boardWeight;
+    const evolvePayoffs = a.hand.filter(isEvolvePayoff).length + mine.filter(c => !c.hasEvolved && isEvolvePayoff(c)).length * boardWeight;
+    const EP_RESERVE = [0, 5.6, 10.6];
+    const SEP_RESERVE = [0, 8.4, 16.0];
+    const evoDecay = rootTurnCount >= 10 ? 0.90 : 1.0;
+    const epLeft = Math.max(0, Math.min(2, 2 - a.evolutionsUsed));
+    const sepLeft = Math.max(0, Math.min(2, a.sep));
+    v += evoDecay * (
+        EP_RESERVE[epLeft] + Math.min(epLeft, evolvePayoffs) * 0.9 +
+        SEP_RESERVE[sepLeft] + Math.min(sepLeft, superPayoffs) * 2.2
     );
-    v += Math.max(0, 2 - a.evolutionsUsed) * 2.6 + a.sep * (hasHighValueSuper ? 5.2 : 4.2);
 
     // リーダー効果
     v += sum(a.leaderEffects ?? [], e => leaderEffectValue(a, e.id, true));
@@ -591,10 +603,24 @@ function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false):
     return v;
 }
 
-function evaluateEndOfTurn(state: GameState, me: 'p1' | 'p2'): number {
+function evaluateEndOfTurn(state: GameState, me: 'p1' | 'p2', rootTurnCount = state.turnCount): number {
     if (state.winnerId) return state.winnerId === me ? 1_000_000 : -1_000_000;
     const ended = drainEffects(gameReducer(state, { type: 'END_TURN', playerId: me }));
-    return evaluateState(ended, me, true);
+    return evaluateState(ended, me, true, rootTurnCount);
+}
+
+type EvolvedRef = { instanceId: string; useSep: boolean };
+
+/** 探索途中（beamScore 専用）の未消化進化攻撃ポテンシャル。rawScore / endScore には絶対に含めない */
+function pendingEvolveAttackBonus(state: GameState, me: 'p1' | 'p2', evolvedThisTurn?: EvolvedRef): number {
+    if (!evolvedThisTurn) return 0;
+    const foeId = otherId(me);
+    const c = state.players[me].board.find(x => x?.instanceId === evolvedThisTurn.instanceId);
+    if (!c || !c.canAttack || !hasAttacksLeft(c)) return 0;
+    const canHitLeader = canFollowerAttackTarget(state, me, c, true, -1);
+    const canHitFoe = !canHitLeader && state.players[foeId].board.some((t, i) => !!t && canFollowerAttackTarget(state, me, c, false, i));
+    if (!canHitLeader && !canHitFoe) return 0;
+    return evolvedThisTurn.useSep ? 3.6 : 2.4;
 }
 
 function targetOptions(
@@ -757,20 +783,41 @@ function generateLegalMoves(state: GameState, me: 'p1' | 'p2'): SearchMove[] {
 interface BeamNode {
     state: GameState;
     steps: PlannedStep[];
-    score: number;
+    rawScore: number;
+    beamScore: number;
     endScore: number;
     hasRandomStep: boolean;
+    evolvedThisTurn?: EvolvedRef;
     key: string;
 }
 
-const compareScorePreferDet = (x: BeamNode, y: BeamNode): number => {
-    const diff = y.score - x.score;
+const compareBeamPreferDet = (x: BeamNode, y: BeamNode): number => {
+    const diff = y.beamScore - x.beamScore;
     return Math.abs(diff) > 1e-9 ? diff : Number(x.hasRandomStep) - Number(y.hasRandomStep);
 };
 
+const compareRawPreferDet = (x: BeamNode, y: BeamNode): number => {
+    const diff = y.rawScore - x.rawScore;
+    return Math.abs(diff) > 1e-9 ? diff : Number(x.hasRandomStep) - Number(y.hasRandomStep);
+};
+
+function ensureEvolvedSlot(chosen: BeamNode[], candidates: BeamNode[], replaceIdx: number): void {
+    if (chosen.length === 0 || chosen.some(n => n.beamScore > n.rawScore)) return;
+    const used = new Set(chosen.map(n => n.key));
+    const bestEvo = candidates
+        .filter(n => n.beamScore > n.rawScore && !used.has(n.key))
+        .sort(compareBeamPreferDet)[0];
+    if (!bestEvo) return;
+    const idx = Math.max(0, Math.min(chosen.length - 1, replaceIdx));
+    chosen[idx] = bestEvo;
+}
+
 function pickDiverseBeam(candidates: BeamNode[], width: number, me: 'p1' | 'p2', root: GameState, isHard: boolean): BeamNode[] {
     if (!isHard || candidates.length <= width) {
-        return candidates.sort(compareScorePreferDet).slice(0, width);
+        const sorted = [...candidates].sort(compareBeamPreferDet);
+        const chosen = sorted.slice(0, width);
+        if (candidates.length > width) ensureEvolvedSlot(chosen, sorted, chosen.length - 1);
+        return chosen;
     }
     const foeId = otherId(me);
     const rootFoeHp = root.players[foeId].hp;
@@ -792,9 +839,12 @@ function pickDiverseBeam(candidates: BeamNode[], width: number, me: 'p1' | 'p2',
         }
     };
 
-    const byOverall = [...candidates].sort(compareScorePreferDet);
-    // 総合 8 枠
+    const byOverall = [...candidates].sort(compareBeamPreferDet);
+    // 総合 8 枠（有効な進化後未消化攻撃がある場合は最低 1 枠確保）
     take(byOverall, Math.min(8, width));
+    ensureEvolvedSlot(chosen, byOverall, chosen.length - 1);
+    used.clear();
+    for (const n of chosen) used.add(n.key);
 
     // 即時打点・守護突破 2 枠
     const byPressure = [...candidates]
@@ -802,7 +852,7 @@ function pickDiverseBeam(candidates: BeamNode[], width: number, me: 'p1' | 'p2',
         .sort((x, y) => {
             const dx = (rootFoeHp - x.state.players[foeId].hp) * 3 - x.state.players[foeId].board.filter(c => c && hasPassive(c, 'WARD')).length * 6;
             const dy = (rootFoeHp - y.state.players[foeId].hp) * 3 - y.state.players[foeId].board.filter(c => c && hasPassive(c, 'WARD')).length * 6;
-            return dy - dx || compareScorePreferDet(x, y);
+            return dy - dx || compareBeamPreferDet(x, y);
         });
     take(byPressure, 2);
 
@@ -812,7 +862,7 @@ function pickDiverseBeam(candidates: BeamNode[], width: number, me: 'p1' | 'p2',
         .sort((x, y) => {
             const cx = (x.state.players[me].comboCount ?? 0) * 4 + x.state.players[me].pp;
             const cy = (y.state.players[me].comboCount ?? 0) * 4 + y.state.players[me].pp;
-            return cy - cx || compareScorePreferDet(x, y);
+            return cy - cx || compareBeamPreferDet(x, y);
         });
     take(byCombo, 2);
 
@@ -825,7 +875,7 @@ function pickDiverseBeam(candidates: BeamNode[], width: number, me: 'p1' | 'p2',
         .sort((x, y) => {
             const bx = ((x.state.players[me].hamuchanSummonedCount ?? 0) - rootHam) * 10 + (rootBoardLen >= 5 ? (5 - x.state.players[me].board.filter(Boolean).length) * 6 : 0);
             const by = ((y.state.players[me].hamuchanSummonedCount ?? 0) - rootHam) * 10 + (rootBoardLen >= 5 ? (5 - y.state.players[me].board.filter(Boolean).length) * 6 : 0);
-            return by - bx || compareScorePreferDet(x, y);
+            return by - bx || compareBeamPreferDet(x, y);
         });
     take(byBoardOrHam, 2);
 
@@ -954,7 +1004,15 @@ function initReevalPhase(ctx: SearchContext): void {
     const picked: BeamNode[] = [];
     const seenSig = new Set<string>();
     for (const c of ranked) {
-        const sig = JSON.stringify(c.steps.map(s => s.move.type + (s.move.type === 'PLAY_CARD' ? s.move.defId : s.move.type === 'ATTACK' ? String(s.move.targetIsLeader) : '')));
+        const sig = JSON.stringify(c.steps.map(s =>
+            s.move.type === 'PLAY_CARD'
+                ? `P:${s.move.defId}`
+                : s.move.type === 'EVOLVE'
+                    ? `E:${s.move.followerDefId}:${s.move.useSep ? 'S' : 'N'}`
+                    : s.move.type === 'ATTACK'
+                        ? `A:${s.move.targetIsLeader}`
+                        : s.move.type
+        ));
         if (seenSig.has(sig)) continue;
         seenSig.add(sig);
         picked.push(c);
@@ -997,12 +1055,13 @@ function createSearchContext(real: GameState, opts: PlanOptions): SearchContext 
     const random = createRNG(seed);
     const root = sanitizeStateForSearch(real, me, random);
     const rootKey = computeExpectedKey(root, me);
-    const rootScore = evaluateState(root, me);
-    const rootEndScore = evaluateEndOfTurn(root, me);
+    const rootScore = evaluateState(root, me, false, root.turnCount);
+    const rootEndScore = evaluateEndOfTurn(root, me, root.turnCount);
     const rootNode: BeamNode = {
         state: root,
         steps: [],
-        score: rootScore,
+        rawScore: rootScore,
+        beamScore: rootScore,
         endScore: rootEndScore,
         hasRandomStep: false,
         key: rootKey,
@@ -1058,7 +1117,8 @@ function recordCandidate(ctx: SearchContext, node: BeamNode): void {
 }
 
 function prepareFlushQueue(ctx: SearchContext, finishAfter: boolean): void {
-    const ranked = [...ctx.nextLevel].sort(compareScorePreferDet);
+    // 終了時評価の候補選別は純粋な rawScore 基準（未消化進化攻撃ポテンシャルによる温存枝の押し出しを防止）
+    const ranked = [...ctx.nextLevel].sort(compareRawPreferDet);
     const evalTopCount = ctx.isHard ? 6 : 4;
     const queue: BeamNode[] = [];
     let extraEndTurn = 0;
@@ -1153,7 +1213,7 @@ function stepSearchSlice(ctx: SearchContext, sliceDeadlineMs: number): void {
                 }
                 continue;
             }
-            const s = evaluateEndOfTurn(r.curState, ctx.me);
+            const s = evaluateEndOfTurn(r.curState, ctx.me, ctx.root.turnCount);
             r.trialTotal += s >= 999_000 ? s * 0.999 : s;
             r.trialRuns++;
             r.trialIdx++;
@@ -1168,7 +1228,7 @@ function stepSearchSlice(ctx: SearchContext, sliceDeadlineMs: number): void {
         if (ctx.flushQueue !== null) {
             if (ctx.flushIdx < ctx.flushQueue.length) {
                 const cand = ctx.flushQueue[ctx.flushIdx++];
-                cand.endScore = evaluateEndOfTurn(cand.state, ctx.me);
+                cand.endScore = evaluateEndOfTurn(cand.state, ctx.me, ctx.root.turnCount);
                 recordCandidate(ctx, cand);
                 continue;
             }
@@ -1217,13 +1277,17 @@ function stepSearchSlice(ctx: SearchContext, sliceDeadlineMs: number): void {
         const sm = ctx.movesCache[ctx.moveIdx++];
         let cur = parent.state;
         const addedSteps: PlannedStep[] = [];
+        let evolvedThisTurn = parent.evolvedThisTurn;
         let ok = true;
         resetSimulationRandomFlag();
         for (const action of sm.actions) {
             const next = applyMove(cur, ctx.me, action);
             if (!next) { ok = false; break; }
+            if (action.type === 'EVOLVE') {
+                evolvedThisTurn = { instanceId: action.followerInstanceId, useSep: action.useSep };
+            }
             const k = computeExpectedKey(next, ctx.me);
-            const sc = evaluateState(next, ctx.me);
+            const sc = evaluateState(next, ctx.me, false, ctx.root.turnCount);
             const spawned = captureSpawned(cur, next, ctx.me);
             addedSteps.push({ move: action, expectedKey: k, score: sc, ...spawned });
             cur = next;
@@ -1239,14 +1303,17 @@ function stepSearchSlice(ctx: SearchContext, sliceDeadlineMs: number): void {
         if (prevRandom !== undefined && (!prevRandom || hasRandomStep)) continue;
         ctx.seen.set(finalKey, hasRandomStep);
 
-        const rawScore = evaluateState(cur, ctx.me);
+        const rawScore = evaluateState(cur, ctx.me, false, ctx.root.turnCount);
+        const beamScore = cur.winnerId ? rawScore : rawScore + pendingEvolveAttackBonus(cur, ctx.me, evolvedThisTurn);
         const endScore = cur.winnerId ? (cur.winnerId === ctx.me ? 1_000_000 - (ctx.depth + 1) * 10 : -1_000_000) : rawScore;
         const node: BeamNode = {
             state: cur,
             steps: [...parent.steps, ...addedSteps],
-            score: rawScore,
+            rawScore,
+            beamScore,
             endScore,
             hasRandomStep,
+            evolvedThisTurn,
             key: finalKey,
         };
 

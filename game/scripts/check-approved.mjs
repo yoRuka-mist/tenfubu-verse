@@ -47,6 +47,7 @@ try {
     assert.equal(getCardDefinition('s_michizure_onibi').type, 'SPELL');
     assert.equal(getCardDefinition('s_michizure_onibi').attackEffectType, 'FIRE');
     assert.equal(getCardDefinition('s_michizure_onibi').imageUrl, '/cards/michizure_onibi.png');
+    assert.ok(getCardDefinition('s_michizure_onibi').description.includes('その後、自分の墓地を1増やす。'), '鬼火の説明文に墓地+1を含む');
     assert.ok(!MOCK_CARDS.some(c => c.id.startsWith('x1_') || ['挟み撃ち','いけっ、ハムチャン！','身を切る一閃'].includes(c.name)));
     assert.equal(getDeckLimit('s_knuckle_four','SENKA'),1);
     for (const choice of [undefined, null, 0, 1.5, 3, '2']) {
@@ -399,6 +400,7 @@ try {
         assert.equal(st.players.p1.pp, 8);
         assert.equal(st.players.p1.board.filter(Boolean).length, 0, '味方を破壊');
         assert.equal(st.players.p2.board.filter(Boolean).length, 0, '相手を破壊');
+        assert.equal(st.players.p1.graveyard.length, 3, 'スペル自身+破壊味方+墓地追加で+3');
         // 味方が破壊耐性なら生存し相手は破壊
         st = setup();
         const myGod = unit('c_god_aja'); myGod.immuneToEffects = true;
@@ -406,19 +408,24 @@ try {
         st = play(st, 's_michizure_onibi', { targetIds: [myGod.instanceId, st.players.p2.board[0].instanceId] });
         assert.equal(st.players.p1.board.filter(Boolean).length, 1, '耐性味方は生存');
         assert.equal(st.players.p2.board.filter(Boolean).length, 0, '相手は破壊');
-        // 両者刹那: 味方破壊→相手破壊→味方ラストワード→相手ラストワードの順で、味方のデバフは別相手へ
+        assert.equal(st.players.p1.graveyard.length, 2, '味方耐性生存時はスペル自身+墓地追加で+2');
+        // 両者刹那: 味方破壊→相手破壊→自分の墓地+1→味方ラストワード→相手ラストワードの順で、味方のデバフは別相手へ
         st = setup();
         const mySet = unit('c_setsuna'); const foeSet = unit('c_setsuna'); const foeKeep = unit('c_masasan');
         st.players.p1.board = [mySet]; st.players.p2.board = [foeSet, foeKeep];
         const cardS = hand('s_michizure_onibi'); st.players.p1.hand = [cardS];
         let q = gameReducer(st, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: cardS.instanceId, targetIds: [mySet.instanceId, foeSet.instanceId] } });
-        assert.equal(q.pendingEffects.length, 2);
+        assert.equal(q.pendingEffects.length, 3);
         q = gameReducer(q, { type: 'RESOLVE_EFFECT', playerId: 'p1', payload: {} }); // 味方刹那破壊
         assert.equal(q.pendingEffects[0].effect.type, 'DESTROY', '2番目は相手破壊');
         q = gameReducer(q, { type: 'RESOLVE_EFFECT', playerId: 'p1', payload: {} }); // 相手刹那破壊
+        assert.equal(q.pendingEffects[0].effect.type, 'ADD_GRAVEYARD', '3番目は自分の墓地+1');
+        q = gameReducer(q, { type: 'RESOLVE_EFFECT', playerId: 'p1', payload: {} }); // 自分の墓地+1
+        assert.equal(q.players.p1.graveyard.length, 3, 'ラストワード前はスペル自身+破壊味方+鬼火墓地追加で+3');
         assert.equal(q.pendingEffects[0].sourcePlayerId, 'p1', '先に味方ラストワード');
         assert.equal(q.pendingEffects[0].effect.type, 'BUFF_STATS');
         q = drain(q);
+        assert.equal(q.players.p1.graveyard.length, 5, '両者刹那のラストワード(+2)後は自分の墓地+5');
         assert.equal(q.players.p2.board.find(c => c?.instanceId === foeKeep.instanceId).currentAttack, foeKeep.attack - 1, '味方刹那のデバフが生存相手に入る');
         assert.ok((q.statFxEvents ?? []).some(e => e.reason === 'BUFF_STATS' && e.targetPid === 'p2' && e.targetInstanceId === foeKeep.instanceId && e.atkDelta === -1 && e.hpDelta === 0), '鬼火後の刹那デバフ statFxEvent');
     }

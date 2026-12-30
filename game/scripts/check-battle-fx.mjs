@@ -3,7 +3,17 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { BATTLE_SE, MAX_VOICES, SAME_FILE_GAP_MS, SAME_FILE_MAX, SE_GAIN, admitVoice, seFile, seEnvelope } from '../src/audio/se.ts';
-import { ATTACK_FX_LIMIT_MS, hitTier, planAttack, shakeTier, shardPolygons } from '../src/components/battleFxMotion.ts';
+import {
+    ATTACK_FX_LIMIT_MS,
+    DAMAGE_TIERS,
+    damageFontPx,
+    damageShakeTier,
+    damageTier,
+    hitTier,
+    planAttack,
+    shakeTier,
+    shardPolygons,
+} from '../src/components/battleFxMotion.ts';
 
 // --- 効果音 ---
 assert.equal(seEnvelope(undefined, 8.2), undefined);
@@ -61,8 +71,21 @@ for (const power of [0, 1, 2, 3, 5, 6, 12]) {
 assert.ok(planAttack(hitTier(1), false).stop < planAttack(hitTier(4), false).stop);
 assert.ok(planAttack(hitTier(4), false).stop < planAttack(hitTier(8), false).stop);
 assert.deepEqual([0, 2, 3, 5, 6, 20].map(hitTier), [1, 1, 2, 2, 3, 3]);
-// 画面の揺れはダメージ量で 3 段階
+// 画面の揺れはダメージ量で 3 段階（既存）
 assert.deepEqual([1, 2, 3, 5, 6, 20].map(shakeTier), [1, 1, 2, 2, 3, 3]);
+
+// --- ダメージ数字の 5 段階（v2/battle-ux §2-7） ---
+assert.deepEqual([1, 2, 3, 4, 5, 7, 8, 11, 12, 20].map(damageTier), [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+assert.deepEqual(DAMAGE_TIERS.map(t => t.px), [50, 62, 78, 98, 122]);
+assert.deepEqual(DAMAGE_TIERS.map(t => t.ring), [false, false, false, true, true]);
+assert.deepEqual(DAMAGE_TIERS.map(t => t.whiteout), [false, false, false, false, true]);
+assert.deepEqual([0, 1, 2, 3, 4, 5, 8, 12].map(v => damageShakeTier(v, false)), [0, 0, 0, 2, 2, 3, 4, 5]);
+assert.deepEqual([0, 1, 2, 3, 5, 8, 11, 12].map(v => damageShakeTier(v, true)), [0, 2, 2, 3, 4, 5, 5, 5]);
+assert.deepEqual([1, 3, 5, 8, 12].map(v => damageFontPx(v, 1.25)), [50, 62, 78, 98, 122]);
+assert.deepEqual([1, 3, 5, 8, 12].map(v => damageFontPx(v, 1.5)), [60, 74, 94, 118, 146]);
+assert.equal(damageFontPx(1, 0.5417), 24, 'モバイル横でも1段は24pxを下回らない');
+assert.equal(damageFontPx(3, 1.25, 'heal'), 62, '回復は2段サイズ基準');
+assert.equal(damageFontPx(0, 1.25, 'zero'), 62, '無効化0は2段サイズ基準');
 
 // --- 破壊の破片 ---
 for (const seed of [1, 2, 3, 99]) {

@@ -38,7 +38,7 @@ try {
         spectatorView, SpectatorFxQueue,
     } = E;
 
-    assert.equal(PROTOCOL_VERSION, 7, 'PROTOCOL_VERSION must be 7');
+    assert.equal(PROTOCOL_VERSION, 8, 'PROTOCOL_VERSION must be 8');
 
     let seqId = 0;
     const wire = v => unpack(pack(v));
@@ -112,6 +112,10 @@ try {
         applyBoth(p, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: onibi.instanceId, targetIds: [mySet.instanceId, foeSet.instanceId] } });
         assert.equal(p.host.players.p1.board.filter(Boolean).length, 0);
         assert.equal(p.host.players.p2.board.filter(Boolean).length, 1);
+        assert.equal(p.host.players.p1.graveyard.length, 5, 'host p1 graveyard +5 (spell+ally+onibi+setsuna LW2)');
+        assert.equal(p.guest.players.p1.graveyard.length, 5, 'guest p1 graveyard +5 (spell+ally+onibi+setsuna LW2)');
+        assert.equal(p.host.players.p2.graveyard.length, 3, 'host p2 graveyard +3 (foe+setsuna LW2)');
+        assert.equal(p.guest.players.p2.graveyard.length, 3, 'guest p2 graveyard +3 (foe+setsuna LW2)');
         assert.equal(p.host.players.p2.board[0].currentAttack, foeKeep.attack - 1);
         assert.ok((p.host.statFxEvents ?? []).some(e => e.atkDelta === -1 && e.targetInstanceId === foeKeep.instanceId));
     }

@@ -226,7 +226,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
     const startCpu = (difficulty: AIDifficulty) => {
         writeStored(CPU_CONFIRMED_KEY, deckKey);
-        const opponent = cpuOpponent === 'RANDOM' ? CLASS_ORDER[Math.floor(Math.random() * CLASS_ORDER.length)] : cpuOpponent;
+        const opponent = cpuOpponent === 'RANDOM' ? undefined : cpuOpponent;
         onStartConfig('CPU', undefined, activeClass, difficulty, opponent);
     };
     // CPU 戦は押すとすぐ始まる。初回と、デッキを変えた直後だけ確認を出す

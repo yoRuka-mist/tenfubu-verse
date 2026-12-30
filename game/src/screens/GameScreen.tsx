@@ -6,6 +6,7 @@ import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, 
 import { tagLabel } from '../core/cardPool';
 import { allyEnemyDestroyTradeValue, canConfirmSelection, canHitsKillLeader, canSkipSelection, isSelectionFull, pickCpuTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
 import { getActiveDeck } from '../core/deckStorage';
+import { getCpuDeck } from '../core/cpuDecks';
 import { calculateMatchCoinReward, getEquippedFrame, sanitizeFrameId, type LeaderCosmeticsData, type LeaderFrameId } from '../core/leaderFrames';
 import { awardMatchCoins, createMatchRewardId, loadLocalCosmetics, queueLocalMatchReward, subscribeCosmetics } from '../core/leaderFrameStorage';
 import { PROTOCOL_VERSION, type NetworkMessage } from '../network/types';
@@ -34,10 +35,10 @@ import { createMatchRecordId, getClassRating, updateRatingAfterMatch, saveMatchR
 import { getCurrentUser } from '../firebase/auth';
 import { buildRoomMatchRecordParams } from '../core/matchAnalytics';
 import { BATTLE_SE, playSe, preloadSe } from '../audio/se';
-import { CardShatter, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
+import { CardShatter, DamageNumber, DamageWhiteout, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
 import { AttackFxSprite, warmAttackFx } from '../components/AttackFxSprite';
 import { attackFxOf, fxDef, fxDurationMs, fxFromWire, wireFx, type AttackFxId } from '../fx/attackFx';
-import { type HitTier, animateFlash, animateHit, animateLeaderHit, animateLunge, hitTier, planAttack, raiseDuring, shakeTier } from '../components/battleFxMotion';
+import { DAMAGE_SLAM_IN_MS, DAMAGE_TIERS, type DamageKind, type DamageTier, type HitTier, animateFlash, animateHit, animateLeaderHit, animateLunge, damageShakeTier, damageTierSpec, hitTier, planAttack, raiseDuring, reducedMotion, shakeTier } from '../components/battleFxMotion';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
 const getAssetUrl = (path: string): string => {
@@ -562,61 +563,6 @@ const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1, sizeMu
     );
 };
 
-
-// --- Floating Damage Text ---
-const DamageText = ({ value, x, y, color, onComplete, scale = 1 }: { value: string | number, x: number, y: number, color?: string, onComplete: () => void, scale?: number }) => {
-    React.useEffect(() => {
-        const timer = setTimeout(onComplete, 1200);
-        return () => clearTimeout(timer);
-    }, [onComplete]);
-
-    const isHealing = color === '#48bb78'; // Green = healing
-    const displayColor = color || '#e53e3e';
-
-    // Create gradient colors for text
-    const gradientColors = isHealing
-        ? 'linear-gradient(180deg, #68d391 0%, #38a169 50%, #276749 100%)'
-        : 'linear-gradient(180deg, #fc8181 0%, #e53e3e 50%, #c53030 100%)';
-
-    return (
-        <div style={{
-            position: 'absolute', left: x, top: y,
-            transform: 'translate(-50%, -50%)',
-            pointerEvents: 'none', zIndex: 6000,
-            fontSize: `${4 * scale}rem`,
-            fontWeight: '900',
-            fontFamily: '"Impact", "Arial Black", sans-serif',
-            letterSpacing: `${-2 * scale}px`,
-            background: gradientColors,
-            WebkitBackgroundClip: 'text',
-            WebkitTextFillColor: 'transparent',
-            backgroundClip: 'text',
-            filter: `drop-shadow(0 0 ${8 * scale}px ${displayColor}) drop-shadow(0 ${2 * scale}px ${4 * scale}px rgba(0,0,0,0.8))`,
-            animation: 'floatUp 1.2s ease-out forwards'
-        }}>
-            {value}
-            <style>{`
-                @keyframes floatUp {
-                    0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0; animation-timing-function: cubic-bezier(.1, .9, .2, 1); }
-                    6% { transform: translate(-50%, -62%) scale(2.3); opacity: 1; animation-timing-function: ease-in-out; }
-                    14% { transform: translate(-50%, -60%) scale(1.15); opacity: 1; animation-timing-function: ease-in-out; }
-                    21% { transform: translate(-50%, -62%) scale(1.5); opacity: 1; animation-timing-function: ease-out; }
-                    28% { transform: translate(-50%, -62%) scale(1.35); opacity: 1; animation-timing-function: linear; }
-                    55% { transform: translate(-50%, -68%) scale(1.35); opacity: 1; animation-timing-function: cubic-bezier(.5, 0, .9, .5); }
-                    100% { transform: translate(-50%, -190%) scale(1); opacity: 0; }
-                }
-                @media (prefers-reduced-motion: reduce) {
-                    @keyframes floatUp {
-                        0% { transform: translate(-50%, -60%) scale(1.3); opacity: 0; }
-                        10% { transform: translate(-50%, -60%) scale(1.3); opacity: 1; }
-                        70% { transform: translate(-50%, -60%) scale(1.3); opacity: 1; }
-                        100% { transform: translate(-50%, -80%) scale(1.2); opacity: 0; }
-                    }
-                }
-            `}</style>
-        </div>
-    );
-};
 
 // --- Sparkle Particle System for Spells (CSS based) ---
 const SparkleBurst = ({ x, y }: { x: number, y: number }) => {
@@ -2813,14 +2759,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         networkConnected
     });
 
-    // CPU対戦時は相手クラスを決定
-    // For online play, use propOpponentClass if provided
-    // CPUは自分のクラスと重複しない3クラス（SENKA, AJA, YORUKA）からランダム選択
-    const opponentClass: ClassType = propOpponentClass || (() => {
+    // CPU対戦時は相手クラスを決定（ランダム時は全5クラスから等確率・同クラス対戦可。レンダリング毎の再抽選を防ぐためメモ化）
+    const opponentClass: ClassType = React.useMemo(() => {
+        if (propOpponentClass) return propOpponentClass;
         const allClasses: ClassType[] = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'];
-        const availableClasses = allClasses.filter(c => c !== playerClass);
-        return availableClasses[Math.floor(Math.random() * availableClasses.length)];
-    })();
+        return allClasses[Math.floor(Math.random() * allClasses.length)];
+    }, [propOpponentClass]);
 
     // Game state initialization
     // HOST initializes the game, JOIN waits for INIT_GAME message
@@ -2841,9 +2785,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             return initializeGame(opponentDefaultName, opponentClass, playerName, playerClass);
         }
         // HOST or CPU: Initialize normally (HOST is p1)
-        // 自分は使うデッキ、相手（AI・まだデッキの届かないゲスト）は既定のデッキ
+        // 自分は使うデッキ、CPU は専用固定デッキ、まだデッキの届かないオンライン相手は既定のデッキ
         const opener = openerRef.current!;
-        return initializeGame(playerName, playerClass, opponentDefaultName, opponentClass, opener.seed, opener.p1First, { p1: getActiveDeck(playerClass) });
+        return initializeGame(playerName, playerClass, opponentDefaultName, opponentClass, opener.seed, opener.p1First, {
+            p1: getActiveDeck(playerClass),
+            p2: opponentType === 'CPU' ? getCpuDeck(opponentClass) : undefined,
+        });
     });
     // 観戦者は写しの反映（SYNC_STATE）だけ。それ以外は捨てて記録する（対戦する側は reducer の dispatch そのまま）
     const dispatch = React.useMemo<typeof reducerDispatch>(() => !isSpectator ? reducerDispatch : action => {
@@ -3631,7 +3578,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             const rect = el.getBoundingClientRect();
                             const x = rect.left + rect.width / 2;
                             const y = rect.top + rect.height / 2;
-                            setDamageNumbers(prev => [...prev, { id: Date.now() + Math.random(), value: 0, x, y, color: '#e53e3e' }]);
+                            setDamageNumbers(prev => [...prev, { id: Date.now() + Math.random(), value: 0, amount: 0, x, y, kind: 'zero' }]);
                         }
                     }
                 }
@@ -4319,7 +4266,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     }, [isHandExpanded, sfx]);
 
     // --- Board Stability Helper ---
-    const [shake, setShake] = React.useState<0 | HitTier>(0); // 画面の揺れ（0 = なし / 1〜3 = 強さ）
+    const [shake, setShake] = React.useState<{ cls: string; strength: number } | null>(null); // 画面の揺れ（既存3段階・ダメージ5段階）
 
     const [targetingState, setTargetingState] = React.useState<{
         type: 'PLAY' | 'EVOLVE';
@@ -4346,7 +4293,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const playerLeaderRef = React.useRef<HTMLDivElement>(null);
 
     // --- Damage Tracking Logic ---
-    const [damageNumbers, setDamageNumbers] = React.useState<{ id: number, value: string | number, x: number, y: number, color?: string }[]>([]);
+    const [damageNumbers, setDamageNumbers] = React.useState<{ id: number, value: string | number, amount: number, x: number, y: number, kind: DamageKind }[]>([]);
+    const [damageWhiteouts, setDamageWhiteouts] = React.useState<number[]>([]);
 
     // --- Battle Statistics Tracking ---
     const prevLeaderHPRef = React.useRef<{ player: number, opponent: number }>({ player: 20, opponent: 20 });
@@ -4613,11 +4561,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 } else if (current.effect.targetType === 'OPPONENT' || current.targetId === ENEMY_LEADER_TARGET_ID) {
                     // OPPONENT or SELECT_ENEMY_OR_LEADER targeting enemy leader - play effect on leader
                     playEffectWithSync(effectType, targetPid, -1); // -1 indicates leader
-                    triggerShake();
                 } else if (current.effect.targetType === 'SELF') {
                     // 自分のリーダーへのダメージ（ユウリ-NT・まささん・ツカサ）
                     playEffectWithSync(effectType, current.sourcePlayerId, -1);
-                    triggerShake();
                 } else if (current.targetId) {
                     // 実際の盤面から既に消滅している対象（1発目で倒れた相手等）には演出も待ち時間も挟まず即解決する
                     const liveTarget = gameState.players[targetPid].board.some(c => c?.instanceId === current.targetId);
@@ -4898,7 +4844,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         const prevPlayers = prevPlayersRef.current;
         const currentPlayers = gameState.players;
         // at = 出してよい時刻（攻撃の演出中は当たりの瞬間）。leaderPid / instanceId = 誰の数字か
-        let newDamages: { id: number, value: number | string, x: number, y: number, color?: string, at?: number, leaderPid?: string, instanceId?: string }[] = [];
+        let newDamages: { id: number, value: number | string, amount: number, x: number, y: number, kind: DamageKind, at?: number, leaderPid?: string, instanceId?: string }[] = [];
         const leaderAt = (pid: string) => leaderHpHoldRef.current[pid]?.until;
         const cardAt = (instanceId: string) => fxHoldsRef.current.get(instanceId)?.stats;
 
@@ -4912,7 +4858,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const curr = currentPlayers[pid];
             const prev = prevPlayers[pid];
 
-            // 1. Leader Damage
+            // 1. Leader Damage / Heal / Shield Nullify
             if (prev && curr.hp < prev.hp) {
                 const diff = prev.hp - curr.hp;
                 const isMe = pid === currentPlayerId;
@@ -4923,9 +4869,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     newDamages.push({
                         id: Date.now() + Math.random(),
                         value: diff,
+                        amount: diff,
                         x: coords.x,
                         y: coords.y,
-                        color: '#e53e3e', // Red for Damage
+                        kind: 'damage',
                         at: leaderAt(pid),
                         leaderPid: pid
                     });
@@ -4939,9 +4886,26 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     newDamages.push({
                         id: Date.now() + Math.random(),
                         value: '+' + diff,
+                        amount: diff,
                         x: coords.x,
                         y: coords.y,
-                        color: '#48bb78', // Green for Heal
+                        kind: 'heal',
+                        leaderPid: pid
+                    });
+                }
+            } else if (prev && prev.leaderDamageShield && !curr.leaderDamageShield) {
+                const isMe = pid === currentPlayerId;
+                const ref = isMe ? playerLeaderRef.current : opponentLeaderRef.current;
+                if (ref) {
+                    const coords = getScreenCoordsFromElement(ref);
+                    newDamages.push({
+                        id: Date.now() + Math.random(),
+                        value: 0,
+                        amount: 0,
+                        x: coords.x,
+                        y: coords.y,
+                        kind: 'zero',
+                        at: leaderAt(pid),
                         leaderPid: pid
                     });
                 }
@@ -4973,7 +4937,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 setHpSuppressedRef.current.delete(prevCard.instanceId);
                             } else {
                                 const damage = prevCard.currentHealth - currCard.currentHealth;
-                                newDamages.push({ id: Date.now() + Math.random(), value: damage, x: coords.x, y: coords.y, color: '#e53e3e', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
+                                newDamages.push({ id: Date.now() + Math.random(), value: damage, amount: damage, x: coords.x, y: coords.y, kind: 'damage', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
                             }
                         } else if (currCard.currentHealth > prevCard.currentHealth) {
                             // Heal - but skip if this is from evolution (hasEvolved changed to true)
@@ -4982,7 +4946,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             const isBuff = currCard.currentAttack !== prevCard.currentAttack || currCard.maxHealth !== prevCard.maxHealth;
                             if (!isEvolution && !isBuff) {
                                 const heal = currCard.currentHealth - prevCard.currentHealth;
-                                newDamages.push({ id: Date.now() + Math.random(), value: '+' + heal, x: coords.x, y: coords.y, color: '#48bb78' });
+                                newDamages.push({ id: Date.now() + Math.random(), value: '+' + heal, amount: heal, x: coords.x, y: coords.y, kind: 'heal' });
                             }
                         } else if (currCard.currentHealth === prevCard.currentHealth) {
                             // HP unchanged - check if barrier was consumed or if card has damage immunity
@@ -4990,7 +4954,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             // Note: IMMUNE_TO_FOLLOWER_DAMAGE doesn't consume anything, so we can't detect it here
                             // But barrier consumption can be detected
                             if (barrierConsumed) {
-                                newDamages.push({ id: Date.now() + Math.random(), value: 0, x: coords.x, y: coords.y, color: '#e53e3e', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
+                                newDamages.push({ id: Date.now() + Math.random(), value: 0, amount: 0, x: coords.x, y: coords.y, kind: 'zero', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
                             }
                         }
                     }
@@ -5019,7 +4983,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         const cachedCoords = cardPositionsRef.current.get(prevCard.instanceId);
 
                         if (cachedCoords && (cachedCoords.x !== 0 || cachedCoords.y !== 0)) {
-                            newDamages.push({ id: Date.now() + Math.random(), value: damage, x: cachedCoords.x, y: cachedCoords.y, color: '#e53e3e', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
+                            newDamages.push({ id: Date.now() + Math.random(), value: damage, amount: damage, x: cachedCoords.x, y: cachedCoords.y, kind: 'damage', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
                         }
                         // キャッシュから座標を取得できない場合はダメージ表示をスキップ
                     }
@@ -5040,14 +5004,21 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     return rect ? { ...d, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : d;
                 });
                 setDamageNumbers(prev => [...prev, ...placed]);
-                // Only shake if any of the new numbers are damage (not green recovery numbers)
-                const hits = batch.filter(d => d.color !== '#48bb78');
+                // 実際に正のダメージが確定したものだけを被弾演出（揺れ・白フラッシュ・打撃音）の対象にする
+                const hits = batch.filter(d => d.kind === 'damage' && d.amount > 0);
                 if (hits.length === 0) return;
-                // 画面の揺れはダメージ量で 3 段階
-                const worst = Math.max(...hits.map(d => (typeof d.value === 'number' ? d.value : 0)));
-                triggerShake(shakeTier(worst));
+                const worst = Math.max(...hits.map(d => d.amount));
+                const maxShake = Math.max(0, ...hits.map(d => damageShakeTier(d.amount, !!d.leaderPid))) as 0 | DamageTier;
+                const hasWhiteout = hits.some(d => damageTierSpec(d.amount).whiteout);
+                // 叩きつけの着弾（90ms）に合わせて揺れ・白フラッシュ（バッチ全体で1回）を発火
+                fxLater(DAMAGE_SLAM_IN_MS, () => {
+                    if (maxShake >= 2) triggerDamageShake(maxShake);
+                    if (hasWhiteout && !reducedMotion()) {
+                        setDamageWhiteouts(prev => [...prev, Date.now() + Math.random()]);
+                    }
+                });
                 // リーダーへの被弾: 顔の赤い点滅・枠と体力の丸の揺れ・数字の弾み・重い打撃音
-                hits.forEach(d => { if (d.leaderPid && typeof d.value === 'number') leaderHit(d.leaderPid, d.value); });
+                hits.forEach(d => { if (d.leaderPid) leaderHit(d.leaderPid, d.amount); });
                 // 数字が出る小さな打撃音（重なっても 1 回）
                 if (hits.some(d => !d.leaderPid)) sfx('damage_pop', 0.4 + 0.08 * shakeTier(worst));
             };
@@ -5271,21 +5242,28 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
 
     // Helper: Screen Shake (with Debounce)
-    // 強さは 3 段階（ダメージ量で決める）。揺れている間は、より強い揺れだけが上書きする
+    // 揺れている間は、より強い揺れだけが上書きする
     const shakeTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-    const shakeTierRef = React.useRef<0 | HitTier>(0);
-    const triggerShake = (tier: HitTier = 2) => {
+    const shakeStrengthRef = React.useRef<number>(0);
+    const applyShake = (cls: string, strength: number, durationMs: number) => {
         if (shakeTimeoutRef.current) {
-            if (tier <= shakeTierRef.current) return; // Prevent double shake overlap
+            if (strength <= shakeStrengthRef.current) return; // Prevent double shake overlap
             clearTimeout(shakeTimeoutRef.current);
         }
-        shakeTierRef.current = tier;
-        setShake(tier);
+        shakeStrengthRef.current = strength;
+        setShake({ cls, strength });
         shakeTimeoutRef.current = setTimeout(() => {
-            shakeTierRef.current = 0;
-            setShake(0);
+            shakeStrengthRef.current = 0;
+            setShake(null);
             shakeTimeoutRef.current = null;
-        }, [220, 320, 460][tier - 1]);
+        }, durationMs);
+    };
+    const triggerShake = (tier: HitTier = 2) => {
+        applyShake(`bfx-shake-${tier}`, [1.5, 2.5, 3.5][tier - 1], [220, 320, 460][tier - 1]);
+    };
+    const triggerDamageShake = (level: 0 | DamageTier) => {
+        if (level < 2 || reducedMotion()) return;
+        applyShake(`bfx-shake-dmg-${level}`, level, DAMAGE_TIERS[level - 1].shakeMs);
     };
 
     // 演出の続き（当たりの瞬間など）を後で呼ぶ。対戦が切り替わった・画面を出た後は呼ばない
@@ -5435,6 +5413,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         roundVersionRef.current++;
         // 1. Reset visual and logic artifacts IMMEDIATELY
         setDamageNumbers([]);
+        setDamageWhiteouts([]);
         setActiveEffects([]);
         setAnimatingCards([]);
         clearBounceAnims();
@@ -5519,22 +5498,23 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         setLockedMatchFrame(nextMyFrame);
 
         // 6. Determine opponent class based on new player class
-        // CPUは自分と違うクラスをランダムで選択（YORUKAの場合はSENKAかAJA）
+        // CPUはクラス指定時は維持し、ランダム時は全5クラスから再抽選（同クラス対戦可）
         // オンライン対戦では相手が再戦で選び直したクラスを使う（届かなければ前回のまま）
         let newOpponentClass: ClassType = rematchOpponentClass || opponentClass;
         if (opponentType === 'CPU') {
-            if (deckToUse === 'YORUKA') {
-                newOpponentClass = Math.random() < 0.5 ? 'SENKA' : 'AJA';
-            } else {
-                newOpponentClass = deckToUse === 'SENKA' ? 'AJA' : 'SENKA';
-            }
+            const allClasses: ClassType[] = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'];
+            newOpponentClass = propOpponentClass ?? allClasses[Math.floor(Math.random() * allClasses.length)];
         }
 
         // 7. Suppress immediate diff detection by clearing and then resetting the Ref
         const opponentDefaultName = opponentType === 'ONLINE' ? opponentNameRef.current || '対戦相手' : 'CPU';
         // 自分は使うデッキ。オンラインのホストはゲストの使うデッキ（再戦で送られた物、無ければ最初の HANDSHAKE の物。
-        // クラスが違うなどで決まりを満たさなければエンジンが既定に戻す）。AI は既定のデッキ
-        const opponentDeck = opponentType === 'ONLINE' && isHost ? opponentRematchDeckRef.current ?? opponentDeckRef.current : undefined;
+        // クラスが違うなどで決まりを満たさなければエンジンが既定に戻す）。CPU は専用固定デッキ
+        const opponentDeck = opponentType === 'ONLINE' && isHost
+            ? (opponentRematchDeckRef.current ?? opponentDeckRef.current)
+            : opponentType === 'CPU'
+                ? getCpuDeck(newOpponentClass)
+                : undefined;
         const freshState = initializeGame(playerName, deckToUse, opponentDefaultName, newOpponentClass, undefined, Math.random() > 0.5, { p1: getActiveDeck(deckToUse), p2: opponentDeck });
         if (isHost && gameMode !== 'CPU') {
             freshState.actionSequence = ++sentActionSequence.current;
@@ -10685,7 +10665,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 )}
 
                 {/* --- Left Sidebar: Card Info & Menu (Responsive width) --- */}
-                <div className={shake ? `bfx-shake-${shake}` : ''} style={{ width: (isMobile ? 280 : 340) * scale, borderRight: '1px solid rgba(255,255,255,0.1)', background: 'rgba(0,0,0,0.3)', padding: isMobile ? `${10 * scale}px ${12 * scale}px` : `${20 * scale}px ${20 * scale}px ${20 * scale}px`, display: 'flex', flexDirection: 'column', zIndex: 20, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
+                <div className={shake ? shake.cls : ''} style={{ width: (isMobile ? 280 : 340) * scale, borderRight: '1px solid rgba(255,255,255,0.1)', background: 'rgba(0,0,0,0.3)', padding: isMobile ? `${10 * scale}px ${12 * scale}px` : `${20 * scale}px ${20 * scale}px ${20 * scale}px`, display: 'flex', flexDirection: 'column', zIndex: 20, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
                     {/* 観戦: メニューの所を空けて観戦の帯（spectate.bar）を前に重ねる。カード情報は手札を選んだ時だけ */}
                     {isSpectator ? <div style={{ height: 240 * scale, flexShrink: 0 }} /> : <>
                     {/* Menu Button */}
@@ -10831,7 +10811,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 </div>
 
                 {/* --- Right Main Area (80%) --- */}
-                <div ref={boardRef} className={shake ? `bfx-shake-${shake}` : ''} style={{ flex: 1, height: '100%', position: 'relative', background: 'rgba(0,0,0,0.1)', overflow: 'hidden' }}>
+                <div ref={boardRef} className={shake ? shake.cls : ''} style={{ flex: 1, height: '100%', position: 'relative', background: 'rgba(0,0,0,0.1)', overflow: 'hidden' }}>
 
                     {/* ========================================== */}
                     {/* OPPONENT LEADER - Fixed at top center */}
@@ -12495,7 +12475,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 {/* FLOATING DAMAGE TEXT */}
                 {
                     damageNumbers.map(d => (
-                        <DamageText key={d.id} value={d.value} x={d.x} y={d.y} color={d.color} scale={scale} onComplete={() => setDamageNumbers(prev => prev.filter(p => p.id !== d.id))} />
+                        <DamageNumber key={d.id} value={d.value} amount={d.amount} x={d.x} y={d.y} kind={d.kind} scale={scale} onComplete={() => setDamageNumbers(prev => prev.filter(p => p.id !== d.id))} />
+                    ))
+                }
+                {
+                    damageWhiteouts.map(id => (
+                        <DamageWhiteout key={id} onComplete={() => setDamageWhiteouts(prev => prev.filter(p => p !== id))} />
                     ))
                 }
 
