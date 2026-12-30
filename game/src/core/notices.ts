@@ -35,6 +35,32 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-31-cpu-ai-and-ui-polish',
+        date: '2026/12/31',
+        category: 'PATCH',
+        version: 'Ver 2.0β',
+        title: 'CPU AI強化＆UI・表示改善アップデート',
+        summary: 'CPU戦（ふつう／オニ）の思考ロジックを大幅に強化し、コイン画像の刷新やターンタイマー・デッキ表記の改善を行いました。',
+        sections: [
+            {
+                heading: 'CPU AI 強化',
+                items: [
+                    'CPU戦の「ふつう」「オニ」に1ターン先読み探索（ビームサーチ）を導入しました。',
+                    'コンボ順（つぶまる等）、守護突破からのリーサル、盤面空き作り、後攻エクストラPPの活用、進化・対象選択の精度を大幅に向上しています。',
+                    '「かんたん」は従来どおりのシンプルな思考のまま維持しています。',
+                ],
+            },
+            {
+                heading: 'UI・表示改善',
+                items: [
+                    'ショップ・報酬等のコインアイコンを専用イラストへ差し替えました。',
+                    'ターンタイマーの残り時間ゲージが紋章・刻印とそろえて時計回りに減少するよう修正しました。',
+                    '「yoRuka」デッキの表示名を「Y」デッキへ統一しました。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2026-12-30-hamuking-rush',
         date: '2026/12/30',
         category: 'PATCH',
