@@ -497,7 +497,8 @@ export const applyRewardsInFirebase = defaultCosmeticsApi.applyRewards;
 
 // 対戦履歴保存用のパラメータ
 export interface SaveMatchRecordParams {
-    gameMode: 'CASUAL_MATCH' | 'RANKED_MATCH';
+    matchId?: string;
+    gameMode: 'CASUAL_MATCH' | 'RANKED_MATCH' | 'ROOM_MATCH';
     // 自分（このクライアント）の情報
     myPlayerId: string;
     myPlayerName: string;
@@ -513,6 +514,7 @@ export interface SaveMatchRecordParams {
     opponentRatingAfter: number;
     // 勝者
     winnerId: string;
+    winnerSide?: 'player1' | 'player2';
     // 決着ターン数・決着理由（デッキ分析の除外判定用）
     turnCount?: number;
     finishReason?: MatchFinishReason;
@@ -520,11 +522,17 @@ export interface SaveMatchRecordParams {
     duration?: number;
 }
 
+/** Firebase push キーを事前生成する（再試行時も同一キーで重複保存を防ぐ） */
+export const createMatchRecordId = (): string => {
+    const newMatchRef = push(ref(database, 'matches'));
+    return newMatchRef.key!;
+};
+
 // 対戦履歴を保存（HOST側のみが呼び出す）
 export const saveMatchRecord = async (params: SaveMatchRecordParams): Promise<string> => {
     const matchesRef = ref(database, 'matches');
-    const newMatchRef = push(matchesRef);
-    const matchId = newMatchRef.key!;
+    const newMatchRef = params.matchId ? ref(database, `matches/${params.matchId}`) : push(matchesRef);
+    const matchId = params.matchId ?? newMatchRef.key!;
 
     // HOSTがplayer1、JOINがplayer2
     const player1: MatchPlayer = {
@@ -552,7 +560,7 @@ export const saveMatchRecord = async (params: SaveMatchRecordParams): Promise<st
         player1,
         player2,
         winnerId: params.winnerId,
-        winnerSide: params.winnerId === params.myPlayerId ? 'player1' : 'player2',
+        winnerSide: params.winnerSide ?? (params.winnerId === params.myPlayerId ? 'player1' : 'player2'),
         ...(typeof params.turnCount === 'number' && Number.isFinite(params.turnCount) ? { turnCount: Math.max(1, Math.trunc(params.turnCount)) } : {}),
         ...(params.finishReason !== undefined ? { finishReason: params.finishReason } : {}),
         ...(params.duration !== undefined ? { duration: params.duration } : {}),

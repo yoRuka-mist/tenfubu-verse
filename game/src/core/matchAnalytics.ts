@@ -4,8 +4,66 @@ import type { ClassType, MatchFinishReason } from './types';
 
 export const ANALYTICS_CLASSES: readonly ClassType[] = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'];
 export const EARLY_SURRENDER_MAX_TURN = 5;
-export type AnalyticsModeFilter = 'ALL' | 'RANKED_MATCH' | 'CASUAL_MATCH';
+export type MatchRecordGameMode = 'RANKED_MATCH' | 'CASUAL_MATCH' | 'ROOM_MATCH';
+export type AnalyticsModeFilter = 'ALL' | MatchRecordGameMode;
 export type AnalyticsFinishReason = MatchFinishReason;
+
+export interface RoomMatchRecordPayload {
+    gameMode: 'ROOM_MATCH';
+    myPlayerId: string;
+    myPlayerName: string;
+    myPlayerClass: ClassType;
+    myRatingBefore: number;
+    myRatingAfter: number;
+    myIsFirst: boolean;
+    opponentPlayerId: string;
+    opponentPlayerName: string;
+    opponentPlayerClass: ClassType;
+    opponentRatingBefore: number;
+    opponentRatingAfter: number;
+    winnerId: string;
+    winnerSide: 'player1' | 'player2';
+    turnCount?: number;
+    finishReason?: AnalyticsFinishReason;
+}
+
+/** ルームマッチ（HOST側のみ保存・全体集計用）の対戦履歴ペイロードを組み立てる。ゲストUIDはなりすまし防止のため空文字固定 */
+export const buildRoomMatchRecordParams = (input: {
+    hostPlayerId: string | null | undefined;
+    hostPlayerName: string;
+    hostPlayerClass: ClassType;
+    guestPlayerName: string;
+    guestPlayerClass: ClassType;
+    hostIsFirst: boolean;
+    winnerSeat: 'p1' | 'p2' | null | undefined;
+    hostSeat: 'p1' | 'p2';
+    turnCount?: number;
+    finishReason?: AnalyticsFinishReason;
+}): RoomMatchRecordPayload | null => {
+    const hostId = typeof input.hostPlayerId === 'string' ? input.hostPlayerId.trim() : '';
+    if (!hostId) return null;
+    if (input.winnerSeat !== 'p1' && input.winnerSeat !== 'p2') return null;
+    const hostWon = input.winnerSeat === input.hostSeat;
+    const winnerSide: 'player1' | 'player2' = hostWon ? 'player1' : 'player2';
+    return {
+        gameMode: 'ROOM_MATCH',
+        myPlayerId: hostId,
+        myPlayerName: input.hostPlayerName.trim() || 'プレイヤー',
+        myPlayerClass: input.hostPlayerClass,
+        myRatingBefore: 0,
+        myRatingAfter: 0,
+        myIsFirst: input.hostIsFirst,
+        opponentPlayerId: '',
+        opponentPlayerName: input.guestPlayerName.trim() || '対戦相手',
+        opponentPlayerClass: input.guestPlayerClass,
+        opponentRatingBefore: 0,
+        opponentRatingAfter: 0,
+        winnerId: hostWon ? hostId : '',
+        winnerSide,
+        turnCount: input.turnCount,
+        finishReason: input.finishReason,
+    };
+};
 
 export interface MatchupStats {
     opponent: ClassType;
@@ -63,7 +121,7 @@ export interface DeckAnalyticsResult {
 }
 
 interface ValidMatchRecord {
-    gameMode: 'RANKED_MATCH' | 'CASUAL_MATCH';
+    gameMode: MatchRecordGameMode;
     player1: { playerId: string; playerClass: ClassType; isFirst: boolean };
     player2: { playerId: string; playerClass: ClassType; isFirst: boolean };
     winnerSide: 'player1' | 'player2';
@@ -71,6 +129,7 @@ interface ValidMatchRecord {
     finishReason: AnalyticsFinishReason;
 }
 
+const VALID_GAME_MODES: readonly MatchRecordGameMode[] = ['RANKED_MATCH', 'CASUAL_MATCH', 'ROOM_MATCH'];
 const VALID_FINISH_REASONS: readonly AnalyticsFinishReason[] = ['normal', 'surrender', 'disconnect', 'deckout'];
 
 const isValidClass = (v: unknown): v is ClassType =>
@@ -79,7 +138,7 @@ const isValidClass = (v: unknown): v is ClassType =>
 const parseRecord = (raw: unknown): ValidMatchRecord | null => {
     if (!raw || typeof raw !== 'object') return null;
     const obj = raw as Record<string, unknown>;
-    if (obj.gameMode !== 'RANKED_MATCH' && obj.gameMode !== 'CASUAL_MATCH') return null;
+    if (typeof obj.gameMode !== 'string' || !(VALID_GAME_MODES as readonly string[]).includes(obj.gameMode)) return null;
     if (obj.winnerSide !== 'player1' && obj.winnerSide !== 'player2') return null;
     const p1 = obj.player1 as Record<string, unknown> | undefined;
     const p2 = obj.player2 as Record<string, unknown> | undefined;
@@ -95,7 +154,7 @@ const parseRecord = (raw: unknown): ValidMatchRecord | null => {
             ? obj.finishReason as AnalyticsFinishReason
             : 'normal';
     return {
-        gameMode: obj.gameMode,
+        gameMode: obj.gameMode as MatchRecordGameMode,
         player1: { playerId: p1.playerId, playerClass: p1.playerClass, isFirst: p1.isFirst },
         player2: { playerId: p2.playerId, playerClass: p2.playerClass, isFirst: p2.isFirst },
         winnerSide: obj.winnerSide,
@@ -218,7 +277,7 @@ export const computeDeckAnalytics = (
         let isP2 = false;
         if (targetPlayerId) {
             isP1 = rec.player1.playerId === targetPlayerId;
-            isP2 = rec.player2.playerId === targetPlayerId;
+            isP2 = rec.gameMode !== 'ROOM_MATCH' && rec.player2.playerId === targetPlayerId;
             if (!isP1 && !isP2) continue;
         }
 

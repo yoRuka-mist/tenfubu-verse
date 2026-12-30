@@ -215,7 +215,11 @@ function App() {
                     console.error('Failed to create player data:', error);
                 }
             } else {
-                // 未認証の場合は匿名認証を実行
+                // 未認証になった直後に旧 UID が残らないよう先にクリアしてから匿名認証を実行
+                setPlayerId(null);
+                setIsAnonymous(true);
+                setUserEmail(null);
+                setUserId(null);
                 try {
                     const anonymousUser = await signInAnonymousUser();
                     setPlayerId(anonymousUser.uid);
@@ -264,6 +268,9 @@ function App() {
         networkAdapterRef.current = adapter;
         setNetworkConnected(true);
         if (oppClass) setOpponentClass(oppClass);
+        setOpponentPlayerId(undefined);
+        setOpponentRating(undefined);
+        setOpponentName(undefined);
         // 新しいゲームセッションを開始（GameScreenをリマウント）
         setGameSessionId(prev => prev + 1);
         setCurrentScreen('GAME');

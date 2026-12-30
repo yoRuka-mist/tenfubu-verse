@@ -30,7 +30,9 @@ import { bindStepSpawnedIds, computeExpectedKey, planCpuTurnAsync, resolvePlanne
 import { usePerformanceMode } from '../hooks/usePerformanceMode';
 import { battleBgmPool, bgmPath, findBgm, isBgmAllowed, pickBgm } from '../audio/bgmCatalog';
 import { RatingCalculationResult, calculateWinRating, calculateLossRating, RANK_DISPLAY_NAMES, RankType, getRankFromRating, RANK_THRESHOLDS } from '../firebase/rating';
-import { getClassRating, updateRatingAfterMatch, saveMatchRecord, SaveMatchRecordParams } from '../firebase/playerData';
+import { createMatchRecordId, getClassRating, updateRatingAfterMatch, saveMatchRecord, SaveMatchRecordParams } from '../firebase/playerData';
+import { getCurrentUser } from '../firebase/auth';
+import { buildRoomMatchRecordParams } from '../core/matchAnalytics';
 import { BATTLE_SE, playSe, preloadSe } from '../audio/se';
 import { CardShatter, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
 import { AttackFxSprite, warmAttackFx } from '../components/AttackFxSprite';
@@ -3108,6 +3110,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const [resultWaitExpired, setResultWaitExpired] = React.useState(false);
     // 同じ対戦で二度保存しない（ratingUpdateDone は保存の完了後にしか立たないため）
     const ratingSaveStartedRef = useRef(false);
+    const roomHistoryStateRef = useRef<{ round: number; matchId: string; status: 'saving' | 'waitingRetry' | 'saved' | 'failed'; attempts: number; params: SaveMatchRecordParams } | null>(null);
+    const [roomHistoryRetryTick, setRoomHistoryRetryTick] = React.useState(0);
+    const roomHistoryRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const sentResultRef = useRef<string>();
 
     // BattleIntro用：ランク情報
@@ -3240,7 +3245,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             gameMode: gameMode as 'CASUAL_MATCH' | 'RANKED_MATCH',
                             myPlayerId: authPlayerId,
                             myPlayerName: playerName,
-                            myPlayerClass: currentPlayerClass,
+                            myPlayerClass: gameState.players[currentPlayerId]?.class || currentPlayerClass,
                             myRatingBefore: classRating.rating,
                             myRatingAfter: result.newRating,
                             myIsFirst,
@@ -3250,6 +3255,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             opponentRatingBefore: propOpponentRating ?? 0,
                             opponentRatingAfter,
                             winnerId: gameState.winnerId === currentPlayerId ? authPlayerId : _authOpponentPlayerId,
+                            winnerSide: gameState.winnerId === currentPlayerId ? 'player1' : 'player2',
                             turnCount: gameState.turnCount,
                             finishReason,
                         };
@@ -3297,6 +3303,80 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             setShowBattleOutro(true);
         }
     }, [gameState.winnerId, outroCompleted, showBattleOutro, gameMode, gameState.phase, authPlayerId, currentPlayerId, currentPlayerClass, propOpponentRating, ratingUpdateDone, isHost, _authOpponentPlayerId, opponentClass, playerName, propOpponentName, gameState.players, gameState.firstPlayerId, hostResult, opponentDisconnected, resultWaitExpired, isJoinSide]);
+
+    // ルームマッチ（HOST側のみ）の対戦履歴保存（レート更新・ゲストUIDとは独立。roundVersionRef・matchOwnerUidRef・固定pushキーで競合/重複/アカウント切替を防止）
+    React.useEffect(() => () => {
+        if (roomHistoryRetryTimerRef.current) {
+            clearTimeout(roomHistoryRetryTimerRef.current);
+            roomHistoryRetryTimerRef.current = null;
+        }
+    }, []);
+    React.useEffect(() => {
+        if (gameMode !== 'HOST' || !isHost || !gameState.winnerId || !authPlayerId) return;
+        const ownerUid = matchOwnerUidRef.current;
+        if (!ownerUid || ownerUid !== authPlayerId || getCurrentUser()?.uid !== ownerUid) return;
+        const round = roundVersionRef.current;
+        const prev = roomHistoryStateRef.current;
+        if (prev && prev.round === round && (prev.status === 'saving' || prev.status === 'waitingRetry' || prev.status === 'saved' || prev.attempts >= 2)) return;
+        const isRetry = !!prev && prev.round === round && prev.status === 'failed';
+        let matchParams: SaveMatchRecordParams;
+        let matchId: string;
+        if (isRetry) {
+            matchParams = prev.params;
+            matchId = prev.matchId;
+        } else {
+            const winnerSeat = gameState.winnerId === 'p1' || gameState.winnerId === 'p2' ? gameState.winnerId : undefined;
+            const hostSeat: 'p1' | 'p2' = currentPlayerId === 'p2' ? 'p2' : 'p1';
+            const built = buildRoomMatchRecordParams({
+                hostPlayerId: ownerUid,
+                hostPlayerName: playerName,
+                hostPlayerClass: gameState.players[currentPlayerId]?.class || currentPlayerClass,
+                guestPlayerName: gameState.players[opponentPlayerId]?.name || opponentNameRef.current || '対戦相手',
+                guestPlayerClass: gameState.players[opponentPlayerId]?.class || opponentClass,
+                hostIsFirst: currentPlayerId === gameState.firstPlayerId,
+                winnerSeat,
+                hostSeat,
+                turnCount: gameState.turnCount,
+                finishReason: resolveVictoryReason(gameState.winReason, 'normal'),
+            });
+            if (!built) return;
+            matchParams = built;
+            matchId = createMatchRecordId();
+        }
+        const attempts = isRetry ? prev.attempts + 1 : 1;
+        roomHistoryStateRef.current = { round, matchId, status: 'saving', attempts, params: matchParams };
+        void saveMatchRecord({ ...matchParams, matchId })
+            .then(() => {
+                if (roomHistoryStateRef.current?.round === round && roomHistoryStateRef.current.matchId === matchId) {
+                    roomHistoryStateRef.current = { round, matchId, status: 'saved', attempts, params: matchParams };
+                }
+                console.log('[MatchHistory] Saved ROOM_MATCH record (round:', round, ')');
+            })
+            .catch(historyError => {
+                console.error('[MatchHistory] Failed to save ROOM_MATCH record:', historyError);
+                if (roomHistoryStateRef.current?.round === round && roomHistoryStateRef.current.matchId === matchId) {
+                    if (attempts < 2 && roundVersionRef.current === round && matchOwnerUidRef.current === ownerUid) {
+                        roomHistoryStateRef.current = { round, matchId, status: 'waitingRetry', attempts, params: matchParams };
+                        if (roomHistoryRetryTimerRef.current) clearTimeout(roomHistoryRetryTimerRef.current);
+                        roomHistoryRetryTimerRef.current = setTimeout(() => {
+                            roomHistoryRetryTimerRef.current = null;
+                            if (
+                                roundVersionRef.current === round &&
+                                matchOwnerUidRef.current === ownerUid &&
+                                getCurrentUser()?.uid === ownerUid &&
+                                roomHistoryStateRef.current?.round === round &&
+                                roomHistoryStateRef.current.matchId === matchId
+                            ) {
+                                roomHistoryStateRef.current = { round, matchId, status: 'failed', attempts, params: matchParams };
+                                setRoomHistoryRetryTick(t => t + 1);
+                            }
+                        }, 2500);
+                    } else {
+                        roomHistoryStateRef.current = { round, matchId, status: 'failed', attempts, params: matchParams };
+                    }
+                }
+            });
+    }, [gameMode, isHost, gameState.winnerId, gameState.winReason, gameState.turnCount, gameState.players, gameState.firstPlayerId, authPlayerId, currentPlayerId, opponentPlayerId, currentPlayerClass, opponentClass, playerName, roomHistoryRetryTick]);
 
     // 自分・相手のリーダー枠を解決（観戦時はホストから届いた snapshot の枠を参照、対戦側は試合開始時の枠を固定）
     const resolvedPlayerFrame: LeaderFrameId = isSpectator

@@ -178,7 +178,7 @@ export interface MatchPlayer {
 export interface MatchRecord {
     matchId: string;
     timestamp: number;
-    gameMode: 'CASUAL_MATCH' | 'RANKED_MATCH';
+    gameMode: 'CASUAL_MATCH' | 'RANKED_MATCH' | 'ROOM_MATCH';
     player1: MatchPlayer;
     player2: MatchPlayer;
     winnerId: string;  // 勝者のplayerId

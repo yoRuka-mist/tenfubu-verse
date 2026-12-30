@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
     ANALYTICS_CLASSES,
     EARLY_SURRENDER_MAX_TURN,
+    buildRoomMatchRecordParams,
     computeDeckAnalytics,
 } from '../src/core/matchAnalytics.ts';
 
@@ -129,6 +130,156 @@ assert.equal(mine.byClass.GENEI.losses, 1);
     assert.equal(exMine.excludedMatches, 3, 'dc1, sr1, sr5');
     assert.equal(exMine.excludedDisconnects, 1);
     assert.equal(exMine.excludedEarlySurrenders, 2);
+}
+
+// 5. ROOM_MATCH 集計・ALL合算・既存モードへの非混入・匿名ゲスト・除外ルール
+{
+    const roomRecords = [
+        ...records,
+        // ルーム戦: ホスト(u1, SENKA先攻) 勝利 vs ゲスト(u9, GENEI後攻)
+        rec('r1', 'ROOM_MATCH', 'SENKA', 'u1', true, 'GENEI', 'u9', 'player1', { turnCount: 7, finishReason: 'normal' }),
+        // ルーム戦: 匿名ゲスト('', TSUBUMARU後攻) 勝利 vs ホスト(u1, AJA先攻)
+        {
+            matchId: 'r2',
+            timestamp: 2000,
+            gameMode: 'ROOM_MATCH',
+            player1: { playerId: 'u1', playerName: 'Host', playerClass: 'AJA', ratingBefore: 0, ratingAfter: 0, isFirst: true },
+            player2: { playerId: '', playerName: 'Guest', playerClass: 'TSUBUMARU', ratingBefore: 0, ratingAfter: 0, isFirst: false },
+            winnerId: '',
+            winnerSide: 'player2',
+            turnCount: 8,
+            finishReason: 'normal',
+        },
+        // ルーム戦: 匿名ゲスト敗北 vs ホスト(u2, YORUKA後攻)
+        {
+            matchId: 'r3',
+            timestamp: 2001,
+            gameMode: 'ROOM_MATCH',
+            player1: { playerId: 'u2', playerName: 'Host2', playerClass: 'YORUKA', ratingBefore: 0, ratingAfter: 0, isFirst: false },
+            player2: { playerId: '', playerName: 'Guest2', playerClass: 'SENKA', ratingBefore: 0, ratingAfter: 0, isFirst: true },
+            winnerId: 'u2',
+            winnerSide: 'player1',
+            turnCount: 6,
+            finishReason: 'surrender',
+        },
+        // ルーム戦: 5T降参・切断は除外
+        rec('r_sr5', 'ROOM_MATCH', 'SENKA', 'u1', true, 'AJA', 'u9', 'player2', { turnCount: 5, finishReason: 'surrender' }),
+        rec('r_dc', 'ROOM_MATCH', 'YORUKA', 'u1', false, 'TSUBUMARU', 'u9', 'player1', { turnCount: 9, finishReason: 'disconnect' }),
+    ];
+
+    const onlyRoom = computeDeckAnalytics(roomRecords, { mode: 'ROOM_MATCH' });
+    assert.equal(onlyRoom.totalMatches, 3, 'r1, r2, r3 counted');
+    assert.equal(onlyRoom.excludedMatches, 2, 'r_sr5, r_dc excluded');
+    assert.equal(onlyRoom.excludedEarlySurrenders, 1);
+    assert.equal(onlyRoom.excludedDisconnects, 1);
+    assert.equal(onlyRoom.byClass.TSUBUMARU.wins, 1, 'anonymous guest win counted overall');
+    assert.equal(onlyRoom.byClass.SENKA.wins, 1, 'r1 win');
+    assert.equal(onlyRoom.byClass.SENKA.losses, 1, 'r3 loss');
+    assert.equal(onlyRoom.byClass.YORUKA.wins, 1, '6T surrender counts');
+
+    const withAll = computeDeckAnalytics(roomRecords, { mode: 'ALL' });
+    assert.equal(withAll.totalMatches, 8, '5 base + 3 room matches');
+    assert.equal(withAll.excludedMatches, 2);
+
+    const onlyRanked = computeDeckAnalytics(roomRecords, { mode: 'RANKED_MATCH' });
+    assert.equal(onlyRanked.totalMatches, 3, 'room matches must not leak into RANKED_MATCH');
+    assert.equal(onlyRanked.excludedMatches, 0);
+
+    const onlyCasual = computeDeckAnalytics(roomRecords, { mode: 'CASUAL_MATCH' });
+    assert.equal(onlyCasual.totalMatches, 2, 'room matches must not leak into CASUAL_MATCH');
+    assert.equal(onlyCasual.excludedMatches, 0);
+
+    // 自分絞り込み: ホスト u1 の戦績には r1(勝ち) と r2(負け) が入り、無関係な u3 には匿名ゲスト戦は混ざらない
+    const u1Mine = computeDeckAnalytics(roomRecords, { mode: 'ROOM_MATCH', playerId: 'u1' });
+    assert.equal(u1Mine.totalMatches, 2);
+    assert.equal(u1Mine.byClass.SENKA.wins, 1);
+    assert.equal(u1Mine.byClass.AJA.losses, 1);
+
+    const u3Mine = computeDeckAnalytics(roomRecords, { mode: 'ROOM_MATCH', playerId: 'u3' });
+    assert.equal(u3Mine.totalMatches, 0, 'unrelated user must never match anonymous guest');
+
+    // ゲストUID付きの不正な ROOM_MATCH レコードがあっても個人戦績（自分）には混入しない
+    const u9RoomMine = computeDeckAnalytics(roomRecords, { mode: 'ROOM_MATCH', playerId: 'u9' });
+    assert.equal(u9RoomMine.totalMatches, 0, 'ROOM_MATCH guest side must be excluded from personal analytics');
+    const u9AllMine = computeDeckAnalytics(roomRecords, { mode: 'ALL', playerId: 'u9' });
+    assert.equal(u9AllMine.totalMatches, 0, 'ROOM_MATCH guest side must be excluded from ALL personal analytics');
+}
+
+// 6. buildRoomMatchRecordParams の検証（ゲストUIDは常に空文字・第三者戦績へ混入不可）
+{
+    // 未認証ホスト / 勝者未確定は null
+    assert.equal(buildRoomMatchRecordParams({
+        hostPlayerId: '', hostPlayerName: 'H', hostPlayerClass: 'SENKA',
+        guestPlayerName: 'G', guestPlayerClass: 'AJA',
+        hostIsFirst: true, winnerSeat: 'p1', hostSeat: 'p1', turnCount: 6, finishReason: 'normal',
+    }), null);
+    assert.equal(buildRoomMatchRecordParams({
+        hostPlayerId: 'h1', hostPlayerName: 'H', hostPlayerClass: 'SENKA',
+        guestPlayerName: 'G', guestPlayerClass: 'AJA',
+        hostIsFirst: true, winnerSeat: undefined, hostSeat: 'p1', turnCount: 6, finishReason: 'normal',
+    }), null);
+
+    // ゲスト勝利でも opponentPlayerId / winnerId は ''、winnerSide は 'player2'
+    const guestWin = buildRoomMatchRecordParams({
+        hostPlayerId: 'host_u',
+        hostPlayerName: 'Host',
+        hostPlayerClass: 'GENEI',
+        guestPlayerName: 'Guest',
+        guestPlayerClass: 'TSUBUMARU',
+        hostIsFirst: false,
+        winnerSeat: 'p2',
+        hostSeat: 'p1',
+        turnCount: 7,
+        finishReason: 'normal',
+    });
+    assert.ok(guestWin);
+    assert.equal(guestWin.gameMode, 'ROOM_MATCH');
+    assert.equal(guestWin.myPlayerId, 'host_u');
+    assert.equal(guestWin.opponentPlayerId, '');
+    assert.equal(guestWin.winnerSide, 'player2');
+    assert.equal(guestWin.winnerId, '');
+    assert.equal(guestWin.myRatingBefore, 0);
+    assert.equal(guestWin.myRatingAfter, 0);
+    assert.equal(guestWin.opponentRatingBefore, 0);
+    assert.equal(guestWin.opponentRatingAfter, 0);
+    assert.equal(guestWin.myIsFirst, false);
+    assert.equal(guestWin.myPlayerClass, 'GENEI');
+    assert.equal(guestWin.opponentPlayerClass, 'TSUBUMARU');
+
+    // ホスト勝利
+    const hostWin = buildRoomMatchRecordParams({
+        hostPlayerId: 'host_u',
+        hostPlayerName: 'Host',
+        hostPlayerClass: 'YORUKA',
+        guestPlayerName: 'Guest',
+        guestPlayerClass: 'SENKA',
+        hostIsFirst: true,
+        winnerSeat: 'p1',
+        hostSeat: 'p1',
+        turnCount: 9,
+        finishReason: 'surrender',
+    });
+    assert.ok(hostWin);
+    assert.equal(hostWin.winnerSide, 'player1');
+    assert.equal(hostWin.winnerId, 'host_u');
+    assert.equal(hostWin.opponentPlayerId, '');
+    assert.equal(hostWin.turnCount, 9);
+    assert.equal(hostWin.finishReason, 'surrender');
+
+    // buildRoomMatchRecordParams の出力がそのまま computeDeckAnalytics の全体集計に入る（第三者IDへは混入しない）
+    const builtAsRecord = {
+        matchId: 'rm_built',
+        timestamp: 3000,
+        gameMode: guestWin.gameMode,
+        player1: { playerId: guestWin.myPlayerId, playerName: guestWin.myPlayerName, playerClass: guestWin.myPlayerClass, ratingBefore: 0, ratingAfter: 0, isFirst: guestWin.myIsFirst },
+        player2: { playerId: guestWin.opponentPlayerId, playerName: guestWin.opponentPlayerName, playerClass: guestWin.opponentPlayerClass, ratingBefore: 0, ratingAfter: 0, isFirst: !guestWin.myIsFirst },
+        winnerId: guestWin.winnerId,
+        winnerSide: guestWin.winnerSide,
+        turnCount: guestWin.turnCount,
+        finishReason: guestWin.finishReason,
+    };
+    assert.equal(computeDeckAnalytics([builtAsRecord], { mode: 'ROOM_MATCH' }).byClass.TSUBUMARU.wins, 1);
+    assert.equal(computeDeckAnalytics([builtAsRecord], { mode: 'ROOM_MATCH', playerId: 'third_party' }).totalMatches, 0);
 }
 
 console.log('check-match-analytics PASS');

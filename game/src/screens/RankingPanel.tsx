@@ -19,6 +19,7 @@ const MODE_FILTERS: { id: AnalyticsModeFilter; label: string }[] = [
     { id: 'ALL', label: 'すべて' },
     { id: 'RANKED_MATCH', label: 'ランク' },
     { id: 'CASUAL_MATCH', label: 'カジュアル' },
+    { id: 'ROOM_MATCH', label: 'ルーム' },
 ];
 
 const fmtPct = (value: number | null): string => (value === null ? '—' : `${value.toFixed(1)}%`);
@@ -172,7 +173,7 @@ export const RankingPanel: React.FC<{
                         <div className="v-data-count">
                             集計 <b>{dataState === 'ready' ? analytics.totalMatches.toLocaleString() : '—'}</b> 戦
                             <small>
-                                （直近最大1,000戦・5T以下降参/切断除外
+                                （全モード合計・直近最大1,000戦・5T以下降参/切断除外
                                 {dataState === 'ready' && analytics.excludedMatches > 0 ? ` ${analytics.excludedMatches.toLocaleString()}戦` : ''}）
                             </small>
                         </div>
@@ -183,7 +184,12 @@ export const RankingPanel: React.FC<{
                     {dataState === 'ready' && (
                         <div className="v-data-body">
                             <div className="v-matrix-pane">
-                                <div className="v-matrix-cap">対面別勝率マトリクス（行：使用 ／ 列：相手）</div>
+                                <div className="v-matrix-cap">
+                                    対面別勝率マトリクス（行：使用 ／ 列：相手）
+                                    {!isOverallScope && (modeFilter === 'ALL' || modeFilter === 'ROOM_MATCH') && (
+                                        <span className="v-room-note"> ※ルームマッチの個人戦績は、部屋を作成した側の対戦のみ集計されます。</span>
+                                    )}
+                                </div>
                                 <div className="v-matrix-scroll">
                                     <table className="v-matrix">
                                         <thead>
@@ -253,7 +259,7 @@ export const RankingPanel: React.FC<{
                                     </table>
                                 </div>
                                 {analytics.totalMatches === 0 && (
-                                    <div className="v-data-zero">条件に合う対戦履歴はまだありません（ランク／カジュアル対戦終了後に集計されます）</div>
+                                    <div className="v-data-zero">条件に合う対戦履歴はまだありません（ランク／カジュアル／ルーム対戦終了後に集計されます）</div>
                                 )}
                             </div>
 
