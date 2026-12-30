@@ -9,7 +9,7 @@ import { getActiveDeck } from '../core/deckStorage';
 import { calculateMatchCoinReward, getEquippedFrame, sanitizeFrameId, type LeaderCosmeticsData, type LeaderFrameId } from '../core/leaderFrames';
 import { awardMatchCoins, createMatchRewardId, loadLocalCosmetics, queueLocalMatchReward, subscribeCosmetics } from '../core/leaderFrameStorage';
 import { PROTOCOL_VERSION, type NetworkMessage } from '../network/types';
-import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState, AbilityEffect } from '../core/types';
+import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState, AbilityEffect, MatchFinishReason } from '../core/types';
 import { Card } from '../components/Card';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { BattleIntro } from '../components/BattleIntro';
@@ -1621,8 +1621,8 @@ interface BattleStats {
     myFollowersDestroyed: number;
 }
 
-// 勝利理由の型
-type VictoryReason = 'normal' | 'disconnect' | 'surrender' | 'deckout';
+// 勝利理由の型（core/types.ts の MatchFinishReason を共有）
+type VictoryReason = MatchFinishReason;
 
 type HostResultReason = GameState['winReason'] | 'NORMAL';
 type BounceAnimState = {
@@ -1653,6 +1653,7 @@ const resolveVictoryReason = (
 ): VictoryReason => {
     if (winReason === 'SURRENDER') return 'surrender';
     if (winReason === 'DECK_OUT') return 'deckout';
+    if (winReason === 'DISCONNECT') return 'disconnect';
     return victoryReason;
 };
 
@@ -3070,7 +3071,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         clearTimeout(syncNoticeTimer.current);
     }, []);
 
-    // Victory reason tracking (disconnect/surrender/normal)
+    // Victory reason tracking (disconnect/surrender/normal; 確定保存は reducer の gameState.winReason を正本にする)
     const [victoryReason, setVictoryReason] = React.useState<VictoryReason>(spectate?.feed.snapshot?.reason ?? 'normal');
     useEffect(() => {
         const reason = hostSurrenderedRef.current && gameState.winnerId === 'p2' ? 'surrender'
@@ -3232,6 +3233,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         // 先攻判定：自分が先攻かどうか
                         const myIsFirst = currentPlayerId === gameState.firstPlayerId;
 
+                        // 確定した gameState.winReason のみを使う（連続イベント時の ref 上書き・誤集計を防止）
+                        const finishReason = resolveVictoryReason(gameState.winReason, 'normal');
                         const matchParams: SaveMatchRecordParams = {
                             gameMode: gameMode as 'CASUAL_MATCH' | 'RANKED_MATCH',
                             myPlayerId: authPlayerId,
@@ -3246,6 +3249,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             opponentRatingBefore: propOpponentRating ?? 0,
                             opponentRatingAfter,
                             winnerId: gameState.winnerId === currentPlayerId ? authPlayerId : _authOpponentPlayerId,
+                            turnCount: gameState.turnCount,
+                            finishReason,
                         };
 
                         try {
@@ -6154,10 +6159,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 }
                 console.log('[GameScreen] Processing remote action:', action.type, 'from player:', action.playerId);
 
-                // Handle Remote Visual Effects
-                if (action.type === 'CONCEDE') {
-                    if (!gameStateRef.current.winnerId) setVictoryReason('surrender');
-                } else if (action.type === 'ATTACK') {
+                // Handle Remote Visual Effects（決着理由の確定は reducer の winReason に一本化する）
+                if (action.type === 'ATTACK') {
                     const { playerId, payload } = action;
                     const remoteState = gameStateRef.current;
                     const attackerPlayer = remoteState.players[playerId];
@@ -6246,22 +6249,15 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             }
 
             // For online play: If game is still in progress, treat disconnect as opponent surrender
-            // The remaining player wins
+            // The remaining player wins（既に勝者確定済みなら reducer 側で上書きを抑止する）
             if (gameMode !== 'CPU' && !isGameOver) {
                 console.log('[GameScreen] Opponent disconnected during game - treating as surrender, player wins');
-
-                // Set victory reason to disconnect (切断による勝利)
-                setVictoryReason('disconnect');
                 setOpponentDisconnected(true);
-
-                // Set game state to game over with current player as winner
-                const newState = {
-                    ...currentGameState,
-                    phase: 'GAME_OVER' as const,
+                dispatch({
+                    type: 'OPPONENT_DISCONNECT',
                     winnerId: currentPlayerId,
-                    logs: [...currentGameState.logs, '相手との接続が切断されました。あなたの勝利です！']
-                };
-                dispatch({ type: 'SYNC_STATE', payload: newState });
+                    log: '相手との接続が切断されました。あなたの勝利です！',
+                });
                 return; // Don't show alert or force return - let victory animation play
             }
 

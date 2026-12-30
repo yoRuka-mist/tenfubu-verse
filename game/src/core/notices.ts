@@ -1,0 +1,293 @@
+// ゲーム内「お知らせ・パッチノート」定義と未読管理ロジック
+// Node の scripts/check-*.mjs から直接読み込まれるため、実行時依存は持たない純粋モジュールにすること
+
+export type NoticeCategory = 'PATCH' | 'FEATURE' | 'INFO';
+export type NoticeCategoryFilter = 'ALL' | NoticeCategory;
+
+export interface NoticeSection {
+    heading: string;
+    items: readonly string[];
+}
+
+export interface NoticeArticle {
+    id: string;
+    date: string; // YYYY/MM/DD
+    category: NoticeCategory;
+    version?: string;
+    title: string;
+    summary: string;
+    sections: readonly NoticeSection[];
+}
+
+export interface NoticeStorageLike {
+    getItem(key: string): string | null;
+    setItem(key: string, value: string): void;
+}
+
+export const NOTICE_LAST_SEEN_KEY = 'tenfubu.lastSeenNoticeId.v1';
+
+export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: string; tone: 'patch' | 'feature' | 'info' }>> = {
+    PATCH: { label: 'パッチノート', tone: 'patch' },
+    FEATURE: { label: '新機能', tone: 'feature' },
+    INFO: { label: 'お知らせ', tone: 'info' },
+};
+
+// 新しい順（先頭が最新記事）
+export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
+    {
+        id: '2026-12-30-notice-board',
+        date: '2026/12/30',
+        category: 'INFO',
+        version: 'Ver 2.0β',
+        title: 'ゲーム内「お知らせ・パッチノート」＆勝率集計ルール更新',
+        summary: 'ホーム画面右上から過去のパッチノート・更新履歴を確認できるようになりました。あわせて「データ」タブのデッキ分析から早期降参・切断試合を除外するよう調整しています。',
+        sections: [
+            {
+                heading: '新機能',
+                items: [
+                    'ホーム画面右上に「お知らせ」ボタンを追加し、過去のパッチノート・新機能・お知らせ記事をゲーム内で閲覧できるようになりました。',
+                    'カテゴリ絞り込み（すべて／パッチノート／新機能／お知らせ）と未読バッジに対応しました。',
+                ],
+            },
+            {
+                heading: 'データ分析（勝率集計）',
+                items: [
+                    '5ターン以下の降参決着をデッキ分析の勝率・使用率集計から除外（ノーカウント）するよう変更しました。',
+                    '通信エラー（切断）による決着はターン数にかかわらず集計から除外します。',
+                    'ランクマッチのレート変動ルールは変更ありません（早期降参・切断によるレート回避防止のため）。',
+                ],
+            },
+        ],
+    },
+    {
+        id: '2026-12-30-hamuking',
+        date: '2026/12/30',
+        category: 'PATCH',
+        version: 'Ver 2.0β / 通信版 v6',
+        title: 'つぶまる新カード「ハムキング」＆「データ」タブ・リーダー枠ショップ追加',
+        summary: 'つぶまる専用の新カード「ハムキング」を追加し、戦績分析が見られる「データ」タブ、リーダー枠ショップ「きせかえ」、バウンス3D演出を実装しました。',
+        sections: [
+            {
+                heading: '新カード',
+                items: [
+                    '「ハムキング」（つぶまる／5コスト 2/3 フォロワー）を追加。専用イラスト（通常・進化後ともハムスターのまま黄金オーラ覚醒）を収録。',
+                    'ファンファーレ：自分のリーダーに「自分の場に「ハムチャン」が出た時、このゲーム中に自分の場に出た「ハムチャン」の合計が10体以上なら+1/+0する。」を先に付与し、「ハムチャン」2体を場に出す（重複なし）。',
+                    '進化時：相手のランダムなフォロワー1体を破壊する。',
+                    'つぶまるのHUDに累計ハムチャン数を表示し、リーダー効果マークも追加しました。',
+                ],
+            },
+            {
+                heading: '新機能・演出',
+                items: [
+                    '「ランキング」タブを「データ」タブへ変更し、5×5対面勝率マトリクス・先攻/後攻勝率・使用率・得意/苦手対面を見られる「デッキ分析」サブタブを追加しました。',
+                    '「デッキ・カード」に「きせかえ」ショップ（紅蓮・蒼月・桜金）と対戦終了時のコイン報酬を追加しました。',
+                    'バウンス効果のカードを、場から1回転して浮き上がり手札へ収納される3Dアニメーションに変更しました。',
+                ],
+            },
+            {
+                heading: '不具合修正',
+                items: [
+                    '対戦履歴の保存時に未定義の項目が含まれて保存失敗していた問題を修正しました。',
+                    '通信版を v6 に更新しました。対戦相手が古い版の場合は更新をお願いします。',
+                ],
+            },
+        ],
+    },
+    {
+        id: '2026-12-30-balance-v5',
+        date: '2026/12/30',
+        category: 'PATCH',
+        version: 'Ver 2.0β / 通信版 v5',
+        title: '「ナックル・フォー②」「天下布舞・ファイナルキャノン」調整＆ゴージャスUI実装',
+        summary: '終盤のゲーム体験を見直す2枚のバランス調整と、カード・リーダー周りのゴージャスUI組み込みを行いました。',
+        sections: [
+            {
+                heading: 'カード調整',
+                items: [
+                    'ナックル・フォー②：「〈てんむほ〉盞華」「しゑこ」を1体ずつ場に出し、「メテオフィスト」1枚を手札に加え、超進化権を1回復する効果へ変更。',
+                    '天下布舞・ファイナルキャノン：「相手のリーダーの体力の最大値を1にする」から「相手のリーダーの体力を5にする」へ変更（回復可能・お手軽リーサル緩和）。',
+                ],
+            },
+            {
+                heading: 'UI・演出調整',
+                items: [
+                    'カードのコスト・攻撃力・体力バッジおよびリーダー枠・体力UIのゴージャスデザインを組み込みました。',
+                    '〈ゴッド〉あじゃの超進化無敵オーラを、ゆっくり明滅する演出へ調整しました。',
+                    '「夢の残り火」のイラストを調整しました。',
+                ],
+            },
+        ],
+    },
+    {
+        id: '2026-12-29-onibi-v4',
+        date: '2026/12/29',
+        category: 'PATCH',
+        version: 'Ver 2.0β / 通信版 v4',
+        title: '新カード「道連れの鬼火」＆バランス調整・通信安定化',
+        summary: 'yoRukaの新スペル「道連れの鬼火」を追加し、〈てんむほ〉盞華やユウリ-NTなどの調整、オンライン進行不能対策を実施しました。',
+        sections: [
+            {
+                heading: '新カード・イラスト',
+                items: [
+                    'yoRuka新スペル「道連れの鬼火」（2コスト：自分のフォロワー1体と相手のフォロワー1体を選び、破壊する）と専用イラストを追加。',
+                    '「夢の残り火」のカードイラストを専用絵へ差し替えました。',
+                ],
+            },
+            {
+                heading: 'バランス調整',
+                items: [
+                    '〈てんむほ〉盞華：6コスト化。ファンファーレで「しゑこ」召喚＋「メテオフィスト」追加、連携2/3でスタッツ上昇、進化時「ユキ」、超進化時「疾走付与＋白ツバキ＋他味方+1/+1」。',
+                    'ユウリ-NT：ファンファーレの自傷ダメージを2→1に変更し、進化時に「相手フォロワー1体に2ダメージ・自リーダーに1ダメージ」を追加。',
+                ],
+            },
+            {
+                heading: 'UI・安定性改善',
+                items: [
+                    'スタッツが下がるデバフ時に青黒いエフェクトが出るよう追加しました。',
+                    'デッキ構築画面でのカードクリックを「1回目：選択、2回目：追加」に変更しました。',
+                    '通信対戦中の進行不能リスクに対する各種同期修正を行いました。',
+                ],
+            },
+        ],
+    },
+    {
+        id: '2026-12-28-meteor-v3',
+        date: '2026/12/28',
+        category: 'PATCH',
+        version: 'Ver 2.0β / 通信版 v3',
+        title: '新カード「メテオフィスト」＆バランス調整・起動スプラッシュ追加',
+        summary: 'せんか新スペル「メテオフィスト」の追加、複数カードのバランス調整、起動時の家紋スプラッシュ表示などを反映しました。',
+        sections: [
+            {
+                heading: '新カード・エフェクト',
+                items: [
+                    'せんか新スペル「メテオフィスト」（1コスト：相手のフォロワーかリーダーを選び1ダメージ、連携3で追加1ダメージ）と、天から拳が降る橙色エフェクトを追加。',
+                ],
+            },
+            {
+                heading: 'カード調整',
+                items: [
+                    '迅雷：3コスト 1/3 守護・バリア、ファンファーレで2回復＋1ドロー、進化時3回復へ変更。',
+                    'ウララ：ファンファーレに「自分のリーダーを2回復」を追加。',
+                    '大盛りごはん：1コスト→0コストに変更。',
+                    'amandava：対象数を2体→3体へ強化。',
+                    '合同稽古：3体を+0/+1し、「ユキ」「しゑこ」のみに守護を付与（白ツバキには付与しない）。',
+                    '盞華：スタッツを 2/5 に調整。',
+                ],
+            },
+            {
+                heading: '演出・イラスト',
+                items: [
+                    'フォント読込待ちの間に白い画面へ天下布舞の家紋を表示する起動スプラッシュを追加。',
+                    '新規カードイラスト8枚および双疾風・死ぬなよ～！のイラストを反映しました。',
+                ],
+            },
+        ],
+    },
+    {
+        id: '2026-12-17-yuri-sara',
+        date: '2026/12/17',
+        category: 'PATCH',
+        version: 'Ver 2.0β',
+        title: 'ユウリ-NT 調整・sara エフェクト修正・観戦改善',
+        summary: 'ユウリ-NTのファンファーレ弱体化、sara系の攻撃エフェクト・SE復元、観戦およびデッキ構築の操作性を改善しました。',
+        sections: [
+            {
+                heading: 'カード・エフェクト調整',
+                items: [
+                    'ユウリ-NT：ファンファーレの「相手のフォロワー1体を破壊」を「相手のフォロワー1体に2ダメージ」に変更。',
+                    'sara・「すみませんが、これで終わりです。」の攻撃エフェクトとSEを、Monoと同じ銃の連射へ変更。',
+                ],
+            },
+            {
+                heading: 'デッキ構築・観戦改善',
+                items: [
+                    'デッキ構築画面のカードホバー上書きを修正し、カード拡大ボタンを追加しました。',
+                    '観戦中に両側の盤面・公開手札のカード情報を閲覧・スクロールできるよう改善しました。',
+                ],
+            },
+        ],
+    },
+    {
+        id: '2026-12-13-ver2-genei',
+        date: '2026/12/13',
+        category: 'FEATURE',
+        version: 'Ver 2.0β',
+        title: 'Ver 2.0β「幻影の陣」＆デッキ構築・トーナメント公開',
+        summary: '第5クラス「幻影の陣」や自由なデッキ構築機能、4人/8人トーナメント・観戦機能を備えたVer 2.0βを公開しました。',
+        sections: [
+            {
+                heading: '主な追加要素',
+                items: [
+                    '第5クラス「幻影の陣」および関連カード・リーダー効果・双疾風の草原イラストを追加。',
+                    '40枚デッキ構築機能、制限・枚数上限チェック、保存機能を実装。',
+                    '4人/8人トーナメントモードと観戦機能（手札公開/非公開の切替対応）を追加。',
+                    '金の霞文と青海波を用いた対戦開始演出を実装。',
+                ],
+            },
+        ],
+    },
+];
+
+export const filterNotices = (
+    articles: readonly NoticeArticle[],
+    category: NoticeCategoryFilter
+): readonly NoticeArticle[] => (category === 'ALL' ? articles : articles.filter(article => article.category === category));
+
+export const getLatestNoticeId = (articles: readonly NoticeArticle[]): string | null =>
+    articles.length > 0 ? articles[0].id : null;
+
+export const hasUnreadNotice = (
+    lastSeenId: string | null | undefined,
+    articles: readonly NoticeArticle[]
+): boolean => {
+    const latestId = getLatestNoticeId(articles);
+    if (!latestId) return false;
+    return lastSeenId !== latestId;
+};
+
+/** 記事一覧モーダル内で NEW バッジを付ける判定（初回は最新1件、前回既読 ID が分かればそれより新しい記事） */
+export const isNoticeNew = (
+    articleId: string,
+    previousLastSeenId: string | null | undefined,
+    articles: readonly NoticeArticle[]
+): boolean => {
+    const idx = articles.findIndex(article => article.id === articleId);
+    if (idx < 0) return false;
+    if (!previousLastSeenId) return idx === 0;
+    const prevIdx = articles.findIndex(article => article.id === previousLastSeenId);
+    if (prevIdx < 0) return idx === 0;
+    return idx < prevIdx;
+};
+
+const defaultStorage = (): NoticeStorageLike | null => {
+    try {
+        return typeof localStorage !== 'undefined' ? localStorage : null;
+    } catch {
+        return null;
+    }
+};
+
+export const readLastSeenNoticeId = (storage: NoticeStorageLike | null = defaultStorage()): string | null => {
+    if (!storage) return null;
+    try {
+        const value = storage.getItem(NOTICE_LAST_SEEN_KEY);
+        return typeof value === 'string' && value.length > 0 ? value : null;
+    } catch {
+        return null;
+    }
+};
+
+export const markLatestNoticeSeen = (
+    storage: NoticeStorageLike | null = defaultStorage(),
+    articles: readonly NoticeArticle[] = NOTICE_ARTICLES
+): boolean => {
+    const latestId = getLatestNoticeId(articles);
+    if (!storage || !latestId) return false;
+    try {
+        storage.setItem(NOTICE_LAST_SEEN_KEY, latestId);
+        return true;
+    } catch {
+        return false;
+    }
+};

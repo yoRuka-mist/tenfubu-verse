@@ -16,7 +16,7 @@ import {
     type LeaderFrameId,
     type PendingCoinReward,
 } from '../core/leaderFrames';
-import { PlayerData, ClassRating, createInitialClassRating, RatingCalculationResult, MatchRecord, MatchPlayer, RankType, getRankFromRating } from './rating';
+import { PlayerData, ClassRating, createInitialClassRating, RatingCalculationResult, MatchRecord, MatchPlayer, MatchFinishReason, RankType, getRankFromRating } from './rating';
 
 // プレイヤーデータを取得（なければ作成）
 export const getOrCreatePlayerData = async (
@@ -513,6 +513,9 @@ export interface SaveMatchRecordParams {
     opponentRatingAfter: number;
     // 勝者
     winnerId: string;
+    // 決着ターン数・決着理由（デッキ分析の除外判定用）
+    turnCount?: number;
+    finishReason?: MatchFinishReason;
     // 試合時間（秒）- オプション
     duration?: number;
 }
@@ -550,6 +553,8 @@ export const saveMatchRecord = async (params: SaveMatchRecordParams): Promise<st
         player2,
         winnerId: params.winnerId,
         winnerSide: params.winnerId === params.myPlayerId ? 'player1' : 'player2',
+        ...(typeof params.turnCount === 'number' && Number.isFinite(params.turnCount) ? { turnCount: Math.max(1, Math.trunc(params.turnCount)) } : {}),
+        ...(params.finishReason !== undefined ? { finishReason: params.finishReason } : {}),
         ...(params.duration !== undefined ? { duration: params.duration } : {}),
     };
 

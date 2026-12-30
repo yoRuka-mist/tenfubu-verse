@@ -406,6 +406,58 @@ try {
         assert.equal(p.host.players.p2.board.filter(Boolean).length, 0);
         assert.deepEqual(getStateCheck(p.guest), getStateCheck(p.host));
     }
+
+    // 10) 決着理由の競合防止（通常決着後の降参／降参後の切断で winReason を上書きしない）
+    {
+        // Case A: 5ターン目の通常攻撃決着後に遅延した降参が来ても winReason は undefined（通常）のまま
+        let st = initializeGame('H', 'SENKA', 'G', 'AJA', 77, true);
+        st.turnCount = 5;
+        st.activePlayerId = 'p1';
+        st.actionSequence = 1;
+        st.players.p2.hp = 1;
+        st.players.p1.board = [unit('c_mono', { currentAttack: 3, canAttack: true, turnPlayed: 1 })];
+        st = battleReducer(st, {
+            type: 'BATTLE_ACTION',
+            sequence: 2,
+            remote: false,
+            action: { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: 0, targetIndex: -1, targetIsLeader: true } },
+        });
+        assert.equal(st.winnerId, 'p1');
+        assert.equal(st.winReason, undefined);
+        st = battleReducer(st, {
+            type: 'BATTLE_ACTION',
+            sequence: 3,
+            remote: true,
+            action: { type: 'CONCEDE', playerId: 'p2' },
+        });
+        assert.equal(st.winnerId, 'p1');
+        assert.equal(st.winReason, undefined, 'late CONCEDE must NOT overwrite normal lethal win');
+
+        // Case B: 6ターン目の降参確定後に切断イベントが来ても winReason は SURRENDER のまま
+        let stB = initializeGame('H', 'SENKA', 'G', 'AJA', 78, true);
+        stB.turnCount = 6;
+        stB.actionSequence = 1;
+        stB = battleReducer(stB, {
+            type: 'BATTLE_ACTION',
+            sequence: 2,
+            remote: true,
+            action: { type: 'CONCEDE', playerId: 'p2' },
+        });
+        assert.equal(stB.winnerId, 'p1');
+        assert.equal(stB.winReason, 'SURRENDER');
+        stB = battleReducer(stB, { type: 'OPPONENT_DISCONNECT', winnerId: 'p1', log: 'dc' });
+        assert.equal(stB.winReason, 'SURRENDER', 'disconnect must NOT overwrite settled SURRENDER');
+
+        // Case C: 進行中の切断は DISCONNECT として決着する
+        const stC = battleReducer(initializeGame('H', 'SENKA', 'G', 'AJA', 79, true), {
+            type: 'OPPONENT_DISCONNECT',
+            winnerId: 'p1',
+            log: 'dc',
+        });
+        assert.equal(stC.phase, 'GAME_OVER');
+        assert.equal(stC.winnerId, 'p1');
+        assert.equal(stC.winReason, 'DISCONNECT');
+    }
 } finally {
     console.log = log;
     console.warn = warn;

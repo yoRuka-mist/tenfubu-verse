@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {
     ANALYTICS_CLASSES,
+    EARLY_SURRENDER_MAX_TURN,
     computeDeckAnalytics,
 } from '../src/core/matchAnalytics.ts';
 
@@ -89,5 +90,45 @@ assert.equal(mine.matchups.SENKA.SENKA.wins, 1, 'personal mirror shows actual wi
 assert.equal(mine.matchups.SENKA.SENKA.losses, 0);
 assert.equal(mine.matchups.SENKA.SENKA.winRate, 100);
 assert.equal(mine.byClass.GENEI.losses, 1);
+
+// 4. 5ターン以下の降参・通信切断（disconnect）は集計除外（ノーカウント）
+{
+    assert.equal(EARLY_SURRENDER_MAX_TURN, 5);
+    const mixed = [
+        // 切断: ターン3でもターン9でも常に除外
+        rec('dc1', 'RANKED_MATCH', 'SENKA', 'u1', true, 'AJA', 'u2', 'player1', { turnCount: 3, finishReason: 'disconnect' }),
+        rec('dc2', 'CASUAL_MATCH', 'YORUKA', 'u3', false, 'GENEI', 'u2', 'player2', { turnCount: 9, finishReason: 'disconnect' }),
+        // 早期降参: 1ターン・5ターンは除外
+        rec('sr1', 'RANKED_MATCH', 'SENKA', 'u1', true, 'TSUBUMARU', 'u3', 'player2', { turnCount: 1, finishReason: 'surrender' }),
+        rec('sr5', 'CASUAL_MATCH', 'AJA', 'u2', false, 'TSUBUMARU', 'u1', 'player1', { turnCount: 5, finishReason: 'surrender' }),
+        // 6ターン降参は集計対象
+        rec('sr6', 'RANKED_MATCH', 'SENKA', 'u1', true, 'AJA', 'u2', 'player2', { turnCount: 6, finishReason: 'surrender' }),
+        // 5ターン以内の通常決着・山札切れは集計対象
+        rec('nm4', 'CASUAL_MATCH', 'YORUKA', 'u1', true, 'GENEI', 'u3', 'player1', { turnCount: 4, finishReason: 'normal' }),
+        rec('do5', 'RANKED_MATCH', 'TSUBUMARU', 'u2', false, 'GENEI', 'u3', 'player2', { turnCount: 5, finishReason: 'deckout' }),
+        // 旧データ（turnCount / finishReason なし）は後方互換で集計対象
+        rec('legacy', 'CASUAL_MATCH', 'AJA', 'u1', true, 'SENKA', 'u3', 'player1'),
+    ];
+    const exAll = computeDeckAnalytics(mixed, { mode: 'ALL' });
+    assert.equal(exAll.totalMatches, 4, 'sr6, nm4, do5, legacy only');
+    assert.equal(exAll.excludedMatches, 4);
+    assert.equal(exAll.excludedDisconnects, 2);
+    assert.equal(exAll.excludedEarlySurrenders, 2);
+    assert.equal(exAll.byClass.SENKA.picks, 2, 'dc1 & sr1 excluded; sr6 & legacy kept');
+
+    // モード絞り込み時は該当モードの除外数のみ数える
+    const exRanked = computeDeckAnalytics(mixed, { mode: 'RANKED_MATCH' });
+    assert.equal(exRanked.totalMatches, 2, 'sr6, do5');
+    assert.equal(exRanked.excludedMatches, 2, 'dc1, sr1');
+    assert.equal(exRanked.excludedDisconnects, 1);
+    assert.equal(exRanked.excludedEarlySurrenders, 1);
+
+    // 自分絞り込み時は自分が参加した除外試合のみ数える
+    const exMine = computeDeckAnalytics(mixed, { mode: 'ALL', playerId: 'u1' });
+    assert.equal(exMine.totalMatches, 3, 'sr6, nm4, legacy');
+    assert.equal(exMine.excludedMatches, 3, 'dc1, sr1, sr5');
+    assert.equal(exMine.excludedDisconnects, 1);
+    assert.equal(exMine.excludedEarlySurrenders, 2);
+}
 
 console.log('check-match-analytics PASS');

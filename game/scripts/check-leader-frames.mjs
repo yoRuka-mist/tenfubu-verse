@@ -794,7 +794,26 @@ for (const [label, getStorage] of [
             console.log = origLogH1;
         }
         assert.equal(Object.prototype.hasOwnProperty.call(capturedRecord, 'duration'), false, 'H1: omit duration when undefined');
+        assert.equal(Object.prototype.hasOwnProperty.call(capturedRecord, 'turnCount'), false, 'omit turnCount when undefined');
+        assert.equal(Object.prototype.hasOwnProperty.call(capturedRecord, 'finishReason'), false, 'omit finishReason when undefined');
         assert.equal(Object.values(capturedRecord).includes(undefined), false, 'H1: no undefined properties sent to RTDB');
+        const origLogH1b = console.log;
+        console.log = () => {};
+        try {
+            await saveMatchRecord({
+                gameMode: 'CASUAL_MATCH',
+                myPlayerId: 'p1', myPlayerName: 'A', myPlayerClass: 'SENKA', myRatingBefore: 1000, myRatingAfter: 1000, myIsFirst: true,
+                opponentPlayerId: 'p2', opponentPlayerName: 'B', opponentPlayerClass: 'AJA', opponentRatingBefore: 1000, opponentRatingAfter: 1000,
+                winnerId: 'p1',
+                turnCount: 4,
+                finishReason: 'surrender',
+            });
+        } finally {
+            console.log = origLogH1b;
+        }
+        assert.equal(capturedRecord.turnCount, 4, 'turnCount persisted when provided');
+        assert.equal(capturedRecord.finishReason, 'surrender', 'finishReason persisted when provided');
+        assert.equal(Object.values(capturedRecord).includes(undefined), false);
     } finally {
         globalThis.__tenfubuTestFbDb.set = origSet;
         globalThis.__tenfubuTestFbDb.push = origPush;

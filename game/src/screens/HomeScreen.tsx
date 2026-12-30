@@ -19,6 +19,8 @@ import { DeckSelectPanel, type BuilderTarget } from './DeckSelectPanel';
 import { DeckBuilderScreen } from './DeckBuilderScreen';
 import { RankingPanel } from './RankingPanel';
 import { SettingsPanel } from './SettingsPanel';
+import { NoticeModal } from './NoticeModal';
+import { NOTICE_ARTICLES, getLatestNoticeId, hasUnreadNotice, markLatestNoticeSeen, readLastSeenNoticeId } from '../core/notices';
 import '../ui/v2.css';
 
 type Tab = 'home' | 'deck' | 'ranking' | 'settings';
@@ -29,7 +31,8 @@ type Overlay =
     | { kind: 'cpu'; difficulty: AIDifficulty }
     | { kind: 'opponent' }
     | { kind: 'join' }
-    | { kind: 'tournament' };
+    | { kind: 'tournament' }
+    | { kind: 'notices' };
 
 const TABS: { id: Tab; icon: IconName; label: string; color: string }[] = [
     { id: 'home', icon: 'home', label: 'ホーム', color: '#f5a623' },
@@ -161,6 +164,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const [tournamentNotice, setTournamentNotice] = useState('');
     // 使うデッキが対戦に使えなくなって既定に戻った時の知らせ（1 回だけ）
     const [deckNotice, setDeckNotice] = useState<{ text: string; key: number }>();
+    const [lastSeenNoticeId, setLastSeenNoticeId] = useState<string | null>(() => readLastSeenNoticeId());
+    const hasUnread = hasUnreadNotice(lastSeenNoticeId, NOTICE_ARTICLES);
+    const [noticePrevSeenId, setNoticePrevSeenId] = useState<string | null>(null);
+    const noticeBtnRef = useRef<HTMLButtonElement>(null);
     const [randomCardId] = useState(() => MOCK_CARDS[Math.floor(Math.random() * MOCK_CARDS.length)].id);
     const leaveTimer = useRef<ReturnType<typeof setTimeout>>();
 
@@ -208,6 +215,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         clearTimeout(leaveTimer.current);
         setLeaving(false);
         setOverlay(next);
+    };
+    const openNotices = () => {
+        setNoticePrevSeenId(lastSeenNoticeId);
+        markLatestNoticeSeen(undefined, NOTICE_ARTICLES);
+        setLastSeenNoticeId(getLatestNoticeId(NOTICE_ARTICLES));
+        openOverlay({ kind: 'notices' });
     };
     const out = leaving ? ' v-leave' : '';
 
@@ -297,7 +310,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         <div className="face" style={{ backgroundImage: `url(${classInfo.leader})` }} />
                         <div><div className="nm">{playerLabel}</div><div className="rk">{rankName} <b>{rating}</b></div></div>
                     </button>
-                    <div className="v-topright"><SupportButton streamingMode={audioSettings.streamingMode} /></div>
+                    <div className="v-topright">
+                        <button
+                            ref={noticeBtnRef}
+                            type="button"
+                            className={`v-btn v-notice-btn${hasUnread ? ' has-unread' : ''}`}
+                            aria-label={hasUnread ? 'お知らせ（未読あり）' : 'お知らせ'}
+                            onClick={openNotices}
+                        >
+                            <Icon name="bell" />
+                            <span>お知らせ</span>
+                            {hasUnread && <i className="v-unread-dot" aria-hidden="true" />}
+                        </button>
+                        <SupportButton streamingMode={audioSettings.streamingMode} />
+                    </div>
 
                     <HomeCard key={homeCardId || randomCardId} cardId={homeCardId || randomCardId} />
 
@@ -373,7 +399,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 ))}
             </nav>
 
-            {overlay && <div className={`v-veil v-fade${out}`} onClick={() => closeOverlay()} />}
+            {overlay && overlay.kind !== 'notices' && <div className={`v-veil v-fade${out}`} onClick={() => closeOverlay()} />}
 
             {overlay?.kind === 'deck' && (
                 <div className={out} style={{ position: 'absolute', inset: 0, zIndex: 9, pointerEvents: 'none' }}>
@@ -433,6 +459,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         <button type="button" className="v-btn lit" style={{ minWidth: '10rem' }} disabled={!joinId.trim()} onClick={join}><Icon name="door" />入る</button>
                     </div>
                 </section>
+            )}
+
+            {overlay?.kind === 'notices' && (
+                <NoticeModal className={out} previousLastSeenId={noticePrevSeenId} returnFocusRef={noticeBtnRef} onClose={() => closeOverlay()} />
             )}
 
             {overlay?.kind === 'tournament' && (

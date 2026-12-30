@@ -171,7 +171,10 @@ export const RankingPanel: React.FC<{
                         </div>
                         <div className="v-data-count">
                             集計 <b>{dataState === 'ready' ? analytics.totalMatches.toLocaleString() : '—'}</b> 戦
-                            <small>（直近最大1,000戦）</small>
+                            <small>
+                                （直近最大1,000戦・5T以下降参/切断除外
+                                {dataState === 'ready' && analytics.excludedMatches > 0 ? ` ${analytics.excludedMatches.toLocaleString()}戦` : ''}）
+                            </small>
                         </div>
                     </div>
 

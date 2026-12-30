@@ -1,9 +1,11 @@
 // デッキタイプ別の使用率・勝率・先攻/後攻勝率・対面別勝率マトリクスの純粋集計ロジック
 // Node の scripts/check-*.mjs から直接読み込まれるため、実行時 import は拡張子付きにすること
-import type { ClassType } from './types';
+import type { ClassType, MatchFinishReason } from './types';
 
 export const ANALYTICS_CLASSES: readonly ClassType[] = ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI'];
+export const EARLY_SURRENDER_MAX_TURN = 5;
 export type AnalyticsModeFilter = 'ALL' | 'RANKED_MATCH' | 'CASUAL_MATCH';
+export type AnalyticsFinishReason = MatchFinishReason;
 
 export interface MatchupStats {
     opponent: ClassType;
@@ -53,6 +55,9 @@ export interface ClassDeckStats {
 export interface DeckAnalyticsResult {
     totalMatches: number;
     totalAppearances: number;
+    excludedMatches: number;
+    excludedDisconnects: number;
+    excludedEarlySurrenders: number;
     byClass: Record<ClassType, ClassDeckStats>;
     matchups: Record<ClassType, Record<ClassType, MatchupStats>>;
 }
@@ -62,7 +67,11 @@ interface ValidMatchRecord {
     player1: { playerId: string; playerClass: ClassType; isFirst: boolean };
     player2: { playerId: string; playerClass: ClassType; isFirst: boolean };
     winnerSide: 'player1' | 'player2';
+    turnCount?: number;
+    finishReason: AnalyticsFinishReason;
 }
+
+const VALID_FINISH_REASONS: readonly AnalyticsFinishReason[] = ['normal', 'surrender', 'disconnect', 'deckout'];
 
 const isValidClass = (v: unknown): v is ClassType =>
     typeof v === 'string' && (ANALYTICS_CLASSES as readonly string[]).includes(v);
@@ -78,11 +87,20 @@ const parseRecord = (raw: unknown): ValidMatchRecord | null => {
     if (!isValidClass(p1.playerClass) || !isValidClass(p2.playerClass)) return null;
     if (typeof p1.playerId !== 'string' || typeof p2.playerId !== 'string') return null;
     if (typeof p1.isFirst !== 'boolean' || typeof p2.isFirst !== 'boolean') return null;
+    const turnCount = typeof obj.turnCount === 'number' && Number.isFinite(obj.turnCount) && obj.turnCount >= 0
+        ? Math.trunc(obj.turnCount)
+        : undefined;
+    const finishReason: AnalyticsFinishReason =
+        typeof obj.finishReason === 'string' && (VALID_FINISH_REASONS as readonly string[]).includes(obj.finishReason)
+            ? obj.finishReason as AnalyticsFinishReason
+            : 'normal';
     return {
         gameMode: obj.gameMode,
         player1: { playerId: p1.playerId, playerClass: p1.playerClass, isFirst: p1.isFirst },
         player2: { playerId: p2.playerId, playerClass: p2.playerClass, isFirst: p2.isFirst },
         winnerSide: obj.winnerSide,
+        turnCount,
+        finishReason,
     };
 };
 
@@ -145,6 +163,9 @@ export const computeDeckAnalytics = (
 
     let totalMatches = 0;
     let totalAppearances = 0;
+    let excludedMatches = 0;
+    let excludedDisconnects = 0;
+    let excludedEarlySurrenders = 0;
 
     const addSide = (
         cls: ClassType,
@@ -193,11 +214,27 @@ export const computeDeckAnalytics = (
         if (mode !== 'ALL' && rec.gameMode !== mode) continue;
 
         const p1Won = rec.winnerSide === 'player1';
+        let isP1 = false;
+        let isP2 = false;
         if (targetPlayerId) {
-            const isP1 = rec.player1.playerId === targetPlayerId;
-            const isP2 = rec.player2.playerId === targetPlayerId;
+            isP1 = rec.player1.playerId === targetPlayerId;
+            isP2 = rec.player2.playerId === targetPlayerId;
             if (!isP1 && !isP2) continue;
-            totalMatches += 1;
+        }
+
+        if (rec.finishReason === 'disconnect') {
+            excludedMatches += 1;
+            excludedDisconnects += 1;
+            continue;
+        }
+        if (rec.finishReason === 'surrender' && rec.turnCount !== undefined && rec.turnCount <= EARLY_SURRENDER_MAX_TURN) {
+            excludedMatches += 1;
+            excludedEarlySurrenders += 1;
+            continue;
+        }
+
+        totalMatches += 1;
+        if (targetPlayerId) {
             if (isP1) {
                 addSide(rec.player1.playerClass, rec.player2.playerClass, p1Won, rec.player1.isFirst, false);
             } else {
@@ -205,8 +242,6 @@ export const computeDeckAnalytics = (
             }
             continue;
         }
-
-        totalMatches += 1;
         const isMirror = rec.player1.playerClass === rec.player2.playerClass;
         addSide(rec.player1.playerClass, rec.player2.playerClass, p1Won, rec.player1.isFirst, isMirror);
         addSide(rec.player2.playerClass, rec.player1.playerClass, !p1Won, rec.player2.isFirst, isMirror);
@@ -256,5 +291,5 @@ export const computeDeckAnalytics = (
         s.worstMatchup = worst;
     }
 
-    return { totalMatches, totalAppearances, byClass, matchups };
+    return { totalMatches, totalAppearances, excludedMatches, excludedDisconnects, excludedEarlySurrenders, byClass, matchups };
 };

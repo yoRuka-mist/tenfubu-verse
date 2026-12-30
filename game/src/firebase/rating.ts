@@ -1,4 +1,5 @@
-import { ClassType } from '../core/types';
+import type { ClassType, MatchFinishReason } from '../core/types';
+export type { MatchFinishReason };
 
 // ランク定義
 export type RankType = 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM' | 'DIAMOND' | 'MASTER';
@@ -182,5 +183,7 @@ export interface MatchRecord {
     player2: MatchPlayer;
     winnerId: string;  // 勝者のplayerId
     winnerSide: 'player1' | 'player2';
+    turnCount?: number; // 決着ターン数
+    finishReason?: MatchFinishReason; // 決着理由（通常/降参/切断/山札切れ）
     duration?: number;  // 試合時間（秒）- オプション
 }

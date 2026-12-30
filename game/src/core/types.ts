@@ -181,13 +181,15 @@ export interface StatFxEvent {
     reason: 'BUFF_STATS' | 'COMBO' | 'RALLY' | 'SET_HP' | 'SUMMON_BUFF';
 }
 
+export type MatchFinishReason = 'normal' | 'surrender' | 'disconnect' | 'deckout';
+
 export interface GameState {
     phase: GamePhase;
     turnCount: number;
     activePlayerId: string;
     players: { [id: string]: Player };
     winnerId?: string;
-    winReason?: 'DECK_OUT' | 'SURRENDER'; // 決着の理由（リーダーの体力・切断は無し）。山札切れと降参をエンジンで確定する
+    winReason?: 'DECK_OUT' | 'SURRENDER' | 'DISCONNECT'; // 決着の理由（山札切れ・降参はエンジン、切断はローカル reducer で確定）
     logs: string[];
     rngSeed: number;
     firstPlayerId: string;

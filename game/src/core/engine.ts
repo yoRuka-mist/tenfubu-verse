@@ -3624,8 +3624,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 return state;
             }
 
-            // 既にゲーム終了している場合は無視
-            if (state.phase === 'GAME_OVER') {
+            // 既にゲーム終了している場合は無視（通常決着後に遅延到着した降参で winReason を上書きしない）
+            if (state.phase === 'GAME_OVER' || state.winnerId) {
                 console.warn(`[Engine] CONCEDE: Game already over. Ignoring.`);
                 return state;
             }

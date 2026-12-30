@@ -13,6 +13,10 @@ export type StateCheck = {
 };
 
 type ScreenAction = GameAction | {
+    type: 'OPPONENT_DISCONNECT';
+    winnerId: string;
+    log: string;
+} | {
     type: 'EFFECT_RESOLUTION';
     expected: GameState['pendingEffects'][number];
 } | {
@@ -32,6 +36,16 @@ type ScreenAction = GameAction | {
 };
 
 export function battleReducer(state: GameState, action: ScreenAction): GameState {
+    if (action.type === 'OPPONENT_DISCONNECT') {
+        if (state.phase === 'GAME_OVER' || state.winnerId) return state;
+        return {
+            ...state,
+            phase: 'GAME_OVER',
+            winnerId: action.winnerId,
+            winReason: 'DISCONNECT',
+            logs: [...state.logs, action.log],
+        };
+    }
     if (action.type === 'SYNC_STATE') return gameReducer(state, action);
     if (action.type === 'EFFECT_RESOLUTION') {
         if (state.winnerId || state.pendingEffects[0] !== action.expected) return state;
