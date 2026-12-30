@@ -107,6 +107,13 @@ try {
     // 他クラス専用
     list = base(); list.find(e => e.cardId === 'c_mono').count = 1; list.push({ cardId: 'c_azya', count: 1 });
     r = validateDeck('YORUKA', list); assert.equal(r.ok, false); assert.ok(hasError(r, 'あじゃ'), r.errors.join());
+    // Y（YORUKA）専用カードを他クラスに入れた時のエラー表記
+    const senkaWithYoruka = clone(SENKA_DECK_TEMPLATE);
+    senkaWithYoruka[0].count -= 1;
+    senkaWithYoruka.push({ cardId: 'c_yoruka', count: 1 });
+    r = validateDeck('SENKA', senkaWithYoruka);
+    assert.equal(r.ok, false);
+    assert.ok(hasError(r, 'Y専用'), r.errors.join());
     // トークン
     list = base(); list.find(e => e.cardId === 'c_mono').count = 1; list.push({ cardId: 'TOKEN_HAMUCHAN', count: 1 });
     r = validateDeck('YORUKA', list); assert.equal(r.ok, false); assert.ok(hasError(r, 'ハムチャン'), r.errors.join());

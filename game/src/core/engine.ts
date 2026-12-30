@@ -1746,7 +1746,7 @@ const DECK_TEMPLATES: Record<ClassType, DeckList> = {
     GENEI: GENEI_DECK_TEMPLATE,
 };
 
-const CLASS_LABELS: Record<ClassType, string> = { SENKA: 'せんか', AJA: 'あじゃ', YORUKA: 'yoRuka', TSUBUMARU: 'つぶまる', GENEI: '幻影の陣' };
+const CLASS_LABELS: Record<ClassType, string> = { SENKA: 'せんか', AJA: 'あじゃ', YORUKA: 'Y', TSUBUMARU: 'つぶまる', GENEI: '幻影の陣' };
 
 const isDeckClass = (cls: unknown): cls is ClassType =>
     typeof cls === 'string' && Object.prototype.hasOwnProperty.call(DECK_TEMPLATES, cls);

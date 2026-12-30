@@ -326,7 +326,8 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
         const isCircleShake = showProgress && isUrgent;
         const svgSize = Math.round(buttonSize * 1.25) * scale;
         const hitSize = svgSize * (236 / 250);
-        const dashOffset = GAUGE_CIRC * elapsedFraction;
+        // 負の値で時計回りに減少（12時スタート・12刻印の点灯方向と一致）
+        const dashOffset = elapsedFraction === 0 ? 0 : -GAUGE_CIRC * elapsedFraction;
         const gaugeStroke = isCircleUrgent ? '#ff6a4a' : '#ffd166';
         const glowFilterId = `tbGlow_${uniqueId}`;
         const rootClass = [
@@ -346,7 +347,7 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
                     <g className="g-turn-body">
                         <g className="g-turn-disc">
                             {magicOuterBand}
-                            {showProgress && (
+                            {showProgress && elapsedFraction < 1 && (
                                 <circle
                                     cx="125"
                                     cy="125"
@@ -362,7 +363,7 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
                                     style={{ opacity: 0.9 }}
                                 />
                             )}
-                            {showProgress && (
+                            {showProgress && elapsedFraction < 1 && (
                                 <circle
                                     cx="125"
                                     cy="125"

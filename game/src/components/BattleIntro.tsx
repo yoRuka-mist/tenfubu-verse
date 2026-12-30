@@ -21,7 +21,7 @@ const getLeaderImg = (cls: ClassType): string => {
 };
 
 const classNames: Record<ClassType, string> = {
-    SENKA: '盞華', AJA: 'あじゃ', YORUKA: 'yoRuka', TSUBUMARU: 'つぶまる', GENEI: '幻影の陣'
+    SENKA: '盞華', AJA: 'あじゃ', YORUKA: 'Y', TSUBUMARU: 'つぶまる', GENEI: '幻影の陣'
 };
 
 // 日本画の霞文。外側の雲と、山の稜線からのぞく雲を別々に流す。

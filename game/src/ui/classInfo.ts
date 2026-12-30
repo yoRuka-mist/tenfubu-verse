@@ -12,7 +12,7 @@ export const CLASS_ORDER: readonly ClassType[] = ['SENKA', 'AJA', 'YORUKA', 'TSU
 export const CLASS_INFO: Record<ClassType, { name: string; color: string; leader: string }> = {
     SENKA: { name: '盞華', color: '#d2374d', leader: assetUrl('/leaders/senka_leader.png') },
     AJA: { name: 'あじゃ', color: '#3d8fd6', leader: assetUrl('/leaders/azya_leader.png') },
-    YORUKA: { name: 'yoRuka', color: '#9a5fe0', leader: assetUrl('/leaders/yoRuka_leader.png') },
+    YORUKA: { name: 'Y', color: '#9a5fe0', leader: assetUrl('/leaders/yoRuka_leader.png') },
     TSUBUMARU: { name: 'つぶまる', color: '#3fb56e', leader: assetUrl('/leaders/tsubumaru_leader.png') },
     // 幻影の陣: リーダーは双疾風（今は仮の絵）
     GENEI: { name: '幻影の陣', color: '#2ab3b8', leader: assetUrl('/cards/genei/leader_soushippu.png') },
