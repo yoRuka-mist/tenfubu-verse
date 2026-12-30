@@ -224,7 +224,7 @@ export const DeckSelectPanel: React.FC<{
                 )}
                 {mode === 'tab' && (
                     <div className="v-coin-badge" aria-label={`所持コイン ${cosmetics.coins}`}>
-                        <i aria-hidden="true" />
+                        <img className="v-coin-img" src={assetUrl('/ui/tenfubu_coin.png')} alt="" aria-hidden="true" draggable={false} />
                         <span>{cosmetics.coins.toLocaleString()}</span>
                     </div>
                 )}
@@ -318,7 +318,7 @@ export const DeckSelectPanel: React.FC<{
                                         >
                                             {isEq ? '装備中' : owned ? '装備する' : (
                                                 <span className="v-frame-price">
-                                                    <i aria-hidden="true" />
+                                                    <img className="v-coin-img" src={assetUrl('/ui/tenfubu_coin.png')} alt="" aria-hidden="true" draggable={false} />
                                                     {affordable ? `${frame.price.toLocaleString()}` : `${frame.price.toLocaleString()}（あと ${shortCoins}）`}
                                                 </span>
                                             )}

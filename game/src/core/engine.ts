@@ -1927,7 +1927,8 @@ function processSingleEffect(
     sourceCard: Card | BoardCard,
     effect: AbilityEffect,
     targetId?: string,
-    targetIds?: string[] // Pre-calculated targets
+    targetIds?: string[], // Pre-calculated targets
+    precalcWasRandom = false
 ): GameState {
     // 残夢 N（minGraveyard）・その反対側（maxGraveyard）: 効果ごとに、解決する直前の自分の墓地の枚数で判定する。
     // スペルは出した時に墓地へ入っているので、スペル自身を除いた枚数で見る（設計書 6.0 M2）
@@ -1983,7 +1984,7 @@ function processSingleEffect(
                 graveyard: [...state.players.p2.graveyard]
             }
         },
-        logs: [...(state.logs || [])]
+        logs: engineSimulationMode ? [] : [...(state.logs || [])]
     } as GameState;
 
     const rng = createRNG(newState.rngSeed || 999);
@@ -2031,6 +2032,8 @@ function processSingleEffect(
             console.log(`[Engine] processSingleEffect: Last Word triggered for ${deadCard.name}. pendingEffects count: ${newState.pendingEffects.length}`);
         }
     };
+
+    if (precalcWasRandom) markSimRandom();
 
     switch (effect.type) {
         case 'DAMAGE': {
@@ -2133,6 +2136,7 @@ function processSingleEffect(
                 {
                     const c = player.deck.pop();
                     if (c) {
+                        markSimRandom();
                         if (player.hand.length < 9) {
                             player.hand.push(c);
                         } else {
@@ -2337,6 +2341,7 @@ function processSingleEffect(
                 }).filter(i => i !== -1);
 
                 // Shuffle
+                if (isMultiTargetShuffleRandom(effect.type, targetBoard, validIndices, count)) markSimRandom();
                 for (let i = validIndices.length - 1; i > 0; i--) {
                     const j = Math.floor(rng() * (i + 1));
                     [validIndices[i], validIndices[j]] = [validIndices[j], validIndices[i]];
@@ -2377,6 +2382,7 @@ function processSingleEffect(
             } else {
                 // Get all valid indices
                 const validIndices = targetBoard.map((c, i) => c ? i : -1).filter(i => i !== -1);
+                if (validIndices.length > count) markSimRandom();
                 // Shuffle
                 for (let i = validIndices.length - 1; i > 0; i--) {
                     const j = Math.floor(rng() * (i + 1));
@@ -2435,6 +2441,7 @@ function processSingleEffect(
                             .filter(i => i !== -1);
 
                         if (validIndices.length > 0) {
+                            if (validIndices.length > 1) markSimRandom();
                             // Randomly select a new target
                             const randomIdx = Math.floor(rng() * validIndices.length);
                             const newTargetIdx = validIndices[randomIdx];
@@ -2447,6 +2454,7 @@ function processSingleEffect(
                 });
             } else {
                 const validIndices = targetBoard.map((c, i) => c ? i : -1).filter(i => i !== -1);
+                if (isMultiTargetShuffleRandom(effect.type, targetBoard, validIndices, count)) markSimRandom();
                 for (let i = validIndices.length - 1; i > 0; i--) {
                     const j = Math.floor(rng() * (i + 1));
                     [validIndices[i], validIndices[j]] = [validIndices[j], validIndices[i]];
@@ -2500,6 +2508,7 @@ function processSingleEffect(
                         // 対象が既に破壊されている場合、新しいランダムターゲットを選択
                         const validIndices = targetBoard.map((c, i) => c ? i : -1).filter(i => i !== -1);
                         if (validIndices.length > 0) {
+                            if (validIndices.length > 1) markSimRandom();
                             const randomIdx = Math.floor(rng() * validIndices.length);
                             applyDamageByTurn(validIndices[randomIdx]);
                         }
@@ -2510,6 +2519,7 @@ function processSingleEffect(
                 for (let i = 0; i < turnCount; i++) {
                     const validIndices = targetBoard.map((c, idx) => c ? idx : -1).filter(idx => idx !== -1);
                     if (validIndices.length === 0) break; // ターゲットがいなくなったら終了
+                    if (validIndices.length > 1) markSimRandom();
                     const randomIdx = Math.floor(rng() * validIndices.length);
                     applyDamageByTurn(validIndices[randomIdx]);
                 }
@@ -2777,6 +2787,7 @@ function processSingleEffect(
                     .map((c, idx) => ({ card: c, index: idx }))
                     .filter(t => t.card !== null) as { card: BoardCard, index: number }[];
                 if (validTargets.length > 0) {
+                    if (validTargets.length > 1) markSimRandom();
                     const randomIdx = Math.floor(rng() * validTargets.length);
                     const selected = validTargets[randomIdx];
                     destroyTargetInfo = {
@@ -2827,6 +2838,7 @@ function processSingleEffect(
             } else if (effect.targetType === 'RANDOM_FOLLOWER' || !targetId) {
                 // Pick Random
                 if (oppBoard.length > 0) {
+                    if (oppBoard.length > 1) markSimRandom();
                     targetIdx = Math.floor(rng() * oppBoard.length);
                 }
             }
@@ -2860,6 +2872,7 @@ function processSingleEffect(
                 if (validTargets.length === 0) break;
 
                 // Pick random target
+                if (validTargets.length > 1) markSimRandom();
                 const randomIdx = validTargets[Math.floor(rng() * validTargets.length)];
                 const card = oppBoard[randomIdx]!;
                 if (card.immuneToEffects) continue;
@@ -3098,6 +3111,7 @@ function processSingleEffect(
                 const validIndices = targetBoard.map((c, i) => c ? i : -1).filter(i => i !== -1);
 
                 if (validIndices.length > 0) {
+                    if (validIndices.length > 1) markSimRandom();
                     // ランダム選択
                     const randomIdx = validIndices[Math.floor(rng() * validIndices.length)];
                     const c = targetBoard[randomIdx]!;
@@ -3184,6 +3198,7 @@ function processSingleEffect(
                 }
                 const c = player.deck.pop();
                 if (c) {
+                    markSimRandom();
                     player.hand.push(c);
                     drawn++;
                 }
@@ -3198,15 +3213,13 @@ function processSingleEffect(
             const reduction = effect.value || 1;
             const minCost = effect.minCost ?? 0;
             const player = newState.players[sourcePlayerId];
-            player.hand.forEach((card: any) => {
+            player.hand = player.hand.map((card: any) => {
                 // minCost制限は「この効果で下がった結果」に対してのみ適用
                 // 元々minCost以下のカードはコスト変更しない
-                if (minCost > 0 && card.cost <= minCost) return;
+                if (minCost > 0 && card.cost <= minCost) return card;
                 const newCost = Math.max(minCost, card.cost - reduction);
-                if (newCost !== card.cost) {
-                    card.cost = newCost;
-                    card.baseCost = newCost; // baseCostも更新
-                }
+                if (newCost === card.cost) return card;
+                return { ...card, cost: newCost, baseCost: newCost };
             });
             newState.logs.push(`${player.name} の手札のすべてのカードのコストを-${reduction}した`);
             break;
@@ -3223,6 +3236,7 @@ function processSingleEffect(
 
             // ランダムな対象を選択
             const validIndices = targetBoard.map((c, i) => c ? i : -1).filter(i => i !== -1);
+            if (validIndices.length > count) markSimRandom();
             // Shuffle
             for (let i = validIndices.length - 1; i > 0; i--) {
                 const j = Math.floor(rng() * (i + 1));
@@ -3304,6 +3318,7 @@ function processSingleEffect(
             for (let i = 0; i < handCount; i++) {
                 const validIndices = targetBoard.map((c, idx) => c ? idx : -1).filter(idx => idx !== -1);
                 if (validIndices.length === 0) break;
+                if (validIndices.length > 1) markSimRandom();
                 const randomIdx = Math.floor(rng() * validIndices.length);
                 const target = targetBoard[validIndices[randomIdx]];
                 if (target) {
@@ -3397,11 +3412,13 @@ const applyHandEffects = (prevState: GameState, newState: GameState): GameState 
         // 手札で働く効果を適用。出来事の直前から手札にいた個体だけ（自分が場から戻った・引いたばかりのカードは数えない）
         if (enemyDestroyed > 0 || allyLeft > 0) {
             const prevHandIds = new Set(prevPlayer.hand.map(c => c.instanceId).filter(Boolean));
-            newPlayer.hand.forEach((handCard: any) => {
-                if (!handCard.handEffect) return;
-                if (!handCard.instanceId || !prevHandIds.has(handCard.instanceId)) return;
+            let handChanged = false;
+            const nextLogs: string[] = [];
+            const nextHand = newPlayer.hand.map((handCard: any) => {
+                if (!handCard.handEffect) return handCard;
+                if (!handCard.instanceId || !prevHandIds.has(handCard.instanceId)) return handCard;
                 const he = handCard.handEffect;
-                if (he.effect !== 'COST_REDUCTION') return;
+                if (he.effect !== 'COST_REDUCTION') return handCard;
 
                 let reductions = 0;
                 if (he.trigger === 'ON_ENEMY_FOLLOWER_DESTROY' && enemyDestroyed > 0) {
@@ -3414,16 +3431,114 @@ const applyHandEffects = (prevState: GameState, newState: GameState): GameState 
                     const totalReduction = he.value * reductions;
                     const newCost = Math.max(0, handCard.cost - totalReduction);
                     if (newCost !== handCard.cost) {
-                        newState.logs.push(`${handCard.name} のコストが${handCard.cost - newCost}下がった（手札で働く）`);
-                        handCard.cost = newCost;
-                        handCard.baseCost = newCost;
+                        handChanged = true;
+                        nextLogs.push(`${handCard.name} のコストが${handCard.cost - newCost}下がった（手札で働く）`);
+                        return { ...handCard, cost: newCost, baseCost: newCost };
                     }
                 }
+                return handCard;
             });
+            if (handChanged) {
+                newState = {
+                    ...newState,
+                    players: {
+                        ...newState.players,
+                        [pid]: { ...newPlayer, hand: nextHand },
+                    },
+                    logs: engineSimulationMode ? [] : [...newState.logs, ...nextLogs],
+                };
+            }
         }
     }
     return newState;
 };
+
+let engineSimulationMode = false;
+let engineSimulationRandomHit = false;
+const simRandomPendingEffects = new WeakSet<object>();
+const markSimRandom = (): void => {
+    if (engineSimulationMode) engineSimulationRandomHit = true;
+};
+export interface SimulationStateSnapshot {
+    enabled: boolean;
+    randomHit: boolean;
+}
+/** 仮想実行モードへ入り、直前のモードとランダム検知フラグをスナップショットで返す（try/finally で restoreSimulationMode を呼ぶこと） */
+export function enterSimulationMode(enabled = true): SimulationStateSnapshot {
+    const snap: SimulationStateSnapshot = { enabled: engineSimulationMode, randomHit: engineSimulationRandomHit };
+    engineSimulationMode = enabled;
+    if (enabled) engineSimulationRandomHit = false;
+    return snap;
+}
+/** enterSimulationMode で保存したモードとランダム検知フラグを復元する */
+export function restoreSimulationMode(snap: SimulationStateSnapshot): void {
+    engineSimulationMode = snap.enabled;
+    engineSimulationRandomHit = snap.randomHit;
+}
+/** AI 探索などの仮想実行中のみログ配列のコピーを止める（直前の値を返すので try/finally で復元すること） */
+export function setEngineSimulationMode(enabled: boolean): boolean {
+    const prev = engineSimulationMode;
+    engineSimulationMode = enabled;
+    return prev;
+}
+/** 仮想実行中の非決定性（ランダム対象選択・ドロー）フラグをリセット */
+export function resetSimulationRandomFlag(): void {
+    engineSimulationRandomHit = false;
+}
+/** 仮想実行中にランダム対象選択・ドローが起きたかを読み取ってリセット */
+export function consumeSimulationRandomFlag(): boolean {
+    const hit = engineSimulationRandomHit;
+    engineSimulationRandomHit = false;
+    return hit;
+}
+
+/** 複数対象のシャッフルで非決定性が生じるか（対象数超過、または破壊・ダメージの順序依存ラストワードあり） */
+function isMultiTargetShuffleRandom(
+    effectType: AbilityEffect['type'],
+    board: (BoardCard | null)[],
+    validIndices: number[],
+    count: number
+): boolean {
+    if (validIndices.length > count) return true;
+    if (validIndices.length > 1 && (effectType === 'RANDOM_DESTROY' || effectType === 'RANDOM_DAMAGE')) {
+        return validIndices.some(idx => !!board[idx]?.triggers?.some(t => t.trigger === 'LAST_WORD'));
+    }
+    return false;
+}
+
+/** 攻撃合法性の単一判定（エンジン・AI 探索・再評価で共用） */
+export function canFollowerAttackTarget(
+    state: GameState,
+    attackerPlayerId: string,
+    attacker: BoardCard | null | undefined,
+    targetIsLeader: boolean,
+    targetIndex: number
+): boolean {
+    if (!attacker || !attacker.canAttack || !hasAttacksLeft(attacker)) return false;
+    const defPlayer = state.players[getOpponentId(attackerPlayerId)];
+    if (!defPlayer) return false;
+    const targetCard = targetIsLeader ? null : defPlayer.board[targetIndex];
+    if (!targetIsLeader) {
+        if (!targetCard) return false;
+        if (targetCard.passiveAbilities?.includes('STEALTH')) return false;
+    }
+    const hasTargetableWard = defPlayer.board.some(c =>
+        c &&
+        c.passiveAbilities?.includes('WARD') &&
+        !c.passiveAbilities?.includes('STEALTH')
+    );
+    const attackerIgnoresWard = !!(attacker.passiveAbilities?.includes('STEALTH') || attacker.hadStealth);
+    if (hasTargetableWard && !attackerIgnoresWard) {
+        if (targetIsLeader) return false;
+        if (!targetCard?.passiveAbilities?.includes('WARD')) return false;
+    }
+    const hasRush = !!attacker.passiveAbilities?.includes('RUSH');
+    const hasStorm = !!attacker.passiveAbilities?.includes('STORM');
+    if (hasRush && !hasStorm && targetIsLeader && attacker.turnPlayed === state.turnCount) {
+        return false;
+    }
+    return true;
+}
 
 // Wrapper for Reducer to apply constraints (costs)
 // 勝敗が決まった後は受けない操作（状態の写し・やり直しの準備は受ける）
@@ -3460,6 +3575,7 @@ export const gameReducer = (state: GameState, action: GameAction & { isRemote?: 
     let newState = internalGameReducer(state, action);
     newState = applyHandEffects(state, newState); // 手札で働く効果
     newState = recalculateCosts(newState);
+    if (engineSimulationMode) newState.logs = [];
     newState.lastHash = calculateStateHash(newState);
     return newState;
 };
@@ -3492,7 +3608,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 graveyard: [...state.players.p2.graveyard]
             }
         },
-        logs: [...(state.logs || [])]
+        logs: engineSimulationMode ? [] : [...(state.logs || [])]
     } as GameState;  // Type assertion to preserve GameState type
 
     const rng = createRNG(newState.rngSeed || 999);
@@ -3651,13 +3767,15 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             const targetId = action.payload?.targetId || currentEffect.targetId;
 
+            const precalcWasRandom = engineSimulationMode && simRandomPendingEffects.has(currentEffect);
             let processedState = processSingleEffect(
                 newState,
                 currentEffect.sourcePlayerId,
                 currentEffect.sourceCard,
                 currentEffect.effect,
                 targetId,
-                (currentEffect as any).targetIds
+                (currentEffect as any).targetIds,
+                precalcWasRandom
             );
 
             // processSingleEffect内でラストワード等の新しい効果が追加された可能性がある
@@ -3844,6 +3962,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
                 // Resolution of RANDOM targets for visualization
                 let resolvedTargetIds: string[] | undefined = undefined;
+                let precalcRandom = false;
 
                 if (e.targetType === 'OPPONENT' || e.targetType === 'SELF' || e.targetType === 'ALL_FOLLOWERS' || e.targetType === 'ALL_OTHER_FOLLOWERS' || e.type === 'RANDOM_DESTROY' || e.type === 'RANDOM_SET_HP' || e.type === 'AOE_DAMAGE' || e.type === 'RANDOM_DAMAGE' || e.type === 'RANDOM_DAMAGE_BY_TURN') {
                     // Pre-calculate targets for visualization and to snapshot the board state at effect queue time
@@ -3861,6 +3980,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                         for (let i = 0; i < count; i++) {
                             const validIndices = targetBoard.map((c, idx) => c ? idx : -1).filter(idx => idx !== -1);
                             if (validIndices.length === 0) break;
+                            if (validIndices.length > 1) precalcRandom = true;
                             const randomIdx = Math.floor(rng() * validIndices.length);
                             resolvedTargetIds.push(targetBoard[validIndices[randomIdx]]!.instanceId);
                         }
@@ -3873,6 +3993,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                         const count = e.type === 'RANDOM_DAMAGE' ? (e.value2 || 1) : (e.value || 1);
 
                         const validIndices = targetBoard.map((c, i) => c ? i : -1).filter(i => i !== -1);
+                        if (isMultiTargetShuffleRandom(e.type, targetBoard, validIndices, count)) precalcRandom = true;
                         for (let i = validIndices.length - 1; i > 0; i--) {
                             const j = Math.floor(rng() * (i + 1));
                             [validIndices[i], validIndices[j]] = [validIndices[j], validIndices[i]];
@@ -3907,13 +4028,17 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 // Effects like OPPONENT (leader damage) should not inherit the selected follower's targetId
                 const requiresTargetSelection = !!e.targetType && SELECT_TARGET_TYPES.includes(e.targetType);
 
-                newPendingEffects.push({
+                const pendingItem = {
                     sourceCard: sourceCard,
                     effect: e,
                     sourcePlayerId: action.playerId,
                     targetId: requiresTargetSelection && !e.select ? chosenIds[e.targetSlot ?? 0] : undefined,
                     targetIds: e.select ? [...chosenIds] : resolvedTargetIds
-                });
+                };
+                if (engineSimulationMode && precalcRandom) {
+                    simRandomPendingEffects.add(pendingItem);
+                }
+                newPendingEffects.push(pendingItem);
             });
 
             console.log(`[Engine] PLAY_CARD: Queued ${effectsToQueue.length} effects. Total pending: ${newPendingEffects.length}`);
@@ -4053,6 +4178,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 // Resolution of targets for visualization (EVOLVE)
                 // CRITICAL: Pre-calculate targets at queue time for consistent effect application
                 let resolvedTargetIds: string[] | undefined = undefined;
+                let precalcRandom = false;
                 const opponentPid = action.playerId === 'p1' ? 'p2' : 'p1';
                 const selfPid = action.playerId;
 
@@ -4064,6 +4190,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     const count = e.type === 'RANDOM_DAMAGE' ? (e.value2 || 1) : (e.value || 1);
 
                     const validIndices = targetBoard.map((c, i) => c ? i : -1).filter(i => i !== -1);
+                    if (isMultiTargetShuffleRandom(e.type, targetBoard, validIndices, count)) precalcRandom = true;
                     for (let i = validIndices.length - 1; i > 0; i--) {
                         const j = Math.floor(rng() * (i + 1));
                         [validIndices[i], validIndices[j]] = [validIndices[j], validIndices[i]];
@@ -4088,27 +4215,31 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 }
 
                 const requiresTargetSelection = !!e.targetType && SELECT_TARGET_TYPES.includes(e.targetType);
-                newPendingEffects.push({
+                const pendingItem = {
                     sourceCard: follower,
                     effect: e,
                     sourcePlayerId: action.playerId,
                     targetId: requiresTargetSelection && !e.select ? chosenIds[0] : undefined,
                     targetIds: e.select ? [...chosenIds] : resolvedTargetIds
-                });
+                };
+                if (engineSimulationMode && precalcRandom) {
+                    simRandomPendingEffects.add(pendingItem);
+                }
+                newPendingEffects.push(pendingItem);
             });
 
             console.log(`[Engine] EVOLVE: Queued ${effectsToQueue.length} effects. Total pending: ${newPendingEffects.length}`);
 
             // 手札で働く効果: ON_EVOLVE（味方フォロワーが進化/超進化した時、手札カードのコストを減少）
-            player.hand.forEach((handCard: any) => {
+            player.hand = player.hand.map((handCard: any) => {
                 if (handCard.handEffect?.trigger === 'ON_EVOLVE' && handCard.handEffect.effect === 'COST_REDUCTION') {
                     const newCost = Math.max(0, handCard.cost - handCard.handEffect.value);
                     if (newCost !== handCard.cost) {
-                        handCard.cost = newCost;
-                        handCard.baseCost = newCost;
                         newState.logs.push(`${handCard.name} のコストが${handCard.handEffect.value}下がった（手札で働く）`);
+                        return { ...handCard, cost: newCost, baseCost: newCost };
                     }
                 }
+                return handCard;
             });
 
             // Commit - Completely Fresh State
@@ -4183,57 +4314,9 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 }
             }
 
-            // PRE-VALIDATION: フォロワー攻撃時、ターゲットの存在を攻撃権消費前に確認
-            // オンライン対戦で状態の不整合（ターゲットが既に破壊済み）が起きた場合、
-            // 攻撃権利もSTEALTHも消費せずに早期リターンする
-            if (!targetIsLeader) {
-                const preCheckDefender = defPlayer.board[targetIndex];
-                if (!preCheckDefender) {
-                    console.log(`[Engine] Attack target at index ${targetIndex} no longer exists (pre-validation). Attack cancelled without consuming attack right.`);
-                    return newState;
-                }
-            }
-
-            // WARD Logic: If opponent has Ward units (that are targetable), must attack one of them
-            // Note: Stealthed Ward units cannot be targeted, so they don't protect
-            const wardUnits = defPlayer.board.filter(c =>
-                c &&
-                c.passiveAbilities?.includes('WARD') &&
-                !c.passiveAbilities?.includes('STEALTH')
-            );
-
-            // STEALTH attacker ignores WARD (hadStealth also counts - Ward ignore persists after Stealth is removed)
-            const attackerIgnoresWard = attacker.passiveAbilities?.includes('STEALTH') || attacker.hadStealth;
-
-            if (wardUnits.length > 0 && !attackerIgnoresWard) {
-                // If target is Leader, block
-                if (targetIsLeader) {
-                    console.log(`[Engine] Attack blocked: Must attack Ward unit first.`);
-                    return newState;
-                }
-                // If target is follower but NOT Ward, block
-                const targetCard = defPlayer.board[targetIndex];
-                if (targetCard && !targetCard.passiveAbilities?.includes('WARD')) {
-                    console.log(`[Engine] Attack blocked: Must attack Ward unit first.`);
-                    return newState;
-                }
-            }
-
-            // STEALTH Check: Cannot target Stealthed unit
-            // (Note: Engine should block this interaction. UI should also prevent it.)
-            if (targetIsLeader === false) {
-                const targetUnit = defPlayer.board[targetIndex];
-                if (targetUnit && targetUnit.passiveAbilities?.includes('STEALTH')) {
-                    console.log(`[Engine] ATTACK blocked: Target has STEALTH`);
-                    return newState;
-                }
-            }
-
-            // RUSH units cannot attack the leader (only followers)
-            const hasRush = attacker.passiveAbilities?.includes('RUSH');
-            const hasStorm = attacker.passiveAbilities?.includes('STORM');
-            if (hasRush && !hasStorm && targetIsLeader && attacker.turnPlayed === newState.turnCount) {
-                console.log(`[Engine] ATTACK blocked: RUSH unit cannot attack leader on the turn it was played`);
+            // PRE-VALIDATION: ターゲット存在・守護・隠密・召喚ターンの突進を共通関数で検証
+            if (!canFollowerAttackTarget(newState, action.playerId, attacker, targetIsLeader, targetIndex)) {
+                console.log(`[Engine] ATTACK blocked: illegal target (player=${action.playerId}, targetIsLeader=${targetIsLeader}, targetIndex=${targetIndex})`);
                 return newState;
             }
 

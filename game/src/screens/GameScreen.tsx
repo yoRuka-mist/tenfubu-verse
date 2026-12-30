@@ -26,6 +26,7 @@ import type { SpectatorFx } from '../network/spectatorSnapshot';
 import type { SpectatorStamp } from '../network/SpectatorHub';
 import { canEvolve, canSuperEvolve } from '../core/abilities';
 import { getOpponentAwarePolicy } from '../ai/opponentPolicy';
+import { bindStepSpawnedIds, computeExpectedKey, planCpuTurnAsync, resolvePlannedAction, type PlannedStep } from '../ai/turnPlanner';
 import { usePerformanceMode } from '../hooks/usePerformanceMode';
 import { battleBgmPool, bgmPath, findBgm, isBgmAllowed, pickBgm } from '../audio/bgmCatalog';
 import { RatingCalculationResult, calculateWinRating, calculateLossRating, RANK_DISPLAY_NAMES, RankType, getRankFromRating, RANK_THRESHOLDS } from '../firebase/rating';
@@ -2173,7 +2174,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                                 transition: 'opacity 0.4s ease-out 0.12s, transform 0.4s ease-out 0.12s',
                             }}
                         >
-                            <i aria-hidden="true" />
+                            <img className="v-coin-img" src={getAssetUrl('/ui/tenfubu_coin.png')} alt="" aria-hidden="true" draggable={false} />
                             <span>+{coinReward} コイン獲得</span>
                         </div>
                         {coinSaveWarning && (
@@ -6443,6 +6444,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // AI Logic State
     const aiProcessing = React.useRef(false);
+    const aiLastProgressAtRef = React.useRef<number>(0);
     const lastProcessedTurn = React.useRef<string | null>(null);
 
     // Generic Effect Processing Flag - MOVED UP
@@ -6653,6 +6655,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // Handle Evolution Animation Phase Change - use useCallback to prevent unnecessary re-renders
     const handleEvolvePhaseChange = React.useCallback((newPhase: 'ZOOM_IN' | 'WHITE_FADE' | 'FLIP' | 'REVEAL' | 'ZOOM_OUT' | 'LAND' | 'DONE') => {
         console.log('[GameScreen] handleEvolvePhaseChange:', newPhase);
+        if (evolveAnimationRef.current && !evolveAnimationRef.current.isRemote && evolveAnimationRef.current.sourcePlayerId === opponentPlayerId) {
+            aiLastProgressAtRef.current = Date.now();
+        }
         if (newPhase === 'WHITE_FADE') {
             playSE('fon.mp3', 0.7); // Evolve sound for all (including opponent)
         }
@@ -6668,6 +6673,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 const followerIndex = state.players[executePlayerId].board.findIndex(card =>
                     card?.instanceId === currentAnim.card.instanceId);
                 if (followerIndex >= 0 && !state.winnerId && state.activePlayerId === executePlayerId) {
+                    if (executePlayerId === opponentPlayerId) aiLastProgressAtRef.current = Date.now();
                     sendBattleAction({
                         type: 'EVOLVE',
                         playerId: executePlayerId,
@@ -6681,7 +6687,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         } else {
             setEvolveAnimation(prev => prev ? { ...prev, phase: newPhase } : null);
         }
-    }, [sendBattleAction, currentPlayerId, playSE]);
+    }, [sendBattleAction, currentPlayerId, opponentPlayerId, playSE]);
 
     const evolvingCard = evolveAnimation?.card;
     useEffect(() => {
@@ -7166,10 +7172,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const AI_CANCELLED = new Error('CPU turn cancelled');
             const ensureTurnCurrent = () => { if (!turnIsCurrent()) throw AI_CANCELLED; };
             const startedAt = Date.now();
-            let lastProgressAt = startedAt;
+            aiLastProgressAtRef.current = startedAt;
+            const markAiProgress = () => { aiLastProgressAtRef.current = Date.now(); };
             const applyAiAction = (action: Parameters<typeof dispatch>[0]) => {
                 ensureTurnCurrent();
-                lastProgressAt = Date.now();
+                markAiProgress();
                 dispatch(action);
             };
             const runAiTurn = async () => {
@@ -7179,11 +7186,15 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 lastProcessedTurn.current = currentTurnKey;
 
                 // Helper to wait for all visual and logical effects to settle
-                const waitForIdle = async (initialDelay = 300) => {
+                const waitForIdle = async (initialDelay = 300, maxPolls = 60): Promise<boolean> => {
                     // Initial wait for state propagation
                     await new Promise(r => setTimeout(r, initialDelay));
                     ensureTurnCurrent();
 
+                    const idleSig = () => {
+                        const state = gameStateRef.current;
+                        return `${state.pendingEffects?.length ?? 0}|${activeEffectsRef.current.length}|${animatingCardsRef.current.length}|${playingCardAnimRef.current ? 1 : 0}|${evolveAnimationRef.current?.phase ?? ''}`;
+                    };
                     const checkIdle = () => {
                         const state = gameStateRef.current;
                         const hasPending = state.pendingEffects && state.pendingEffects.length > 0;
@@ -7196,13 +7207,19 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     };
 
                     // Wait until idle (with timeout to prevent infinite loop - increased for evolution animations)
+                    let lastSig = idleSig();
                     let waitCount = 0;
-                    while (!checkIdle() && waitCount < 60) { // 60 * 100ms = 6 seconds max wait
+                    while (!checkIdle() && waitCount < maxPolls) {
                         await new Promise(r => setTimeout(r, 100));
                         ensureTurnCurrent();
+                        const curSig = idleSig();
+                        if (curSig !== lastSig) {
+                            lastSig = curSig;
+                            markAiProgress();
+                        }
                         waitCount++;
-
                     }
+                    return checkIdle();
                 };
 
                 // --- AI Helper Functions ---
@@ -7789,13 +7806,215 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 };
 
                 // 1. Thinking time (short pause, shorter for HARD)
-                const thinkingTime = aiDifficulty === 'EASY' ? 1200 : aiDifficulty === 'HARD' ? 400 : 800;
+                const isLegacyHard = aiDifficulty === 'HARD';
+                const thinkingTime = aiDifficulty === 'EASY' ? 1200 : isLegacyHard ? 400 : 800;
                 await new Promise(resolve => setTimeout(resolve, thinkingTime));
-                if (!aiProcessing.current) return;
+                if (!turnIsCurrent()) return;
+
+                // 1.5 Beam Search Planner for NORMAL / HARD (EASY keeps legacy simple logic below)
+                if (aiDifficulty === 'NORMAL' || aiDifficulty === 'HARD') {
+                    const startSettled = await waitForIdle(200);
+                    ensureTurnCurrent();
+                    if (!startSettled) return;
+
+                    const totalBudgetMs = aiDifficulty === 'HARD' ? 1200 : 500;
+                    const maxReplans = 10;
+                    const maxSteps = 24;
+                    let spentBudgetMs = 0;
+                    let replans = 0;
+                    let totalSteps = 0;
+                    let queue: PlannedStep[] = [];
+                    let idMap = new Map<string, string>();
+
+                    while (totalSteps < maxSteps) {
+                        ensureTurnCurrent();
+                        const live = gameStateRef.current;
+                        if (live.winnerId || live.activePlayerId !== opponentPlayerId) return;
+                        if (live.pendingEffects && live.pendingEffects.length > 0) {
+                            const drained = await waitForIdle(100, 120);
+                            ensureTurnCurrent();
+                            if (!drained || gameStateRef.current.pendingEffects.length > 0) break;
+                        }
+
+                        if (queue.length === 0) {
+                            if (replans >= maxReplans || spentBudgetMs >= totalBudgetMs) break;
+                            replans++;
+                            const remainingBudget = Math.max(20, totalBudgetMs - spentBudgetMs);
+                            const planned = await planCpuTurnAsync(gameStateRef.current, {
+                                difficulty: aiDifficulty,
+                                timeBudgetMs: remainingBudget,
+                            });
+                            markAiProgress();
+                            spentBudgetMs += planned.elapsedMs;
+                            ensureTurnCurrent();
+                            if (!planned.steps.length) break;
+                            queue = [...planned.steps];
+                            idMap = new Map();
+                        }
+
+                        const ready = await waitForIdle(60);
+                        ensureTurnCurrent();
+                        if (!ready) break;
+
+                        const step = queue.shift()!;
+                        const beforeState = gameStateRef.current;
+                        if (beforeState.winnerId || beforeState.activePlayerId !== opponentPlayerId) return;
+                        const beforeKey = computeExpectedKey(beforeState, opponentPlayerId);
+                        const action = resolvePlannedAction(beforeState, opponentPlayerId, step.move, idMap);
+                        if (!action) {
+                            queue = [];
+                            idMap = new Map();
+                            continue;
+                        }
+
+                        let actionSettled = true;
+                        if (action.type === 'TOGGLE_EXTRA_PP') {
+                            dispatch(action);
+                            actionSettled = await waitForIdle(220, 60);
+                        } else if (action.type === 'PLAY_CARD') {
+                            const playedCard = beforeState.players[opponentPlayerId].hand[action.payload.cardIndex];
+                            if (!playedCard) {
+                                queue = [];
+                                idMap = new Map();
+                                continue;
+                            }
+                            const startX = window.innerWidth - (20 * scale) - (80 * scale / 2);
+                            const startY = (20 * scale) + (110 * scale / 2);
+                            const targetX = window.innerWidth / 2;
+                            const targetY = window.innerHeight / 2;
+                            let finalX: number | undefined;
+                            let finalY: number | undefined;
+                            if (playedCard.type === 'FOLLOWER') {
+                                const validCards = beforeState.players[opponentPlayerId].board.filter(c => c !== null);
+                                const newBoardSize = validCards.length + 1;
+                                const newIndex = validCards.length;
+                                const spacing = CARD_SPACING * scale;
+                                const offsetX = (newIndex - (newBoardSize - 1) / 2) * spacing;
+                                const boardAreaRect = boardRef.current?.getBoundingClientRect();
+                                const boardCenterX = boardAreaRect ? boardAreaRect.left + boardAreaRect.width / 2 : window.innerWidth / 2;
+                                finalX = boardCenterX + offsetX;
+                                finalY = (window.innerHeight / 2) - (70 * scale);
+                            }
+                            let dispatched = false;
+                            markAiProgress();
+                            setPlayingCardAnim({
+                                card: playedCard,
+                                sourceIndex: -1,
+                                startX, startY,
+                                targetX, targetY,
+                                finalX, finalY,
+                                playerClass: opponent?.class || 'SENKA',
+                                onComplete: () => {
+                                    if (dispatched) return;
+                                    dispatched = true;
+                                    if (!turnIsCurrent()) {
+                                        setPlayingCardAnim(null);
+                                        return;
+                                    }
+                                    if (playedCard.type !== 'SPELL') {
+                                        playSE('gan.mp3', 0.6);
+                                        triggerShake();
+                                    }
+                                    const curHand = gameStateRef.current.players[opponentPlayerId].hand;
+                                    const liveIdx = curHand.findIndex(c => c.instanceId === action.payload.instanceId);
+                                    if (liveIdx >= 0) {
+                                        dispatch({
+                                            ...action,
+                                            payload: { ...action.payload, cardIndex: liveIdx },
+                                        });
+                                    }
+                                    setPlayingCardAnim(null);
+                                },
+                            });
+                            actionSettled = await waitForIdle(600, 100);
+                        } else if (action.type === 'EVOLVE') {
+                            const follower = beforeState.players[opponentPlayerId].board[action.payload.followerIndex];
+                            if (!follower) {
+                                queue = [];
+                                idMap = new Map();
+                                continue;
+                            }
+                            const visualIdx = visualOpponentBoardRef.current.findIndex((c: any) => c && c.instanceId === follower.instanceId && !c.isDying);
+                            const cardRect = (visualIdx >= 0 ? opponentBoardRefs.current[visualIdx] : null)?.getBoundingClientRect();
+                            if (cardRect) {
+                                // handleEvolvePhaseChange('DONE') 側で 1 回だけ EVOLVE を dispatch する
+                                markAiProgress();
+                                setEvolveAnimation({
+                                    card: follower,
+                                    evolvedImageUrl: follower.evolvedImageUrl,
+                                    startX: cardRect.left + cardRect.width / 2,
+                                    startY: cardRect.top + cardRect.height / 2,
+                                    useSep: !!action.payload.useSep,
+                                    phase: 'ZOOM_IN',
+                                    followerIndex: action.payload.followerIndex,
+                                    sourcePlayerId: opponentPlayerId,
+                                    targetId: action.payload.targetId,
+                                    targetIds: action.payload.targetIds,
+                                });
+                                // 進化演出（約5.2秒）＋複数効果解決が余裕で終わるよう上限を長めに取る
+                                actionSettled = await waitForIdle(800, 120);
+                            } else {
+                                dispatchAndSend(action);
+                                actionSettled = await waitForIdle(400, 100);
+                            }
+                        } else if (action.type === 'ATTACK') {
+                            const attacker = beforeState.players[opponentPlayerId].board[action.payload.attackerIndex];
+                            const defender = !action.payload.targetIsLeader && action.payload.targetIndex >= 0
+                                ? beforeState.players[currentPlayerId].board[action.payload.targetIndex]
+                                : null;
+                            if (!attacker) {
+                                queue = [];
+                                idMap = new Map();
+                                continue;
+                            }
+                            markAiProgress();
+                            const impactMs = presentAttack({
+                                attackerPid: opponentPlayerId,
+                                attackerInstanceId: action.payload.attackerInstanceId,
+                                attackerIndex: action.payload.attackerIndex,
+                                targetIsLeader: action.payload.targetIsLeader,
+                                targetIndex: action.payload.targetIndex,
+                                targetInstanceId: action.payload.targetInstanceId,
+                                effectType: attackFxOf(attacker),
+                                power: attacker.currentAttack || 0,
+                                counterEffectType: defender && (defender.currentAttack || 0) > 0 ? attackFxOf(defender) : null,
+                            });
+                            await waitForIdle(impactMs > 0 ? Math.max(0, impactMs - 30) : 600, 60);
+                            dispatch(action);
+                            actionSettled = await waitForIdle(600, 100);
+                        }
+
+                        ensureTurnCurrent();
+                        if (!actionSettled) {
+                            const recovered = await waitForIdle(100, 60);
+                            ensureTurnCurrent();
+                            if (!recovered) break;
+                        }
+                        const afterState = gameStateRef.current;
+                        if (afterState.winnerId || afterState.activePlayerId !== opponentPlayerId) return;
+                        const afterKey = computeExpectedKey(afterState, opponentPlayerId);
+                        if (afterKey === beforeKey) {
+                            // 拒否・不発で状態が変わらなかった場合は再探索または打ち切り
+                            queue = [];
+                            idMap = new Map();
+                            if (replans >= maxReplans) break;
+                            continue;
+                        }
+                        const bound = bindStepSpawnedIds(idMap, step, beforeState, afterState, opponentPlayerId);
+                        if (!bound || afterKey !== step.expectedKey) {
+                            queue = [];
+                            idMap = new Map();
+                        }
+                        totalSteps++;
+                    }
+
+                    await waitForIdle(250);
+                    return;
+                }
 
                 // 2. Play Cards (Multiple cards if PP allows - NORMAL/HARD only)
                 let cardsPlayedThisTurn = 0;
-                const maxCardsToPlay = aiDifficulty === 'EASY' ? 1 : aiDifficulty === 'HARD' ? 5 : 3;
+                const maxCardsToPlay = aiDifficulty === 'EASY' ? 1 : isLegacyHard ? 5 : 3;
 
                 while (cardsPlayedThisTurn < maxCardsToPlay) {
                     const state = gameStateRef.current;
@@ -7817,7 +8036,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     if (playable.length === 0) break;
 
                     // Sort by score (HARD) or just cost (EASY/NORMAL)
-                    if (aiDifficulty === 'HARD') {
+                    if (isLegacyHard) {
                         playable = playable.sort((a, b) => scoreCardForPlaying(b, state) - scoreCardForPlaying(a, state));
                     } else {
                         playable = playable.sort((a, b) => b.cost - a.cost);
@@ -7834,7 +8053,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     // 味方を選ぶ時は pickAllyTarget と同じ好み（ただし味方破壊スペルは犠牲価値評価を使う）。複数選ぶ効果は良さそうな順。出す直前の場で選び直す
                     const hasAllyDestroy = fanfareEffectsOf(bestCard).some(e => e.type === 'DESTROY' && isAllySelect(e));
                     const allyScoreFor = (card: any) => hasAllyDestroy ? undefined : (c: any) => c.instanceId === pickAllyTarget(card, gameStateRef.current) ? 1 : 0;
-                    const chooseTargets = () => pickCpuTargets(gameStateRef.current, opponentPlayerId, bestCard, 'PLAY', { best: aiDifficulty === 'HARD' || fanfareEffectsOf(bestCard).some(isAllySelect), allyScore: allyScoreFor(bestCard) });
+                    const chooseTargets = () => pickCpuTargets(gameStateRef.current, opponentPlayerId, bestCard, 'PLAY', { best: isLegacyHard || fanfareEffectsOf(bestCard).some(isAllySelect), allyScore: allyScoreFor(bestCard) });
                     let { targetId } = chooseTargets();
 
                     // Animation First
@@ -7960,7 +8179,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             const useSuper = canSuperEvolveCheck;
 
                             // HARD: Check if we should even evolve this turn
-                            if (aiDifficulty === 'HARD') {
+                            if (isLegacyHard) {
                                 if (!shouldEvolveThisTurn(state, useSuper)) {
                                     // Skip evolution - save EP for better opportunity
                                     console.log('[AI HARD] Skipping evolution - saving EP for better opportunity');
@@ -7969,7 +8188,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             }
 
                             // Proceed with evolution selection if not skipped
-                            const shouldSkipEvolve = aiDifficulty === 'HARD' && !shouldEvolveThisTurn(state, useSuper);
+                            const shouldSkipEvolve = isLegacyHard && !shouldEvolveThisTurn(state, useSuper);
 
                             if (!shouldSkipEvolve) {
                                 if (aiDifficulty === 'EASY') {
@@ -7983,7 +8202,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     scored.sort((a, b) => b.score - a.score);
 
                                     // HARD: Only evolve if score is high enough
-                                    if (aiDifficulty === 'HARD' && scored[0].score < 5) {
+                                    if (isLegacyHard && scored[0].score < 5) {
                                         // Low value evolution, skip
                                         console.log('[AI HARD] Evolution target score too low:', scored[0].score);
                                         target = null;
@@ -7999,7 +8218,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             if (target) {
                                 const cardRect = opponentBoardRefs.current[target.i]?.getBoundingClientRect();
                                 // 進化時の対象は、効果ごとの側（相手・味方・他の味方）の候補から選ぶ（エンジンの検証と同じ候補）。複数選ぶ効果は良さそうな順
-                                const { targetId, targetIds } = pickCpuTargets(gameStateRef.current, opponentPlayerId, target.c!, useSuper ? 'SUPER_EVOLVE' : 'EVOLVE', { best: aiDifficulty === 'HARD' });
+                                const { targetId, targetIds } = pickCpuTargets(gameStateRef.current, opponentPlayerId, target.c!, useSuper ? 'SUPER_EVOLVE' : 'EVOLVE', { best: isLegacyHard });
 
                                 if (cardRect) {
                                     setEvolveAnimation({
@@ -8043,7 +8262,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                     // === LETHAL CHECK (HARD only): Go face if we can kill ===
                     const checkForLethal = (state: any): boolean => {
-                        if (aiDifficulty !== 'HARD') return false;
+                        if (!isLegacyHard) return false;
                         const playerHp = state.players[currentPlayerId].hp;
                         const potentialDamage = calculatePotentialDamage(state);
                         return potentialDamage >= playerHp;
@@ -8175,6 +8394,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                             // 攻撃の演出（溜め → 突っ込み → 止め）。反撃する相手なら反撃も同じ流れで短く出す
                             const defender = !targetIsLeader && targetIndex >= 0 ? playerBoard[targetIndex] : null;
+                            markAiProgress();
                             const impactMs = presentAttack({
                                 attackerPid: opponentPlayerId,
                                 attackerInstanceId,
@@ -8219,10 +8439,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 await waitForIdle(300);
 
             };
-            // 保険: 操作が 20 秒止まった時か、手番が 90 秒を超えた時だけ打ち切る（演出の多い手番は切らない）
+            // 保険: 操作・演出進捗が 25 秒止まった時か、手番が 90 秒を超えた時だけ打ち切る（EVOLVE 最大待機 18.9 秒を上回る）
             const timeout = setInterval(() => {
                 const now = Date.now();
-                if (now - lastProgressAt > 20_000 || now - startedAt > 90_000) {
+                if (now - aiLastProgressAtRef.current > 25_000 || now - startedAt > 90_000) {
                     console.warn('[GameScreen] CPU turn timed out');
                     clearInterval(timeout);
                     finishAiTurn();
@@ -8238,6 +8458,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 cancelled = true;
                 clearInterval(timeout);
                 aiProcessing.current = false;
+                if (roundVersionRef.current === round &&
+                    gameStateRef.current.turnCount === gameState.turnCount &&
+                    gameStateRef.current.activePlayerId === opponentPlayerId &&
+                    !gameStateRef.current.winnerId) {
+                    lastProcessedTurn.current = null;
+                }
             };
         }
     // phase は対戦中は変わらず、終了は winnerId で分かる。依存に入れると片付けで進行中の CPU の手番を止めてしまう
@@ -10884,8 +11110,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             width: CARD_WIDTH * scale,
                                             height: CARD_HEIGHT * scale,
                                             pointerEvents: 'auto',
-                                            opacity: (evolveAnimation && evolveAnimation.sourcePlayerId === opponentPlayerId && evolveAnimation.followerIndex === i) ? 0 : (c as any)?.isDying ? 0.8 : 1,
-                                            transitionProperty: (evolveAnimation && evolveAnimation.sourcePlayerId === opponentPlayerId && evolveAnimation.followerIndex === i) ? 'none' : 'transform, left, opacity'
+                                            opacity: (evolveAnimation && evolveAnimation.sourcePlayerId === opponentPlayerId && !!c?.instanceId && evolveAnimation.card.instanceId === c.instanceId) ? 0 : (c as any)?.isDying ? 0.8 : 1,
+                                            transitionProperty: (evolveAnimation && evolveAnimation.sourcePlayerId === opponentPlayerId && !!c?.instanceId && evolveAnimation.card.instanceId === c.instanceId) ? 'none' : 'transform, left, opacity'
                                         }}>
                                         {c && <MultiPickBadge n={((targetingState?.multi?.picked.indexOf(c.instanceId!) ?? -1) + 1) || ((targetingState?.pickedIds?.indexOf(c.instanceId!) ?? -1) + 1)} scale={scale} />}
                                         {/* Card wrapper for 3D flip structure with sleeve (opponent's cards) */}
@@ -11051,8 +11277,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             boxShadow: (targetingState && c && targetingState.allowedTargetPlayerId === currentPlayerId && c.instanceId !== targetingState.excludeInstanceId) ? '0 0 15px #48bb78' : 'none',
                                             borderRadius: 8,
                                             zIndex: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 10 : 1,
-                                            opacity: (evolveAnimation && evolveAnimation.sourcePlayerId === currentPlayerId && evolveAnimation.followerIndex === i) ? 0 : (c as any)?.isDying ? 0.8 : 1,
-                                            transitionProperty: (evolveAnimation && evolveAnimation.sourcePlayerId === currentPlayerId && evolveAnimation.followerIndex === i) ? 'none' : 'transform, left, opacity'
+                                            opacity: (evolveAnimation && evolveAnimation.sourcePlayerId === currentPlayerId && !!c?.instanceId && evolveAnimation.card.instanceId === c.instanceId) ? 0 : (c as any)?.isDying ? 0.8 : 1,
+                                            transitionProperty: (evolveAnimation && evolveAnimation.sourcePlayerId === currentPlayerId && !!c?.instanceId && evolveAnimation.card.instanceId === c.instanceId) ? 'none' : 'transform, left, opacity'
                                         } as React.CSSProperties}
                                         >
                                         {c && <MultiPickBadge n={((targetingState?.multi?.picked.indexOf(c.instanceId!) ?? -1) + 1) || ((targetingState?.pickedIds?.indexOf(c.instanceId!) ?? -1) + 1)} scale={scale} />}
