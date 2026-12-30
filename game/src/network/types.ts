@@ -9,7 +9,8 @@ import type { LeaderFrameId } from '../core/leaderFrames';
 // 4: 道連れの鬼火・〈てんむほ〉盞華の調整・ユウリ-NT調整・targetSlot/requireTarget・スタッツ演出イベント
 // 5: ナックル・フォー②の変更（RECOVER_SEP）・天下布舞・ファイナルキャノン（相手リーダー体力5）
 // 6: つぶまる新カード「ハムキング」・hamuchanSummonedCount・リーダー効果 hamuchan_atk_10
-export const PROTOCOL_VERSION = 6;
+// 7: ハムキングに [突進] を追加
+export const PROTOCOL_VERSION = 7;
 
 // Protocol Types
 export type NetworkMessage =

@@ -38,7 +38,7 @@ try {
         spectatorView, SpectatorFxQueue,
     } = E;
 
-    assert.equal(PROTOCOL_VERSION, 6, 'PROTOCOL_VERSION must be 6');
+    assert.equal(PROTOCOL_VERSION, 7, 'PROTOCOL_VERSION must be 7');
 
     let seqId = 0;
     const wire = v => unpack(pack(v));
@@ -400,6 +400,10 @@ try {
         diffCount.players.p1.hamuchanSummonedCount = 9;
         assert.notEqual(getStateCheck(diffCount).hash, getStateCheck(p.host).hash, 'hamuchanSummonedCount must affect state check hash');
         applyBoth(p, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: hk.instanceId } });
+        assert.ok(p.host.players.p1.board[0].passiveAbilities.includes('RUSH'), 'host ハムキングに RUSH');
+        assert.ok(p.guest.players.p1.board[0].passiveAbilities.includes('RUSH'), 'guest ハムキングに RUSH');
+        assert.equal(p.host.players.p1.board[0].canAttack, true, 'host ハムキングはプレイ直後に攻撃可');
+        assert.equal(p.guest.players.p1.board[0].canAttack, true, 'guest ハムキングはプレイ直後に攻撃可');
         assert.equal(p.host.players.p1.hamuchanSummonedCount, 10);
         assert.equal(p.guest.players.p1.hamuchanSummonedCount, 10);
         applyBoth(p, { type: 'EVOLVE', playerId: 'p1', payload: { followerIndex: 0, useSep: false } });

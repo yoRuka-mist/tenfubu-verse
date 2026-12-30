@@ -122,7 +122,8 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 'c_hamu_king', name: 'ハムキング', cost: 5, type: 'FOLLOWER', attack: 2, health: 3, attackEffectType: 'IMPACT',
         imageUrl: '/cards/hamuking.png', evolvedImageUrl: '/cards/hamuking_2.png',
-        description: 'ファンファーレ：自分のリーダーは、「自分の場に「ハムチャン」が出た時、このゲーム中に自分の場に出た「ハムチャン」の合計が10体以上なら+1/+0する。」を得る。「ハムチャン」2体を場に出す。\n進化時：相手のランダムなフォロワー1体を破壊する。',
+        description: '[突進]\nファンファーレ：自分のリーダーは、「自分の場に「ハムチャン」が出た時、このゲーム中に自分の場に出た「ハムチャン」の合計が10体以上なら+1/+0する。」を得る。「ハムチャン」2体を場に出す。\n進化時：相手のランダムなフォロワー1体を破壊する。',
+        passiveAbilities: ['RUSH'],
         relatedCards: ['TOKEN_HAMUCHAN'],
         triggers: [
             { trigger: 'FANFARE', effects: [

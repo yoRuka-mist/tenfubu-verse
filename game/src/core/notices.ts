@@ -35,6 +35,23 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-30-hamuking-rush',
+        date: '2026/12/30',
+        category: 'PATCH',
+        version: 'Ver 2.0β / 通信版 v7',
+        title: '「ハムキング」調整（突進を追加）',
+        summary: 'つぶまる専用フォロワー「ハムキング」に[突進]を追加しました。',
+        sections: [
+            {
+                heading: 'カード調整',
+                items: [
+                    '「ハムキング」に[突進]を追加しました（プレイしたターンから相手のフォロワーへ攻撃可能）。',
+                    '通信版を v7 に更新しました。対戦相手が古い版の場合は更新をお願いします。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2026-12-30-notice-board',
         date: '2026/12/30',
         category: 'INFO',

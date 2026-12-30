@@ -482,7 +482,7 @@ try {
         assert.equal(isValidPlayTargets(stC2WithFoe, 'p1', comboReqCard, [cFoe.instanceId]), true, 'プレイ後コンボ3: 有効対象で可');
     }
 
-    // ハムキング（c_hamu_king）: つぶまる 5コスト 2/3、リーダー効果先行・重複なし・10体以降+1/+0・進化時ランダム1体破壊
+    // ハムキング（c_hamu_king）: つぶまる 5コスト 2/3・突進、リーダー効果先行・重複なし・10体以降+1/+0・進化時ランダム1体破壊
     {
         const hkDef = getCardDefinition('c_hamu_king');
         assert.equal(hkDef.name, 'ハムキング');
@@ -490,11 +490,12 @@ try {
         assert.equal(hkDef.type, 'FOLLOWER');
         assert.equal(hkDef.attack, 2);
         assert.equal(hkDef.health, 3);
+        assert.deepEqual(hkDef.passiveAbilities, ['RUSH']);
         assert.equal(hkDef.imageUrl, '/cards/hamuking.png');
         assert.equal(hkDef.evolvedImageUrl, '/cards/hamuking_2.png');
         assert.deepEqual(hkDef.relatedCards, ['TOKEN_HAMUCHAN']);
         assert.equal(getDeckLimit('c_hamu_king', 'TSUBUMARU'), 3);
-        assert.ok(hkDef.description.startsWith('ファンファーレ：自分のリーダーは、'), 'リーダー効果が先の記載順');
+        assert.ok(hkDef.description.startsWith('[突進]\nファンファーレ：自分のリーダーは、'), '突進→リーダー効果の記載順');
         assert.ok(
             hkDef.description.indexOf('自分のリーダーは、') < hkDef.description.indexOf('「ハムチャン」2体を場に出す。'),
             'リーダー効果の記載が召喚より先'
@@ -603,6 +604,44 @@ try {
             si = evolve(si, false);
             assert.equal(si.players.p2.board.filter(Boolean).length, 1, '耐性フォロワーは破壊されない');
             assert.equal(si.players.p2.board.find(Boolean).instanceId, imm.instanceId);
+        }
+
+        // 7) 突進: プレイ直後に RUSH/攻撃可、同ターンリーダー攻撃不可、同ターンフォロワー攻撃可、攻撃後進化で攻撃権復活なし・RUSH重複なし、次ターンリーダー攻撃可
+        {
+            let sr = setup();
+            sr = play(sr, 'c_hamu_king');
+            const hk = sr.players.p1.board[0];
+            assert.equal(hk.defId, 'c_hamu_king');
+            assert.ok(hk.passiveAbilities.includes('RUSH'), 'プレイ直後に RUSH を持つ');
+            assert.equal(hk.canAttack, true, 'プレイ直後に攻撃可');
+
+            // 同ターンに相手リーダーへ攻撃してもブロックされる
+            sr = gameReducer(sr, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: 0, targetIndex: -1, targetIsLeader: true } });
+            assert.equal(sr.players.p2.hp, 12, '同ターンはリーダー攻撃不可');
+            assert.equal(sr.players.p1.board[0].canAttack, true);
+            assert.equal(sr.players.p1.board[0].attacksMade, 0);
+
+            // 同ターンに相手フォロワーへ攻撃可能
+            const foe = { ...unit('c_yuki'), currentAttack: 1, currentHealth: 4, maxHealth: 4 };
+            sr.players.p2.board = [foe];
+            sr = drain(gameReducer(sr, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: 0, targetIndex: 0, targetIsLeader: false } }));
+            assert.equal(sr.players.p2.board[0].currentHealth, 2, '同ターンに相手フォロワーへ2ダメージ');
+            assert.equal(sr.players.p1.board[0].attacksMade, 1);
+            assert.equal(sr.players.p1.board[0].canAttack, false);
+
+            // 攻撃後に進化しても攻撃権が復活せず、RUSH が重複せず、進化時破壊が発動する
+            sr = evolve(sr, false);
+            assert.equal(sr.players.p1.board[0].canAttack, false, '攻撃後の進化で攻撃権は復活しない');
+            assert.equal(sr.players.p1.board[0].passiveAbilities.filter(p => p === 'RUSH').length, 1, '進化で RUSH が重複しない');
+            assert.equal(sr.players.p2.board.filter(Boolean).length, 0, '進化時ランダム破壊が発動');
+
+            // 次ターン相当では相手リーダーへ攻撃可能
+            let sn = setup();
+            sn = play(sn, 'c_hamu_king');
+            sn.turnCount += 1;
+            sn.players.p1.board[0].canAttack = true;
+            sn = gameReducer(sn, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: 0, targetIndex: -1, targetIsLeader: true } });
+            assert.equal(sn.players.p2.hp, 10, '次ターンはリーダーへ2ダメージ');
         }
     }
 } finally { console.log = log; }
