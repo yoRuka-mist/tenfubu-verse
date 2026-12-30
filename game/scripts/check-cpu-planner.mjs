@@ -826,6 +826,134 @@ try {
         }
     }
 
+    // 23) 死んだらごめん。(guts_once)段差・hamuchan_storm 手札抱え込みによる未攻撃回帰テスト
+    {
+        // 23a: 相手 guts_once + damage_cap_3（HP 9/10/12）に対して、2/1 疾走ハムチャン 2 体が両方顔面攻撃する
+        for (const hp of [10, 9, 12]) {
+            const s = setup('TSUBUMARU', 'GENEI', true);
+            s.turnCount = 9;
+            s.players.p1.pp = 0;
+            s.players.p1.sep = 0;
+            s.players.p1.evolutionsUsed = 2;
+            s.players.p1.canEvolveThisTurn = false;
+            s.players.p1.hamuchanSummonedCount = 11;
+            s.players.p1.leaderEffects = [
+                { id: 'hamuchan_storm', description: '' },
+                { id: 'hamuchan_atk_10', description: '' },
+            ];
+            s.players.p1.board = [
+                unit('TOKEN_HAMUCHAN', { currentAttack: 2, turnPlayed: 9, canAttack: true, passiveAbilities: ['RUSH', 'STORM'] }),
+                unit('TOKEN_HAMUCHAN', { currentAttack: 2, turnPlayed: 9, canAttack: true, passiveAbilities: ['RUSH', 'STORM'] }),
+            ];
+            s.players.p2.hp = hp;
+            s.players.p2.board = [];
+            s.players.p2.leaderEffects = [
+                { id: 'guts_once', description: '' },
+                { id: 'damage_cap_3', description: '' },
+            ];
+            for (const diff of ['NORMAL', 'HARD']) {
+                const r = planCpuTurn(s, { difficulty: diff, seed: 230 + hp });
+                const after = applyPlan(s, r.steps);
+                assert.equal(r.steps.filter(st => st.move.type === 'ATTACK' && st.move.targetIsLeader).length, 2, `${diff} hp=${hp}: both storm Hamuchans must attack face`);
+                assert.equal(after.players.p2.hp, hp - 4, `${diff} hp=${hp}: opponent HP must drop by 4`);
+            }
+        }
+
+        // 23b-1: hamuchan_storm 単体でも、手札のハムチャンを抱え込まず展開して顔面攻撃する
+        {
+            const s = setup('TSUBUMARU', 'AJA', true);
+            s.turnCount = 9;
+            s.players.p1.pp = 5;
+            s.players.p1.sep = 0;
+            s.players.p1.evolutionsUsed = 2;
+            s.players.p1.canEvolveThisTurn = false;
+            s.players.p1.hamuchanSummonedCount = 10;
+            s.players.p1.leaderEffects = [{ id: 'hamuchan_storm', description: '' }];
+            s.players.p1.hand = [hand('TOKEN_HAMUCHAN'), hand('TOKEN_HAMUCHAN')];
+            s.players.p1.board = [];
+            s.players.p2.hp = 20;
+            s.players.p2.board = [];
+            for (const diff of ['NORMAL', 'HARD']) {
+                const r = planCpuTurn(s, { difficulty: diff, seed: 241 });
+                const after = applyPlan(s, r.steps);
+                assert.ok(after.players.p2.hp <= 18, `${diff}: must play and attack face with both Hamuchans (got hp=${after.players.p2.hp})`);
+            }
+        }
+
+        // 23b-2: hamuchan_storm + hamuchan_atk_10 併用で、相手の 2/2 守護（キジトラ猫のごはん）と 3/4 守護をハムチャンで処理する
+        // （1/3 守護に 2/1×2 を相打ちさせるのは盤面交換で損になるため、交換効率が正になる 2/2 守護・3/4 守護で確認する）
+        {
+            const s = setup('TSUBUMARU', 'SENKA', true);
+            s.turnCount = 9;
+            s.players.p1.pp = 5;
+            s.players.p1.sep = 0;
+            s.players.p1.evolutionsUsed = 2;
+            s.players.p1.canEvolveThisTurn = false;
+            s.players.p1.hamuchanSummonedCount = 10;
+            s.players.p1.leaderEffects = [
+                { id: 'hamuchan_storm', description: '' },
+                { id: 'hamuchan_atk_10', description: '' },
+            ];
+            s.players.p1.hand = [hand('TOKEN_HAMUCHAN'), hand('TOKEN_HAMUCHAN')];
+            s.players.p1.board = [];
+            s.players.p2.hp = 20;
+            s.players.p2.board = [unit('TOKEN_KIJITORA')];
+            for (const diff of ['NORMAL', 'HARD']) {
+                const r = planCpuTurn(s, { difficulty: diff, seed: 242 });
+                const after = applyPlan(s, r.steps);
+                assert.equal(after.players.p2.board.filter(Boolean).length, 0, `${diff}: must clear 2/2 ward with boosted Hamuchans`);
+                assert.equal(after.players.p2.hp, 18, `${diff}: remaining Hamuchan must attack face after clearing 2/2 ward`);
+            }
+
+            const s34 = setup('TSUBUMARU', 'SENKA', true);
+            s34.turnCount = 9;
+            s34.players.p1.pp = 5;
+            s34.players.p1.sep = 0;
+            s34.players.p1.evolutionsUsed = 2;
+            s34.players.p1.canEvolveThisTurn = false;
+            s34.players.p1.hamuchanSummonedCount = 10;
+            s34.players.p1.leaderEffects = [
+                { id: 'hamuchan_storm', description: '' },
+                { id: 'hamuchan_atk_10', description: '' },
+            ];
+            s34.players.p1.hand = [hand('TOKEN_HAMUCHAN'), hand('TOKEN_HAMUCHAN')];
+            s34.players.p1.board = [];
+            s34.players.p2.hp = 20;
+            s34.players.p2.board = [unit('c_nayuta', { currentAttack: 3, currentHealth: 4, maxHealth: 4 })];
+            for (const diff of ['NORMAL', 'HARD']) {
+                const r = planCpuTurn(s34, { difficulty: diff, seed: 242 });
+                const after = applyPlan(s34, r.steps);
+                assert.equal(after.players.p2.board.filter(Boolean).length, 0, `${diff}: must clear 3/4 ward with boosted Hamuchans`);
+            }
+        }
+
+        // 23c: 自分側の guts_once 単調性（HP10→8 の自傷目的で無価値な 0/1 自傷2ダメージカードを出さない）
+        {
+            const s = setup('GENEI', 'AJA', true);
+            s.turnCount = 9;
+            s.players.p1.pp = 1;
+            s.players.p1.hp = 10;
+            s.players.p1.sep = 0;
+            s.players.p1.evolutionsUsed = 2;
+            s.players.p1.canEvolveThisTurn = false;
+            s.players.p1.leaderEffects = [{ id: 'guts_once', description: '' }];
+            s.players.p1.hand = [hand('c_yuri_nt', {
+                cost: 1,
+                attack: 0,
+                health: 1,
+                passiveAbilities: [],
+                triggers: [{ trigger: 'FANFARE', effects: [{ type: 'DAMAGE', value: 2, targetType: 'SELF' }] }],
+            })];
+            s.players.p1.board = [];
+            s.players.p2.hp = 20;
+            s.players.p2.board = [];
+            for (const diff of ['NORMAL', 'HARD']) {
+                const r = planCpuTurn(s, { difficulty: diff, seed: 243 });
+                assert.equal(r.steps.length, 0, `${diff}: must NOT play pure 0/1 self-damage-2 card to cross guts_once HP threshold`);
+            }
+        }
+    }
+
     // setEngineSimulationMode の切替確認
     {
         const s = setup();

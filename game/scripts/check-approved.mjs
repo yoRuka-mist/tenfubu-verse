@@ -650,6 +650,37 @@ try {
             sn = gameReducer(sn, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: 0, targetIndex: -1, targetIsLeader: true } });
             assert.equal(sn.players.p2.hp, 10, '次ターンはリーダーへ2ダメージ');
         }
+
+        // hamuchan_storm 付与時、場の未攻撃ハムチャンは疾走＋canAttack=true、攻撃済みハムチャンは疾走＋canAttack=false のまま
+        {
+            let sh = setup();
+            sh.players.p1.board = [
+                { ...unit('c_tsubumaru_human'), canAttack: false, attacksMade: 0, turnPlayed: sh.turnCount - 1 },
+                { ...unit('TOKEN_HAMUCHAN'), canAttack: false, attacksMade: 0, turnPlayed: sh.turnCount },
+                { ...unit('TOKEN_HAMUCHAN'), canAttack: false, attacksMade: 1, turnPlayed: sh.turnCount },
+            ];
+            sh.players.p1.sep = 2;
+            sh.players.p1.canEvolveThisTurn = true;
+            sh = evolve(sh, true, 0);
+            const freshHam = sh.players.p1.board[1];
+            const spentHam = sh.players.p1.board[2];
+            assert.ok(freshHam.passiveAbilities.includes('STORM'), '未攻撃ハムチャンに疾走付与');
+            assert.equal(freshHam.canAttack, true, '未攻撃ハムチャンは canAttack=true になる');
+            assert.ok(spentHam.passiveAbilities.includes('STORM'), '攻撃済みハムチャンに疾走付与');
+            assert.equal(spentHam.canAttack, false, '攻撃済みハムチャンは canAttack=false のまま');
+        }
+    }
+
+    // 悠霞（c_yuka）: スタッツ 1/5（遙ファンファーレ召喚時も [1, 5, 5]）
+    {
+        const yukaDef = getCardDefinition('c_yuka');
+        assert.equal(yukaDef.attack, 1, '悠霞の攻撃力は 1');
+        assert.equal(yukaDef.health, 5, '悠霞の体力は 5');
+        let sh = setup();
+        sh = play(sh, 'c_haruka');
+        const summonedYuka = sh.players.p1.board.find(c => c?.defId === 'c_yuka');
+        assert.ok(summonedYuka, '遙のファンファーレで悠霞が出る');
+        assert.deepEqual(stats(summonedYuka), [1, 5, 5], '遙から出た悠霞のスタッツは [1, 5, 5]');
     }
 } finally { console.log = log; }
 log('approved cards PASS');

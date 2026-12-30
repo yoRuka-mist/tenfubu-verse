@@ -900,7 +900,7 @@ export const MOCK_CARDS: Card[] = [
     // --- 悠霞 ---
     {
         id: 'c_yuka', name: '悠霞', cost: 5, type: 'FOLLOWER',
-        attack: 1, health: 6,
+        attack: 1, health: 5,
         description: '[守護] [オーラ]\nファンファーレ：「刹那」を1体場に出す。\nラストワード：墓地を3増やす。\n進化時：相手のランダムなフォロワー1体に3ダメージ。これを2回行う。',
         flavorText: 'ファントムこそ至高！',
         imageUrl: '/cards/yuka.png',
@@ -3285,6 +3285,7 @@ function processSingleEffect(
                             if (c && defIdOf(c) === 'TOKEN_HAMUCHAN' && !c.passiveAbilities?.includes('STORM')) {
                                 if (!c.passiveAbilities) c.passiveAbilities = [];
                                 c.passiveAbilities.push('STORM');
+                                c.canAttack = hasAttacksLeft(c);
                                 newState.logs.push(`${c.name} は[疾走]を得た！`);
                             }
                         });

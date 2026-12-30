@@ -11,7 +11,8 @@ import type { LeaderFrameId } from '../core/leaderFrames';
 // 6: つぶまる新カード「ハムキング」・hamuchanSummonedCount・リーダー効果 hamuchan_atk_10
 // 7: ハムキングに [突進] を追加
 // 8: 道連れの鬼火に墓地+1効果を追加
-export const PROTOCOL_VERSION = 8;
+// 9: 悠霞のスタッツを 1/6 → 1/5 に変更
+export const PROTOCOL_VERSION = 9;
 
 // Protocol Types
 export type NetworkMessage =

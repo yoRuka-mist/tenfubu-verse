@@ -290,6 +290,17 @@ try {
     s.players.p2.board = [boardCard('c_masasan', 'e1', { currentAttack: 8 })];
     s = attack(s, 'e1', undefined, 'p2');
     assert.equal(s.players.p1.hp, 1); assert.equal(s.winnerId, undefined);
+    // まささん超進化（follower_face_double）の単発2倍攻撃は2回攻撃ではなく、死んだらごめん。（guts_once）で必ず体力1で耐える
+    for (const [defHp, atk] of [[5, 4], [10, 7], [4, 4]]) {
+        let sd = setup({ hp: 20, oppHp: defHp, mine: [boardCard('c_masasan', 'm1'), boardCard('c_soushippu', 's1', { currentAttack: atk })] });
+        sd.players.p2.leaderEffects = [{ id: 'guts_once', description: '' }];
+        sd = evolve(sd, 'm1', true);
+        assert.ok(sd.players.p1.leaderEffects.some(e => e.id === 'follower_face_double'));
+        sd = attack(sd, 's1', undefined, 'p1');
+        assert.equal(sd.players.p2.hp, 1, `HP=${defHp} vs ${atk}*2: 1度だけ耐えてHP1`);
+        assert.equal(sd.winnerId, undefined, `HP=${defHp} vs ${atk}*2: 決着しない`);
+        assert.ok(!sd.players.p2.leaderEffects.some(e => e.id === 'guts_once'), `HP=${defHp} vs ${atk}*2: guts_once が消費される`);
+    }
 
     // ===== 7. 幻影の陣 =====
     h = handCard('s_genei_jin');

@@ -494,7 +494,11 @@ function bodyValue(c: BoardCard): number {
 
 function leaderEffectValue(p: Player, effId: string, isSelf: boolean): number {
     if (effId === 'damage_cap_3') return 8;
-    if (effId === 'guts_once') return p.hp <= 8 ? 14 : 6;
+    if (effId === 'guts_once') {
+        // 相手側は定数（顔面ダメージで相手の評価が跳ね上がる段差を防ぎ、割り切りで +9 の利得を得る）。
+        // 自分側は低HPほど緩やかに加点（傾き 0.45 < hpValue の 1.57 で自傷逆転を防ぐ）。
+        return isSelf ? 6 + Math.max(0, 10 - p.hp) * 0.45 : 9;
+    }
     if (effId === 'follower_face_double') {
         const atkCount = p.board.filter(c => !!c).length;
         return 4 + Math.min(3, atkCount) * 2.5;
@@ -503,16 +507,8 @@ function leaderEffectValue(p: Player, effId: string, isSelf: boolean): number {
         return 3 + Math.min(p.hamuchanSummonedCount ?? 0, 10) * 0.55;
     }
     if (effId === 'hamuchan_storm') {
-        if (!isSelf) return 6; // 相手の非公開手札は参照しない
-        // 手札・盤面の後続ハムチャン供給源に応じて評価（過大評価を防止）
-        const hamSources = p.hand.reduce((sum, c) => {
-            const id = defIdOf(c) ?? c.id;
-            if (id === 'TOKEN_HAMUCHAN') return sum + 1;
-            if (id === 's_hamuchan_gather' || id === 'c_hamu_king' || id === 'c_tsubumaru_human') return sum + 2;
-            if (c.relatedCards?.includes('TOKEN_HAMUCHAN')) return sum + 1;
-            return sum;
-        }, 0) + p.board.filter(c => c && (defIdOf(c) === 'c_ikirin')).length * 0.6;
-        return 3 + Math.min(4, hamSources) * 2.5;
+        // 手札の供給源数に連動させると、発動後に手札からハムチャンを出す行為が減点されるため定数評価にする
+        return isSelf ? 7.5 : 6;
     }
     if (effId === 'end_turn_self_damage') {
         return p.hp <= 2 ? -24 : p.hp <= 6 ? -10 : -5;

@@ -197,10 +197,12 @@ interface GameScreenProps {
 
 // --- Heal Visual Effect (Soft) ---
 const HealEffectVisual = ({ x, y, onComplete, scale = 1 }: { x: number, y: number, onComplete: () => void, scale?: number }) => {
+    const onCompleteRef = React.useRef(onComplete);
+    onCompleteRef.current = onComplete;
     React.useEffect(() => {
-        const timer = setTimeout(onComplete, 2000);
+        const timer = setTimeout(() => onCompleteRef.current(), 2000);
         return () => clearTimeout(timer);
-    }, [onComplete]);
+    }, []);
 
     const particles = React.useMemo(() => {
         return Array(20).fill(0).map((_, i) => ({
@@ -261,10 +263,12 @@ const HealEffectVisual = ({ x, y, onComplete, scale = 1 }: { x: number, y: numbe
 
 // --- Buff/Debuff Visual Effect (with +ATK/+HP or -ATK/-HP numbers) ---
 const BuffEffectVisual = ({ x, y, atkBuff, hpBuff, onComplete, scale = 1 }: { x: number, y: number, atkBuff: number, hpBuff: number, onComplete: () => void, scale?: number }) => {
+    const onCompleteRef = React.useRef(onComplete);
+    onCompleteRef.current = onComplete;
     React.useEffect(() => {
-        const timer = setTimeout(onComplete, 1500);
+        const timer = setTimeout(() => onCompleteRef.current(), 1500);
         return () => clearTimeout(timer);
-    }, [onComplete]);
+    }, []);
 
     // Determine colors and glow based on buff/debuff
     const isDebuff = atkBuff < 0 || hpBuff < 0;
@@ -396,10 +400,12 @@ const BuffEffectVisual = ({ x, y, atkBuff, hpBuff, onComplete, scale = 1 }: { x:
 // --- Visual Effects ---
 // BANE effect component - Purple skull animation
 const BaneEffectVisual = ({ x, y, onComplete, scale = 1 }: { x: number, y: number, onComplete: () => void, scale?: number }) => {
+    const onCompleteRef = React.useRef(onComplete);
+    onCompleteRef.current = onComplete;
     React.useEffect(() => {
-        const timer = setTimeout(onComplete, 1200);
+        const timer = setTimeout(() => onCompleteRef.current(), 1200);
         return () => clearTimeout(timer);
-    }, [onComplete]);
+    }, []);
 
     return (
         <div style={{
@@ -435,7 +441,7 @@ const BaneEffectVisual = ({ x, y, onComplete, scale = 1 }: { x: number, y: numbe
                     background: 'radial-gradient(circle, #9b59b6, #6c3483)',
                     borderRadius: '50%',
                     boxShadow: `0 0 ${8 * scale}px #9b59b6, 0 0 ${15 * scale}px #8e44ad`,
-                    animation: `baneParticle 1s ease-out ${i * 0.08}s forwards`,
+                    animation: `baneParticle 1s ease-out ${i * 0.018}s forwards`,
                     transform: `rotate(${i * 30}deg) translateX(0)`,
                 }} />
             ))}
@@ -470,10 +476,14 @@ const AttackEffect = ({ type, x, y, onComplete, audioSettings, scale = 1, sizeMu
     const fx = fxDef(type);
 
     const duration = fx ? fxDurationMs(fx) : (type === 'FIREBALL' ? 500 : type === 'HEAL' ? 2000 : 400);
+    const onCompleteRef = React.useRef(onComplete);
+    onCompleteRef.current = onComplete;
     React.useEffect(() => {
-        const timer = setTimeout(onComplete, duration);
+        // HEAL / BANE は専用コンポーネント側で完了タイマーを管理する
+        if (type === 'HEAL' || type === 'BANE') return;
+        const timer = setTimeout(() => onCompleteRef.current(), duration);
         return () => clearTimeout(timer);
-    }, [onComplete, duration]);
+    }, [duration, type]);
 
     // SE Trigger Logic
     React.useEffect(() => {
