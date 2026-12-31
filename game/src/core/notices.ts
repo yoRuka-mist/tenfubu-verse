@@ -35,6 +35,17 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-31-damage-number-position-v2-16',
+        date: '2026/12/31',
+        category: 'PATCH',
+        version: 'Ver 2.16',
+        title: 'ダメージの数字の位置を直しました',
+        summary: '続けてダメージを与えた時に、数字が別のカードの上に出ることがある不具合を直しました。',
+        sections: [
+            { heading: '不具合の修正', items: ['「ハリケーンセンダー」などで続けてダメージが発生した時、2回目以降の数字がずれて出ることがあったのを直しました。'] },
+        ],
+    },
+    {
         id: '2026-12-31-lighter-cards-v2-15',
         date: '2026/12/31',
         category: 'PATCH',
