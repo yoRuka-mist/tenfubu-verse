@@ -35,6 +35,30 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-31-voice-and-subtitle-v2-14',
+        date: '2026/12/31',
+        category: 'FEATURE',
+        version: 'Ver 2.14',
+        title: '副題「今、暁へ」とボイスを追加しました',
+        summary: 'ゲーム開始時のセリフと、Yのリーダーが攻撃を受けた時の声を追加しました。',
+        sections: [
+            {
+                heading: 'タイトル画面',
+                items: [
+                    'Ver 2.xの副題を「今、暁へ」にしました。',
+                    'ゲームを始める時に、作品名を読み上げます。',
+                ],
+            },
+            {
+                heading: 'リーダーの声',
+                items: [
+                    'Yのリーダーが攻撃を受けると、声を出すようになりました。ほかのリーダーの声は、これから順に追加します。',
+                    '設定と対戦中のメニューで、ボイスのオン・オフと音量を変えられます。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2026-12-31-new-spells-v2-13',
         date: '2026/12/31',
         category: 'PATCH',

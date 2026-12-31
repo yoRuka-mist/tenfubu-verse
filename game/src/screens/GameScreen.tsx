@@ -40,6 +40,7 @@ import { createMatchRecordId, getClassRating, updateRatingAfterMatch, saveMatchR
 import { getCurrentUser } from '../firebase/auth';
 import { buildRoomMatchRecordParams } from '../core/matchAnalytics';
 import { BATTLE_SE, playSe, preloadSe } from '../audio/se';
+import { playHitVoice, preloadHitVoices } from '../audio/voice';
 import { CardShatter, DamageNumber, DamageWhiteout, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
 import { AttackFxSprite, warmAttackFx } from '../components/AttackFxSprite';
 import { attackFxOf, fxDef, fxDurationMs, fxFromWire, wireFx, type AttackFxId } from '../fx/attackFx';
@@ -4001,7 +4002,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     });
 
     const [audioSettings, setAudioSettings] = React.useState(() => {
-        const defaults = { bgm: 0.3, se: 0.5, voice: 0.5, bgmEnabled: true, seEnabled: true, streamingMode: false };
+        const defaults = { bgm: 0.3, se: 0.5, voice: 0.5, bgmEnabled: true, seEnabled: true, voiceEnabled: true, streamingMode: false };
         try {
             const saved = localStorage.getItem('audioSettings');
             if (saved) {
@@ -4030,6 +4031,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const playSE = React.useCallback((file: string, volume: number = 0.5) => sfx(file, volume), [sfx]);
     // 対戦で使う音を先に読んで decode しておく（最初の 1 回が遅れない）
     React.useEffect(() => { preloadSe(BATTLE_SE); }, []);
+    const ownClass = gameState.players[currentPlayerId]?.class;
+    const rivalClass = gameState.players[opponentPlayerId]?.class;
+    React.useEffect(() => { preloadHitVoices([ownClass, rivalClass]); }, [ownClass, rivalClass]);
     // ボタンの音（メニュー・ヘルプ・PP+1 など）。画面のどのボタンでも鳴るよう、根元でまとめて拾う
     // ターン終了のボタンは専用の音があるので鳴らさない
     const handleButtonSe = React.useCallback((e: React.MouseEvent) => {
@@ -5192,6 +5196,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }, tier, scaleInfoRef.current.scale);
         playLeaderHit(frame?.querySelector<HTMLElement>('[data-fx-face]'));
         sfx('hit_leader', (0.45 + 0.1 * tier) * (mineHit ? 1.25 : 1));
+        playHitVoice(pid, gameStateRef.current.players[pid]?.class, audioSettingsRef.current);
     };
     // リーダーの体力の表示を、当たりの瞬間まで前の値のままにする
     const leaderHpHoldRef = React.useRef<Record<string, { until: number, value: number }>>({});
@@ -10528,9 +10533,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                                         {/* Voice Volume */}
                                         <div>
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', color: 'white', marginBottom: 4, fontSize: `${Math.max(0.8, 0.9 * scale)}rem` }}>
-                                                <span>ボイス</span>
-                                            </div>
+                                            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'white', marginBottom: 4, fontSize: `${Math.max(0.8, 0.9 * scale)}rem` }}>
+                                                ボイス
+                                                <input type="checkbox" checked={audioSettings.voiceEnabled} onChange={e => setAudioSettings((prev: any) => ({ ...prev, voiceEnabled: e.target.checked }))}
+                                                    style={{ width: 18, height: 18 }}
+                                                />
+                                            </label>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                                 <input type="range" min="0" max="1" step="0.01" value={audioSettings.voice}
                                                     onChange={e => setAudioSettings((prev: any) => ({ ...prev, voice: parseFloat(e.target.value) }))}
