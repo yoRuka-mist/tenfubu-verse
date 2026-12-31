@@ -85,7 +85,9 @@ try {
     assert.equal(cpuPlayChoice(four, s.players.p1, s.players.p2),2);
     s.players.p2.board = Array.from({length: 5}, () => unit());
     assert.equal(cpuPlayChoice(four, s.players.p1, s.players.p2),1);
+    const foeHp = s.players.p2.hp;
     s = play(s,'s_knuckle_four',{choice:1});
+    assert.equal(s.players.p2.hp, foeHp - 4, '①は相手のリーダーに4ダメージ');
     assert.equal(s.players.p1.hp,16); assert.equal(s.players.p1.hand.length,4);
     assert.equal(s.players.p1.board.length,0); assert.equal(s.players.p2.board.length,1);
     s = setup();
@@ -167,6 +169,7 @@ try {
     assert.ok(!s.players.p1.board[3].passiveAbilities.includes('WARD'), '白ツバキには守護を付けない');
     // 空の場に合同稽古を出したときも同様
     s = play(setup(),'s_joint_training');
+    assert.equal(s.players.p1.hand.length, 1, '合同稽古は1枚ドローする');
     assert.deepEqual(s.players.p1.board.map(c => [c.defId, stats(c), c.passiveAbilities.includes('WARD')]), [
         ['c_yuki', [3,3,3], true],
         ['c_shieko', [2,2,2], true],

@@ -6,11 +6,12 @@ const knuckleFourRelated = ['c_tenmuho_senka', 'c_shieko', 's_meteor_fist'];
 
 const options: NonNullable<Card['playChoices']> = [
     {
-        text: '相手のフォロワーをランダムに4体破壊する。4枚ドローする。自分のリーダーを4回復。',
+        text: '相手のフォロワーをランダムに4体破壊する。4枚ドローする。自分のリーダーを4回復。相手のリーダーに4ダメージ。',
         effects: [
             { type: 'RANDOM_DESTROY', value: 4, targetType: 'OPPONENT' },
             { type: 'DRAW', value: 4 },
-            { type: 'HEAL_LEADER', value: 4, targetType: 'SELF' }
+            { type: 'HEAL_LEADER', value: 4, targetType: 'SELF' },
+            { type: 'DAMAGE', value: 4, targetType: 'OPPONENT' }
         ]
     },
     {
@@ -32,9 +33,12 @@ export const KNUCKLE_FOUR: Card = {
     relatedCards: knuckleFourRelated, playChoices: options
 };
 
-// 返す番号はプレイヤーに表示する番号と同じ。山切れ、相手の盤面と自分の空き枠を考慮。
+// 返す番号はプレイヤーに表示する番号と同じ。①の4ダメージで勝てるなら①。あとは山切れ、相手の盤面と自分の空き枠を考慮。
 export function cpuPlayChoice(card: Card, self: Player, enemy: Player): number | undefined {
     if (!card.playChoices) return;
+    const guarded = enemy.leaderDamageShield || enemy.leaderEffects?.some(e => e.id === 'guts_once' || e.id === 'damage_cap_3')
+        || enemy.board.some(c => c?.passiveAbilities?.includes('LEADER_DAMAGE_CAP'));
+    if (enemy.hp <= 4 && !guarded && self.deck.length >= 4) return 1;
     const crowded = enemy.board.filter(c => c && !c.immuneToEffects).length >= 3;
     return self.deck.length < 4 || (!crowded && self.board.filter(Boolean).length <= 2 && self.hp > 6) ? 2 : 1;
 }
@@ -66,12 +70,13 @@ export const APPROVED_CARDS: Card[] = [
     },
     {
         id: 's_joint_training', name: '合同稽古', cost: 7, type: 'SPELL',
-        description: '「ユキ」「しゑこ」「白ツバキ」を1体ずつ自分の場に出し、それぞれを+0/+1する。この効果で出た「ユキ」と「しゑこ」は[守護]を得る。',
+        description: '「ユキ」「しゑこ」「白ツバキ」を1体ずつ自分の場に出し、それぞれを+0/+1する。この効果で出た「ユキ」と「しゑこ」は[守護]を得る。1枚ドローする。',
         imageUrl: '/cards/joint_training.png', attackEffectType: 'IMPACT', relatedCards: team,
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'SUMMON_CARD_BUFFED', targetCardId: 'c_yuki', value: 0, value2: 1, targetPassive: 'WARD' },
             { type: 'SUMMON_CARD_BUFFED', targetCardId: 'c_shieko', value: 0, value2: 1, targetPassive: 'WARD' },
-            { type: 'SUMMON_CARD_BUFFED', targetCardId: 'c_white_tsubaki', value: 0, value2: 1 }
+            { type: 'SUMMON_CARD_BUFFED', targetCardId: 'c_white_tsubaki', value: 0, value2: 1 },
+            { type: 'DRAW', value: 1 }
         ] }]
     },
     {
