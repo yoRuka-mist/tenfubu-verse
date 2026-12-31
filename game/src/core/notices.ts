@@ -35,6 +35,28 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-31-leader-skills-v2-17',
+        date: '2026/12/31',
+        category: 'FEATURE',
+        version: 'Ver 2.17',
+        title: 'リーダースキルを追加しました',
+        summary: 'リーダーごとに、最初から持っている効果が付きました。対戦中はリーダーの横の印から内容を読めます。',
+        sections: [
+            {
+                heading: 'リーダースキル（パッシブ）',
+                items: [
+                    'あじゃ：自分のターン終了時、自分のリーダーの体力が7未満なら、1回復。',
+                    'Y：自分のターン開始時、墓地+1。',
+                    'つぶまる：手札の最大枚数+1。',
+                    '幻影の陣：自傷ダメージで自分のリーダーの体力が0にならない。自分のリーダーの体力が5以下の時、自傷ダメージ-1。',
+                    '盞華は準備中です。',
+                ],
+            },
+            { heading: 'カードの変更', items: ['「アニマル・パラダイス」：「手札が9枚になるまで」を「手札が最大枚数になるまで」に変更しました。'] },
+            { heading: 'オンライン対戦', items: ['前の版の画面を開いたままの人とは対戦できません。ページを再読み込みしてください。'] },
+        ],
+    },
+    {
         id: '2026-12-31-damage-number-position-v2-16',
         date: '2026/12/31',
         category: 'PATCH',
