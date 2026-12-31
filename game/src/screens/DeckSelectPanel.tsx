@@ -8,7 +8,7 @@ import { equipLeaderFrame, loadLocalCosmetics, purchaseAndEquipFrame, subscribeC
 import { getUiAssetUrl } from '../components/GorgeousBadges';
 import { CLASS_INFO, CLASS_ORDER, assetUrl, leaderFace } from '../ui/classInfo';
 import { LEADER_SKILLS, LEADER_SKILL_KIND_NAME } from '../core/leaderSkills';
-import { LeaderSkillIcon } from '../components/LeaderSkillMark';
+import { leaderSkillIconUrl } from '../ui/statusIcons';
 import { DEFAULT_DECK_NAME, cardImage, summarize } from '../ui/deckUtil';
 import { Curve } from '../ui/Curve';
 import { useCardArtVersion } from '../core/cardArt';
@@ -254,7 +254,7 @@ export const DeckSelectPanel: React.FC<{
                 {!isFramesMode ? (
                     <div className="v-tilescroll">
                         <div className={`v-lskill${LEADER_SKILLS[cls].text ? '' : ' none'}`} key={`skill-${cls}`} style={{ '--cc': info.color } as React.CSSProperties}>
-                            {LEADER_SKILLS[cls].text && <span className="gem"><LeaderSkillIcon cls={cls} /></span>}
+                            {LEADER_SKILLS[cls].text && <img className="gem" src={leaderSkillIconUrl(cls)} alt="" />}
                             <div className="h"><b className="t">リーダースキル</b>{LEADER_SKILLS[cls].text && <i>{LEADER_SKILL_KIND_NAME[LEADER_SKILLS[cls].kind]}</i>}</div>
                             <div className="b">{LEADER_SKILLS[cls].text ?? '準備中'}</div>
                         </div>

@@ -12,7 +12,7 @@ const getAssetUrl = (path: string): string => {
 
 // App Version
 // 細かい更新は 2.11 → 2.12、まとまった区切りは 2.1 → 2.2（公開のたびに上げて、お知らせ notices.ts にも同じ番号で書く）
-const APP_VERSION = 'Ver 2.17';
+const APP_VERSION = 'Ver 2.18';
 // Ver 2.x の副題（同じ名前の曲がある）。読みは「いま、あかつきへ」
 const SUBTITLE = ['今', '、', '暁へ'] as const;
 

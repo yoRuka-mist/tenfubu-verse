@@ -35,6 +35,27 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-31-leader-status-v2-18',
+        date: '2026/12/31',
+        category: 'PATCH',
+        version: 'Ver 2.18',
+        title: 'リーダーに付いた効果が見やすくなりました',
+        summary: 'リーダースキルと、リーダーに付いた効果の印を、新しい紋章の絵にしました。',
+        sections: [
+            {
+                heading: 'リーダーの効果',
+                items: [
+                    'リーダーの横の紋章に重ねる（スマホでは押す）と、今付いている効果の名前と内容を、まとめて読めます。',
+                    '「次のダメージを無効」「受けるダメージは最大1」「ハムチャンに疾走」も、紋章で表示します。',
+                ],
+            },
+            {
+                heading: 'フォロワー',
+                items: ['「1度だけ耐える」「受けるダメージは最大3」の印も、同じ紋章にしました。'],
+            },
+        ],
+    },
+    {
         id: '2026-12-31-leader-skills-v2-17',
         date: '2026/12/31',
         category: 'FEATURE',

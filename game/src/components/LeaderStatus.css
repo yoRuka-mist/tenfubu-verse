@@ -1,0 +1,64 @@
+/* リーダーに付いている効果の紋章と、その一覧（LeaderStatus.tsx） */
+.ls-root { position: absolute; display: flex; align-items: center; gap: calc(var(--is) * .12); z-index: 11; }
+.ls-effects { display: grid; grid-auto-flow: column; gap: calc(var(--is) * .08); }
+.ls-effects.two { grid-template-columns: repeat(4, auto); grid-auto-flow: row; }
+
+.ls-icon { position: relative; flex: none; width: var(--is); height: var(--is); padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+    animation: ls-in .5s cubic-bezier(.2, 1.3, .4, 1) both; transition: scale .18s cubic-bezier(.22, 1, .36, 1); }
+.ls-icon.skill { width: var(--ks); height: var(--ks); }
+.ls-icon > img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .7)); }
+.ls-icon:hover { scale: 1.14; z-index: 2; }
+.ls-icon:focus-visible { outline: 2px solid #ffe9a8; outline-offset: 2px; border-radius: 50%; }
+/* 付いた瞬間・消える瞬間の光の輪 */
+.ls-icon::before { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0;
+    background: radial-gradient(circle, transparent 52%, #fff 62%, var(--sc) 74%, transparent 100%); animation: ls-ring .6s ease-out .08s; }
+.ls-icon.ready::after { content: ''; position: absolute; inset: 4%; border-radius: 50%; z-index: -1; pointer-events: none;
+    box-shadow: 0 0 calc(var(--is) * .3) calc(var(--is) * .1) color-mix(in srgb, var(--sc) 70%, #fff); animation: ls-ready 1.8s ease-in-out infinite; }
+.ls-icon.leaving { pointer-events: none; animation: ls-out .42s ease-in both; }
+.ls-icon.leaving::before { animation: ls-ring .42s ease-out; }
+
+/* 数字の札。小さくても読めるように、濃い地に金の字 */
+.ls-icon .n { position: absolute; left: 50%; bottom: -12%; transform: translateX(-50%); min-width: 1.5em; padding: .04em .3em .06em; box-sizing: border-box; border-radius: .7em; white-space: nowrap; pointer-events: none;
+    font: 800 max(10px, calc(var(--is) * .36))/1.15 'Yu Gothic UI', 'Meiryo', sans-serif; font-variant-numeric: tabular-nums; color: #ffe9a8; text-align: center;
+    border: 1px solid #b98a3c; background: linear-gradient(#2b2233, #0d0a12); box-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
+.ls-icon .n.long { padding-inline: .15em; font-size: max(9px, calc(var(--is) * .31)); }
+.ls-icon.bad .n { color: #f0d4ff; border-color: #8659b5; }
+
+.ls-panel { position: fixed; left: 0; top: 0; z-index: 5000; display: grid; gap: 4px; width: min(330px, calc(100vw - 12px)); max-height: calc(100vh - 12px); overflow: hidden; box-sizing: border-box; padding: 8px; border-radius: 12px; border: 2px solid transparent;
+    color: #fff; text-align: left; pointer-events: none; font-family: 'Yu Gothic UI', 'Meiryo', 'Hiragino Sans', sans-serif;
+    background: linear-gradient(180deg, #221b2d, #0c0a11) padding-box, linear-gradient(160deg, #fffbe6, #ffe08a 25%, #a8762c 60%, #f5dda0) border-box; box-shadow: 0 12px 34px rgba(0, 0, 0, .75);
+    opacity: 0; visibility: hidden; transform: translateY(var(--dy)) scale(.97); transition: opacity .16s ease-out, transform .24s cubic-bezier(.22, 1, .36, 1), visibility 0s .24s; }
+.ls-panel.wide { grid-template-columns: 1fr 1fr; width: min(620px, calc(100vw - 12px)); }
+.ls-panel.above { --dy: 10px; transform-origin: 80% 100%; }
+.ls-panel.below { --dy: -10px; transform-origin: 80% 0; }
+.ls-panel.open { opacity: 1; visibility: visible; transform: none; transition: opacity .16s ease-out, transform .24s cubic-bezier(.22, 1, .36, 1); }
+.ls-row { display: grid; grid-template-columns: 42px 1fr; gap: 10px; align-items: center; padding: 6px 10px 7px 6px; border-radius: 8px; transition: background .18s, box-shadow .18s;
+    background: linear-gradient(100deg, color-mix(in srgb, var(--sc) 26%, transparent), rgba(255, 255, 255, .03) 75%); }
+.ls-row.focus { background: linear-gradient(100deg, color-mix(in srgb, var(--sc) 62%, transparent), color-mix(in srgb, var(--sc) 14%, transparent)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sc) 55%, #fff); }
+.ls-row > img { width: 42px; height: 42px; object-fit: contain; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .6)); }
+.ls-row .h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ls-row .h b { font: 400 15px/1.3 'Tamanegi', 'Yu Gothic UI', sans-serif; color: #ffe9b0; }
+.ls-row.bad .h b { color: #e6c4ff; }
+.ls-row .h i { flex: none; font-style: normal; font-size: 11px; font-weight: 700; line-height: 1.5; padding: 0 8px; border-radius: 9px; color: #fff; background: color-mix(in srgb, var(--sc) 70%, #000); }
+.ls-row .b { margin-top: 2px; font-size: 12.5px; font-weight: 600; line-height: 1.5; color: #ece8f2; text-wrap: pretty; word-break: auto-phrase; }
+@media (max-height: 480px) {
+    .ls-panel { width: min(280px, calc(100vw - 12px)); padding: 6px; }
+    .ls-panel.wide { width: min(560px, calc(100vw - 12px)); }
+    .ls-row { grid-template-columns: 34px 1fr; gap: 8px; padding: 4px 8px 5px 5px; }
+    .ls-row > img { width: 34px; height: 34px; }
+    .ls-row .h b { font-size: 13.5px; }
+    .ls-row .b { font-size: 11.5px; line-height: 1.4; }
+}
+
+@keyframes ls-in { from { opacity: 0; transform: scale(2.1) rotate(-14deg); filter: brightness(3); } 55% { opacity: 1; transform: scale(.88) rotate(2deg); filter: brightness(1.5); } to { transform: none; filter: none; } }
+@keyframes ls-out { 25% { transform: scale(1.3); filter: brightness(3); opacity: 1; } to { transform: scale(1.75); filter: brightness(3) blur(3px); opacity: 0; } }
+@keyframes ls-ring { from { opacity: .95; transform: scale(.7); } to { opacity: 0; transform: scale(2.1); } }
+@keyframes ls-ready { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ls-icon, .ls-icon::before, .ls-icon.leaving, .ls-icon.ready::after { animation: none; } .ls-icon.leaving { opacity: 0; } }
+
+/* 場のフォロワーに付いた紋章（Card.tsx） */
+.card-status { position: absolute; z-index: 12; display: flex; flex-direction: column; pointer-events: none; }
+.card-status > span { position: relative; display: block; width: var(--is); height: var(--is); animation: ls-in .5s cubic-bezier(.2, 1.3, .4, 1) both; }
+.card-status img { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .85)); }
+.card-status b { position: absolute; left: 50%; bottom: -10%; transform: translateX(-50%); min-width: 1.4em; padding: 0 .25em; box-sizing: border-box; border-radius: .7em; text-align: center;
+    font: 800 max(9px, calc(var(--is) * .38))/1.15 'Yu Gothic UI', 'Meiryo', sans-serif; color: #ffe9a8; border: 1px solid #b98a3c; background: linear-gradient(#2b2233, #0d0a12); }

@@ -1,0 +1,21 @@
+Use your built-in image generation tool to create exactly ONE image using the attached image(s) as reference.
+
+A sprite sheet of exactly 8 round status medallions for a card game, in a strict grid of 4 columns and 2 rows, each centred in its own equal cell. Landscape image, 3:2 or 16:9.
+
+Row 1, left to right:
+1. EMERALD GREEN field: a cute round hamster dashing to the right with three bold speed streaks behind it.
+2. AMBER GOLD-BROWN field: the front-facing head of a cute round hamster wearing a big royal crown.
+3. CRIMSON-MAGENTA field: a bold heart with one jagged crack, wrapped from below by two rising phoenix-flame wings (refuses to die).
+4. STEEL BLUE field: a broad heavy knight's shield seen from the front, with a horizontal band across it (dulls heavy blows).
+Row 2, left to right:
+5. FIERY ORANGE field: two crossed broad swords with a burst of flame behind them.
+6. DARK VIOLET field, and this one is a CURSE: its rim is blackened tarnished iron with small thorn spikes instead of gold. Emblem: a large falling blood drop with a small skull face in it.
+7. BRIGHT CYAN field: a faceted hexagonal crystal barrier with a four-point sparkle in the centre (blocks the next hit completely).
+8. DEEP TEAL field: a stout castle tower with battlements, solid and immovable.
+
+Style for every medallion: premium Japanese digital card game UI, the same family as the two supplied reference parts (antique polished gold metalwork, deep jewel enamel, painted soft highlights). Each medallion is a complete, separate, front-facing object. A thick bright antique-gold rim, a deep saturated glossy enamel field, and ONE large, bold, simple raised emblem that fills about 75 percent of the field. The emblem is bright (ivory, pale gold or a light tint of the field colour) with a dark outline, so its silhouette stays readable when the medallion is shrunk to 24 pixels. No tiny ornaments inside the field, no thin lines. Clean smooth painting, NO grain, NO noise. No letters, no numbers, no text, no watermark. Same size, same lighting from the upper left, same rim thickness for all. Nothing overlaps or touches a neighbour; wide empty transparent gaps between medallions; no glow or shadow spilling outside the rims. Transparent background.
+
+
+Generate it with a genuinely transparent background: use the image generation tool's native alpha (transparent background option), with no background color and no fake checkerboard pattern.
+
+After generating, copy the ORIGINAL generated image file byte-for-byte (do not resize, crop, recolor or edit it in any way) to raw/effects.attempt1.52300.png and print its pixel size. Use ONLY the exact file path returned by your own image generation call in this session; never search for, pick or copy any other image file (other sessions may be generating images at the same time). Do not create or modify any other files.

@@ -1,4 +1,6 @@
 import React from 'react';
+import { statusIconUrl } from '../ui/statusIcons';
+import './LeaderStatus.css';
 import { Card as CardType } from '../core/types';
 import './Card.css';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
@@ -358,33 +360,11 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
                     );
                 })()}
 
-                {/* 2c'. 幻影の陣の印（右上）: 耐 = 1度だけ体力1で耐える、≤3 = 受けるダメージは最大で3 */}
+                {/* 2c'. 幻影の陣の紋章（右上）: 1度だけ体力1で耐える・受けるダメージは最大で3。リーダーの紋章と同じ絵 */}
                 {isOnBoard && card.type === 'FOLLOWER' && (hasGutsOnce || hasDamageCap) && !suppressPassives && (
-                    <div style={{
-                        position: 'absolute', top: 3 * scale, right: 3 * scale, zIndex: 12,
-                        display: 'flex', flexDirection: 'column', gap: 3 * scale, pointerEvents: 'none'
-                    }}>
-                        {hasGutsOnce && (
-                            <div title="体力が0になるとき、1度だけ体力1で耐える" className="card-guts-mark" style={{
-                                width: 24 * scale, height: 24 * scale, borderRadius: '50%',
-                                background: 'radial-gradient(circle at 35% 30%, #fbb6ce, #d53f8c 70%)',
-                                border: `${Math.max(1, 1.5 * scale)}px solid #fff5f7`,
-                                color: '#fff', fontSize: `${0.75 * scale}rem`, fontWeight: 900,
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                textShadow: '0 1px 2px rgba(0,0,0,0.7)',
-                                boxShadow: '0 0 8px rgba(237, 100, 166, 0.8), 0 2px 3px rgba(0,0,0,0.6)'
-                            }}>耐</div>
-                        )}
-                        {hasDamageCap && (
-                            <div title="受けるダメージは最大で3" style={{
-                                width: 24 * scale, height: 24 * scale, borderRadius: 5 * scale,
-                                background: 'linear-gradient(160deg, #e2e8f0, #718096)',
-                                border: `${Math.max(1, 1.5 * scale)}px solid #fff`,
-                                color: '#1a202c', fontSize: `${0.7 * scale}rem`, fontWeight: 900,
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                boxShadow: '0 0 6px rgba(160, 174, 192, 0.8), 0 2px 3px rgba(0,0,0,0.6)'
-                            }}>≤3</div>
-                        )}
+                    <div className="card-status" style={{ '--is': `${Math.max(19, 31 * scale)}px`, top: -3 * scale, right: -4 * scale, gap: 3 * scale } as React.CSSProperties}>
+                        {hasGutsOnce && <span title="体力が0になるとき、1度だけ体力1で耐える"><img src={statusIconUrl('guts')} alt="1度だけ耐える" /></span>}
+                        {hasDamageCap && <span title="受けるダメージは最大で3"><img src={statusIconUrl('cap')} alt="受けるダメージは最大3" /><b>3</b></span>}
                     </div>
                 )}
 

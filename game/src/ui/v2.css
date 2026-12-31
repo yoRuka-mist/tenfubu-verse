@@ -415,8 +415,7 @@ dialog.v-frame-dialog::backdrop {
 .v-tilescroll { min-height: 0; overflow-y: auto; overflow-x: hidden; padding: .3rem .6rem 1rem .3rem; scrollbar-width: thin; scrollbar-color: #c8933a transparent; }
 .v-lskill { display: flex; align-items: center; gap: .9rem; margin-bottom: 1rem; padding: .6rem 1.1rem .6rem .7rem; border-radius: .8rem; border: .125rem solid transparent; animation: lskill-in .3s cubic-bezier(.22,1,.36,1);
     background: linear-gradient(100deg, color-mix(in srgb, var(--cc) 42%, #15111c), #0f0c15 75%) padding-box, linear-gradient(160deg, rgba(255,240,190,.85), rgba(200,147,58,.55) 40%, rgba(200,147,58,.25)) border-box; box-shadow: 0 .25rem .8rem rgba(0,0,0,.4); }
-.v-lskill .gem { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; border: .15rem solid transparent; box-shadow: 0 0 .7rem color-mix(in srgb, var(--cc) 70%, transparent);
-    background: radial-gradient(circle at 35% 25%, color-mix(in srgb, var(--cc) 35%, #fff), var(--cc) 48%, color-mix(in srgb, var(--cc) 45%, #000)) padding-box, linear-gradient(160deg, #fffbe6, #ffe08a 30%, #c8933a 62%, #fff1c2) border-box; }
+.v-lskill .gem { flex: none; width: 3.5rem; height: 3.5rem; margin: -.3rem 0; object-fit: contain; filter: drop-shadow(0 .15rem .25rem rgba(0,0,0,.6)); }
 .v-lskill .h { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; font-size: 1rem; color: #ffe9b0; }
 .v-lskill .h i { font-style: normal; font-size: .78rem; padding: .02rem .6rem; border-radius: 1rem; background: color-mix(in srgb, var(--cc) 75%, #000); color: #fff; }
 .v-lskill .b { min-width: 0; font-size: 1.05rem; line-height: 1.5; text-wrap: pretty; word-break: auto-phrase; }

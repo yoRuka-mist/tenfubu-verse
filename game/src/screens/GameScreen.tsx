@@ -19,7 +19,7 @@ import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { BattleIntro } from '../components/BattleIntro';
 import { BattleOutro, OutroPhase } from '../components/BattleOutro';
 import { TurnTimer } from '../components/TurnTimer';
-import { LeaderEffectMarks } from '../components/LeaderEffectMarks';
+import { LeaderStatus } from '../components/LeaderStatus';
 import { survivesSelfDamage } from '../core/leaderSkills';
 import { LeaderIdleVideo, playLeaderHit } from '../components/LeaderIdleVideo';
 import { CostBadge, LeaderFrame, LeaderHpBadge, StatBadge, statNumDy } from '../components/GorgeousBadges';
@@ -8464,8 +8464,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const opponentHandTop = (opponent?.class === 'TSUBUMARU' ? (isMobile ? 105 : 90) : 54) * scale;
     const handleSpectatorCurtainDown = (e: React.PointerEvent) => {
         const under = document.elementsFromPoint(e.clientX, e.clientY);
-        // リーダースキルの印: 押すと説明を開け閉めする
-        const skillMark = under.map(el => el.closest<HTMLElement>('[data-leader-skill]')).find((el): el is HTMLElement => !!el);
+        // リーダーの効果の紋章: 押すと一覧を開け閉めする
+        const skillMark = under.map(el => el.closest<HTMLElement>('[data-leader-status]')).find((el): el is HTMLElement => !!el);
         if (skillMark) {
             skillMark.click();
             return;
@@ -10862,8 +10862,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 transition: 'opacity 0.3s ease-in',
                             }}
                         />
-                        {/* リーダー効果の印（幻影の陣など）: 体力の反対側 */}
-                        <LeaderEffectMarks skillOwner={opponent} popup="below" effects={opponent.leaderEffects} hamuchanSummonedCount={opponent.hamuchanSummonedCount} scale={scale}
+                        {/* リーダーに付いている効果の紋章: 体力の反対側 */}
+                        <LeaderStatus owner={opponent} popup="below" scale={scale}
                             style={{ bottom: 12 * scale, left: '50%', marginLeft: 115 * scale, opacity: leaderUiFadeIn ? 1 : 0 }} />
 
                         {/* Opponent EP - Circular Frame */}
@@ -11910,8 +11910,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 transition: 'opacity 0.3s ease-in',
                             }}
                         />
-                        {/* リーダー効果の印（幻影の陣など）: 体力の反対側 */}
-                        <LeaderEffectMarks skillOwner={player} popup="above" effects={player.leaderEffects} hamuchanSummonedCount={player.hamuchanSummonedCount} scale={scale}
+                        {/* リーダーに付いている効果の紋章: 体力の反対側 */}
+                        <LeaderStatus owner={player} popup="above" scale={scale}
                             style={{ top: 12 * scale, left: '50%', marginLeft: 115 * scale, opacity: leaderUiFadeIn ? 1 : 0 }} />
 
                         {/* Player EP - Circular Frame */}
