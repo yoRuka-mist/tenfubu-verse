@@ -51,11 +51,20 @@
     </style>
   </head>
   <body>
-    <div id="boot-splash" aria-label="読み込み中"><img src="/assets/tenfubu_mark.png" width="480" height="480" alt="" />
+    <div id="boot-splash" lang="ja"><img src="/assets/tenfubu_mark.png" width="480" height="480" alt="" />
       <p><span>この作品には、別作品のパロディ要素が含まれます。</span><span>また、制作に AI を利用しています。</span><span>詳細は、設定の「クレジット」をご覧ください。</span></p>
     </div>
     <script>
       window.__bootSplashAt = performance.now();
+      // 注意書きを読み終えた人の「進む」（押す・Enter・Space・Esc）。main.tsx の読み込み前に押した分も取りこぼさないよう、ここで受ける
+      window.__bootSplashSkip = new Promise(function (resolve) {
+        document.getElementById('boot-splash').addEventListener('click', resolve, { once: true });
+        window.addEventListener('keydown', function onKey(e) {
+          if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Escape') return;
+          window.removeEventListener('keydown', onKey);
+          resolve();
+        });
+      });
       // main.tsx の取得・初期化に失敗してもスプラッシュが画面を塞ぎ続けないようにする保険
       setTimeout(function () {
         if (window.__bootSplashClosed) return;

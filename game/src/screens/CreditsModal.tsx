@@ -63,6 +63,7 @@ export const CreditsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             ref={dialogRef}
             className={`v-notice-dialog${leaving ? ' v-leave' : ''}`}
             aria-label="クレジット"
+            lang="ja"
             onCancel={event => { event.preventDefault(); close(); }}
             onClick={event => { if (event.target === dialogRef.current) close(); }}
         >

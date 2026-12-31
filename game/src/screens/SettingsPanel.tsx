@@ -82,7 +82,7 @@ export const SettingsPanel: React.FC<{
                     <div className="v-setrow">
                         <div className="ico"><Icon name="info" /></div>
                         <div className="lab">クレジット<small>権利表記・AI の利用</small></div>
-                        <button type="button" className="v-btn v-credits-btn" onClick={() => setShowCredits(true)}>見る</button>
+                        <button type="button" className="v-btn v-credits-btn" aria-label="クレジットを見る" aria-haspopup="dialog" onClick={() => setShowCredits(true)}>見る</button>
                     </div>
                 </section>
                 </div>
