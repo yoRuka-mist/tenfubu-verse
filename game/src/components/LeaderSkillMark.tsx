@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ClassType, Player } from '../core/types';
 import { isLeaderSkillReady, LEADER_SKILLS, LEADER_SKILL_KIND_NAME } from '../core/leaderSkills';
 import { CLASS_INFO } from '../ui/classInfo';
@@ -23,12 +24,23 @@ export const LeaderSkillIcon: React.FC<{ cls: ClassType; size?: string }> = ({ c
 export const LeaderSkillMark: React.FC<{ owner: Pick<Player, 'class' | 'hp'>; popup: 'above' | 'below'; scale: number }> = ({ owner, popup, scale }) => {
     const [open, setOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement | null>(null);
+    const byMouse = useRef(false); // マウスは重ねるだけで開くので、押しても閉じない。指は押すたびに開け閉め
     useEffect(() => {
         if (!open) return;
         const close = (e: PointerEvent) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false); };
         window.addEventListener('pointerdown', close, true);
         return () => window.removeEventListener('pointerdown', close, true);
     }, [open]);
+
+    // 盤面のカードやターン終了ボタンに隠れないよう、画面のいちばん手前に出す。右のボタンを避けて、印の右端から左へ広げる
+    const [place, setPlace] = useState<React.CSSProperties | null>(null);
+    useLayoutEffect(() => {
+        if (!open) return;
+        const rect = rootRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const right = Math.max(8, window.innerWidth - rect.right);
+        setPlace(popup === 'above' ? { right, bottom: window.innerHeight - rect.top + 10 } : { right, top: rect.bottom + 10 });
+    }, [open, popup, scale]);
 
     const skill = LEADER_SKILLS[owner.class];
     if (!skill?.text) return null;
@@ -39,10 +51,10 @@ export const LeaderSkillMark: React.FC<{ owner: Pick<Player, 'class' | 'hp'>; po
     const pad = Math.max(0, (36 - size) / 2);
     return (
         <div ref={rootRef} style={{ position: 'relative', width: size, height: size, flex: 'none' }}
-            onMouseEnter={() => { if (window.matchMedia('(hover: hover)').matches) setOpen(true); }} onMouseLeave={() => setOpen(false)}>
+            onPointerEnter={e => { if (e.pointerType === 'mouse') setOpen(true); }} onPointerLeave={e => { if (e.pointerType === 'mouse') setOpen(false); }}>
             <button type="button" aria-label="リーダースキル" aria-expanded={open} data-leader-skill={owner.class}
-                onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
-                onClick={e => { e.stopPropagation(); setOpen(v => window.matchMedia('(hover: hover)').matches ? true : !v); }}
+                onPointerDown={e => { e.stopPropagation(); byMouse.current = e.pointerType === 'mouse'; }} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
+                onClick={e => { e.stopPropagation(); setOpen(v => byMouse.current || !v); }}
                 style={{ position: 'absolute', inset: -pad, padding: pad, border: 0, background: 'none', cursor: 'pointer' }}>
                 <span className={`leader-skill-gem${ready ? ' ready' : ''}`} style={{
                     '--sc': color, display: 'grid', placeItems: 'center', width: size, height: size, boxSizing: 'border-box', borderRadius: '50%',
@@ -52,20 +64,20 @@ export const LeaderSkillMark: React.FC<{ owner: Pick<Player, 'class' | 'hp'>; po
                     <LeaderSkillIcon cls={owner.class} />
                 </span>
             </button>
-            <div role="tooltip" className={`leader-skill-pop ${popup}${open ? ' open' : ''}`} style={{ '--sc': color } as React.CSSProperties}>
+            {place && createPortal(<div role="tooltip" className={`leader-skill-pop ${popup}${open ? ' open' : ''}`} style={{ '--sc': color, ...place } as React.CSSProperties}>
                 <div className="h"><b>リーダースキル</b><i>{LEADER_SKILL_KIND_NAME[skill.kind]}</i></div>
                 <div className="b">{skill.text}</div>
-            </div>
+            </div>, document.body)}
             <style>{`
 .leader-skill-gem { box-shadow: 0 0 8px color-mix(in srgb, var(--sc) 70%, transparent), 0 2px 5px rgba(0,0,0,.6); transition: transform .18s cubic-bezier(.22,1,.36,1); }
 button:hover > .leader-skill-gem { transform: scale(1.1); }
 .leader-skill-gem.ready { animation: leaderSkillReady 1.8s ease-in-out infinite; }
 @keyframes leaderSkillReady { 50% { box-shadow: 0 0 18px 5px color-mix(in srgb, var(--sc) 75%, #fff), 0 2px 5px rgba(0,0,0,.6); } }
-.leader-skill-pop { position: absolute; left: 0; width: 260px; box-sizing: border-box; padding: 10px 13px 12px; border-radius: 10px; border: 2px solid transparent; color: #fff; text-align: left; pointer-events: none; z-index: 60;
+.leader-skill-pop { position: fixed; width: 260px; box-sizing: border-box; padding: 10px 13px 12px; border-radius: 10px; border: 2px solid transparent; color: #fff; text-align: left; pointer-events: none; z-index: 5000;
   background: linear-gradient(180deg, color-mix(in srgb, var(--sc) 38%, #15111c), #0c0a11) padding-box, linear-gradient(160deg, #fffbe6, #ffe08a 30%, #c8933a 62%, #fff1c2) border-box;
   box-shadow: 0 8px 24px rgba(0,0,0,.65); opacity: 0; visibility: hidden; transform: translateY(var(--dy)) scale(.96); transition: opacity .16s ease-out, transform .22s cubic-bezier(.22,1,.36,1), visibility 0s .22s; }
-.leader-skill-pop.above { bottom: calc(100% + 10px); --dy: 8px; transform-origin: 20px 100%; }
-.leader-skill-pop.below { top: calc(100% + 10px); --dy: -8px; transform-origin: 20px 0; }
+.leader-skill-pop.above { --dy: 8px; transform-origin: calc(100% - 20px) 100%; }
+.leader-skill-pop.below { --dy: -8px; transform-origin: calc(100% - 20px) 0; }
 .leader-skill-pop.open { opacity: 1; visibility: visible; transform: none; transition: opacity .16s ease-out, transform .22s cubic-bezier(.22,1,.36,1); }
 .leader-skill-pop .h { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #ffe9b0; margin-bottom: 5px; }
 .leader-skill-pop .h i { font-style: normal; font-size: 11px; padding: 1px 8px; border-radius: 9px; background: color-mix(in srgb, var(--sc) 80%, #000); color: #fff; }
