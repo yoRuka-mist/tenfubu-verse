@@ -9,7 +9,7 @@ import { getRankFromRating, RANK_DISPLAY_NAMES, type ClassRating } from '../fire
 import { parseBattleInvite } from '../network/peerConfig';
 import { parseTournamentId, type TournamentSize } from '../network/tournament';
 import type { TournamentRequest } from '../App';
-import { CLASS_INFO, CLASS_ORDER, TITLE_BG, assetUrl, useV2Rem } from '../ui/classInfo';
+import { CLASS_INFO, CLASS_ORDER, TITLE_BG, assetUrl, useV2Rem, leaderFace } from '../ui/classInfo';
 import { activeDeckInfo, cardById, cardImage, deckSignature, summarize } from '../ui/deckUtil';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { Icon, type IconName } from '../ui/Icon';
@@ -293,7 +293,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             {CLASS_ORDER.map(cls => (
                 <button type="button" key={cls} className={cpuOpponent === cls ? 'on' : ''} style={{ '--cc': CLASS_INFO[cls].color } as React.CSSProperties}
                     aria-label={CLASS_INFO[cls].name} aria-pressed={cpuOpponent === cls} onClick={() => pickOpponent(cls)}>
-                    <div className="pic" style={{ backgroundImage: `url(${CLASS_INFO[cls].leader})` }} />
+                    <div className="pic v-face" style={leaderFace(CLASS_INFO[cls])} />
                 </button>
             ))}
         </div>
@@ -308,7 +308,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <div className="v-tabbody v-fade" key={tab}>
                 {tab === 'home' && <>
                     <button type="button" className="v-who v-panel v-rise" aria-label="データと戦績を見る" onClick={() => setTab('ranking')}>
-                        <div className="face" style={{ backgroundImage: `url(${classInfo.leader})` }} />
+                        <div className="face v-face" style={leaderFace(classInfo)} />
                         <div><div className="nm">{playerLabel}</div><div className="rk">{rankName} <b>{rating}</b></div></div>
                     </button>
                     <div className="v-topright">
@@ -331,7 +331,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     {/* 使うデッキ: ルームマッチの左に小さく置く（コストの棒グラフはデッキ・カードの方で見る） */}
                     <section className={`v-deckplate v-panel gem v-rise${swapKey ? ' swap' : ''}`} style={{ animationDelay: '.2s' }}>
                         <div className="cap t">使うデッキ</div>
-                        <div className="leader" key={`l${swapKey}`} style={{ backgroundImage: `url(${classInfo.leader})` }} />
+                        <div className="leader v-face" key={`l${swapKey}`} style={leaderFace(classInfo)} />
                         <div className="info" key={`i${swapKey}`}>
                             <div className="row"><div className="cls"><i />{classInfo.name}</div><div className="cnt t">{deckSummary.count}<small>/{DECK_SIZE}</small></div></div>
                             <div className="dn t">{deck.name}</div>
@@ -417,7 +417,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <h3 className="t">ひとりで遊ぶ ・ {DIFFICULTIES.find(d => d.id === overlay.difficulty)?.label}</h3>
                     <div className="vsrow">
                         <div className="v-side">
-                            <div className="pic" style={{ backgroundImage: `url(${classInfo.leader})` }} />
+                            <div className="pic v-face" style={leaderFace(classInfo)} />
                             <div className="txt">
                                 <div className="l1 t">{deck.name}</div><div className="l2">{classInfo.name}</div>
                                 <button type="button" className="v-btn" onClick={() => { setBrowseClass(activeClass); setOverlay({ kind: 'deck', backTo: overlay.difficulty }); }}><Icon name="swap" />変える</button>
@@ -427,7 +427,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         <div className="v-side">
                             {cpuOpponent === 'RANDOM'
                                 ? <div className="pic q t">？</div>
-                                : <div className="pic" style={{ backgroundImage: `url(${CLASS_INFO[cpuOpponent].leader})` }} />}
+                                : <div className="pic v-face" style={leaderFace(CLASS_INFO[cpuOpponent])} />}
                             <div className="txt"><div className="l1 t">{opponentLabel}</div><div className="l2">CPU</div></div>
                         </div>
                     </div>

@@ -3,7 +3,7 @@ import type { ClassType } from '../core/types';
 import { computeDeckAnalytics, type AnalyticsModeFilter } from '../core/matchAnalytics';
 import { getAllClassRankings, getMatchRecords, updatePlayerName, type RankingEntry } from '../firebase/playerData';
 import { getRankFromRating, RANK_DISPLAY_NAMES, type ClassRating, type MatchRecord, type RankType } from '../firebase/rating';
-import { CLASS_INFO, CLASS_ORDER } from '../ui/classInfo';
+import { CLASS_INFO, CLASS_ORDER, leaderFace } from '../ui/classInfo';
 import { Icon } from '../ui/Icon';
 
 export const RANK_COLORS: Record<RankType, string> = {
@@ -125,7 +125,7 @@ export const RankingPanel: React.FC<{
                 </div>
 
                 <div className="v-me v-panel v-rise">
-                    <div className="face" style={{ backgroundImage: `url(${CLASS_INFO[activeClass].leader})` }} />
+                    <div className="face v-face" style={leaderFace(CLASS_INFO[activeClass])} />
                     {editing ? <>
                         <input type="text" className="v-input" autoFocus maxLength={20} value={draft} disabled={saving}
                             onChange={event => { setDraft(event.target.value); setNameError(''); }}
@@ -198,7 +198,7 @@ export const RankingPanel: React.FC<{
                                                 {CLASS_ORDER.map(opp => (
                                                     <th key={opp} style={{ '--cc': CLASS_INFO[opp].color } as React.CSSProperties}>
                                                         <div className="mh">
-                                                            <div className="face" style={{ backgroundImage: `url(${CLASS_INFO[opp].leader})` }} />
+                                                            <div className="face v-face" style={leaderFace(CLASS_INFO[opp])} />
                                                             <span>{CLASS_INFO[opp].name}</span>
                                                         </div>
                                                     </th>
@@ -214,7 +214,7 @@ export const RankingPanel: React.FC<{
                                                     <tr key={cls} className={isRowSelected ? 'sel' : ''} style={{ '--cc': CLASS_INFO[cls].color } as React.CSSProperties}>
                                                         <th className="rh">
                                                             <button type="button" onClick={() => { setSelectedCls(cls); setFocusedOpp(null); }}>
-                                                                <div className="face" style={{ backgroundImage: `url(${CLASS_INFO[cls].leader})` }} />
+                                                                <div className="face v-face" style={leaderFace(CLASS_INFO[cls])} />
                                                                 <div>
                                                                     <div className="cn">{CLASS_INFO[cls].name}</div>
                                                                     <div className="pr">使用 {rowStats.pickRate.toFixed(1)}%</div>
@@ -265,7 +265,7 @@ export const RankingPanel: React.FC<{
 
                             <aside className="v-detail-pane" style={{ '--cc': selectedInfo.color } as React.CSSProperties}>
                                 <div className="v-detail-hd">
-                                    <div className="face" style={{ backgroundImage: `url(${selectedInfo.leader})` }} />
+                                    <div className="face v-face" style={leaderFace(selectedInfo)} />
                                     <div>
                                         <div className="cn t">{selectedInfo.name}</div>
                                         <div className="sub">使用率 {selectedStats.pickRate.toFixed(1)}% ・ {selectedStats.picks} 回使用</div>
@@ -341,7 +341,7 @@ export const RankingPanel: React.FC<{
                         return (
                             <section key={cls} className="v-rankcol v-panel v-rise" style={{ '--cc': info.color, animationDelay: `${0.05 + index * 0.05}s` } as React.CSSProperties}>
                                 <div className="hd">
-                                    <div className="face" style={{ backgroundImage: `url(${info.leader})` }} />
+                                    <div className="face v-face" style={leaderFace(info)} />
                                     <div className="cn">{info.name}</div>
                                 </div>
                                 <div className="mine">

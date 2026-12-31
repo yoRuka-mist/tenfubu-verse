@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Card } from '../core/types';
 import { getDeckLimit, type DeckList } from '../core/engine';
-import { DECK_SIZE, tagLabel } from '../core/cardPool';
+import { DECK_SIZE } from '../core/cardPool';
 import { deleteDeck, saveDeckDraft, DECK_NAME_MAX } from '../core/deckStorage';
 import { CardViewer } from '../components/CardViewer';
 import { CostBadge, StatBadge } from '../components/GorgeousBadges';
-import { renderEffectText, KeywordNotes } from '../components/EffectText';
-import { CLASS_INFO, assetUrl, isPhoneLayout, useV2Rem } from '../ui/classInfo';
+import { CLASS_INFO, assetUrl, isPhoneLayout, useV2Rem, leaderFace } from '../ui/classInfo';
 import { canAdd, cardById, countsFromList, fitDeckToRules, cardImage, isClassCard, isExpansion, isRestricted, poolFor, sortedEntries, summarize } from '../ui/deckUtil';
+import { CardTags, CardText } from '../ui/cardInfo';
 import { Curve } from '../ui/Curve';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { Icon } from '../ui/Icon';
@@ -16,10 +16,6 @@ import '../ui/v2.css';
 
 const LONG_PRESS_MS = 420;
 const COSTS = Array.from({ length: 11 }, (_, cost) => cost);
-
-// [疾走] などの能力の名前を金色にする
-const keywordInline = (text: string): React.ReactNode =>
-    text.split(/(\[[^\]]+\])/).map((part, index) => part.startsWith('[') ? <span key={index} className="kw">{part}</span> : part);
 
 const toList = (counts: ReadonlyMap<string, number>): DeckList =>
     [...counts].filter(([, count]) => count > 0).map(([cardId, count]) => ({ cardId, count }));
@@ -250,19 +246,8 @@ export const DeckBuilderScreen: React.FC<{
     const evolvedUrl = shown?.type === 'FOLLOWER' ? shown.evolvedImageUrl : undefined;
 
     // 左の説明と、大きく見る画面で同じ物を出す
-    const tagChips = shown && <>
-        {shownInPool && <span className={`v-tag${isClassCard(shown.id) ? ' cls' : ''}`}>{isClassCard(shown.id) ? info.name : '共通'}</span>}
-        <span className="v-tag"><Icon name={shown.type === 'FOLLOWER' ? 'follower' : 'spell'} />{shown.type === 'FOLLOWER' ? 'フォロワー' : 'スペル'}</span>
-        {shownInPool && isRestricted(shown.id, cls) && <span className="v-tag lim"><Icon name="lock" />制限 {shownLimit} 枚</span>}
-        {shown.tags?.map(tag => <span key={tag} className="v-tag kw">{tagLabel(tag)}</span>)}
-        {isExpansion(shown) && <span className="v-tag ex">拡張</span>}
-        {!shownInPool && <span className="v-tag">デッキに入らないカード</span>}
-    </>;
-    const effectText = shown && <>
-        {renderEffectText(shown.description, keywordInline)}
-        <KeywordNotes description={shown.description} />
-        {shown.flavorText && <span className="flavor">{shown.flavorText}</span>}
-    </>;
+    const tagChips = shown && <CardTags card={shown} cls={cls} />;
+    const effectText = shown && <CardText card={shown} />;
     const pinButton = shown && onSetHomeCard && (
         <button type="button" className={`v-btn pin${homeCardId === shown.id ? ' lit' : ''}`} onClick={() => { onSetHomeCard(shown.id); say('ホームに飾りました'); }}>
             <Icon name="home" />{homeCardId === shown.id ? '飾っています' : 'ホームに飾る'}
@@ -281,14 +266,14 @@ export const DeckBuilderScreen: React.FC<{
                 <button type="button" className="v-btn back" onClick={leave}><Icon name="back" />もどる</button>
                 {editingName ? (
                     <div className="v-dname">
-                        <div className="em" style={{ backgroundImage: `url(${info.leader})` }} />
+                        <div className="em v-face" style={leaderFace(info)} />
                         <input type="text" autoFocus maxLength={DECK_NAME_MAX} value={name} onChange={event => setName(event.target.value)}
                             onBlur={() => { setEditingName(false); setName(value => value.trim() || '新しいデッキ'); }}
                             onKeyDown={event => { if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur(); }} />
                     </div>
                 ) : (
                     <button type="button" className="v-dname" aria-label="デッキの名前を変える" onClick={() => setEditingName(true)}>
-                        <div className="em" style={{ backgroundImage: `url(${info.leader})` }} />
+                        <div className="em v-face" style={leaderFace(info)} />
                         <div style={{ minWidth: 0 }}><div className="cl">{info.name}</div><div className="nm t">{name}</div></div>
                         <Icon name="edit" />
                     </button>

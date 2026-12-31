@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ClassType } from '../core/types';
-import { CLASS_INFO, TITLE_BG, useV2Rem } from '../ui/classInfo';
+import { CLASS_INFO, TITLE_BG, useV2Rem, leaderFace } from '../ui/classInfo';
 import { activeDeckInfo } from '../ui/deckUtil';
 import '../ui/v2.css';
 
@@ -34,7 +34,7 @@ export const WaitingBoard: React.FC<{
                 <h1 className={`t ${tone}`}>{title}</h1>
                 {roomRow && <div className="roomid">{roomRow}</div>}
                 <div className="v-side">
-                    <div className="pic" style={{ backgroundImage: `url(${info.leader})` }} />
+                    <div className="pic v-face" style={leaderFace(info)} />
                     <div className="txt">
                         <div className="l1 t">{deck.name}</div>
                         <div className="l2">{playerName ? `${playerName} ・ ` : ''}{info.name}{mySub}</div>

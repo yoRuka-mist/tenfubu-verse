@@ -6,11 +6,12 @@ import { getActiveDeckId, listAllDecks, setActiveClass, setActiveDeck, MAX_DECKS
 import { LEADER_FRAMES, getEquippedFrame, getFrameDef, type LeaderCosmeticsData, type LeaderFrameId } from '../core/leaderFrames';
 import { equipLeaderFrame, loadLocalCosmetics, purchaseAndEquipFrame, subscribeCosmetics } from '../core/leaderFrameStorage';
 import { getUiAssetUrl } from '../components/GorgeousBadges';
-import { CLASS_INFO, CLASS_ORDER, assetUrl } from '../ui/classInfo';
+import { CLASS_INFO, CLASS_ORDER, assetUrl, leaderFace } from '../ui/classInfo';
 import { DEFAULT_DECK_NAME, cardImage, summarize } from '../ui/deckUtil';
 import { Curve } from '../ui/Curve';
 import { useCardArtVersion } from '../core/cardArt';
 import { Icon } from '../ui/Icon';
+import { DeckView } from './DeckView';
 
 /** デッキ構築を開く時の中身。id が無ければ新しいデッキとして保存される */
 export interface BuilderTarget {
@@ -78,6 +79,7 @@ export const DeckSelectPanel: React.FC<{
     const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(null);
     const [toast, setToast] = useState<{ text: string; key: number } | null>(null);
     const [busy, setBusy] = useState(false);
+    const [viewing, setViewing] = useState<Tile | null>(null); // 中身を見ているデッキ
 
     const opEpochRef = useRef(0);
     const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -200,6 +202,7 @@ export const DeckSelectPanel: React.FC<{
 
     return (
         <section className={`v-sheet v-panel gem ${mode === 'overlay' ? 'slide' : 'tab v-rise'}`} style={{ '--cc': info.color } as React.CSSProperties}>
+            {viewing && <DeckView cls={cls} name={viewing.name} cards={viewing.cards} onClose={() => setViewing(null)} />}
             {toast && <div key={toast.key} className="v-toast" role="status">{toast.text}</div>}
             <div className="head">
                 <h1 className="t">{mode === 'overlay' ? 'デッキを選ぶ' : 'デッキ・カード'}</h1>
@@ -238,7 +241,7 @@ export const DeckSelectPanel: React.FC<{
                         return (
                             <button type="button" key={c} className={`v-cls${c === cls ? ' on' : ''}`} style={{ '--cc': CLASS_INFO[c].color } as React.CSSProperties}
                                 aria-pressed={c === cls} onClick={() => onClassChange(c)}>
-                                <div className="pic" style={{ backgroundImage: `url(${CLASS_INFO[c].leader})` }} />
+                                <div className="pic v-face" style={leaderFace(CLASS_INFO[c])} />
                                 <div className="num">{isFramesMode ? getFrameDef(eq).name : counts[c]}</div>
                                 <div className="nm">{CLASS_INFO[c].name}</div>
                             </button>
@@ -270,6 +273,7 @@ export const DeckSelectPanel: React.FC<{
                                                 <button type="button" className={`v-btn use${inUse ? ' lit' : ''}`} disabled={fix || short > 0 || inUse} onClick={() => use(tile)}>
                                                     {inUse ? '使用中' : fix ? '要修正' : short > 0 ? `あと ${short} 枚` : 'セット'}
                                                 </button>
+                                                <button type="button" className="v-btn ed see" aria-label={`${tile.name}の中身を見る`} title="中身を見る" onClick={() => setViewing(tile)}><Icon name="deck" /></button>
                                                 {tile.id !== null
                                                     ? <button type="button" className="v-btn ed" aria-label="編集" title="編集" onClick={() => onEdit({ cls, id: tile.id!, name: tile.name, cards: tile.cards })}><Icon name="pen" /></button>
                                                     : saved.length < MAX_DECKS_PER_CLASS && (

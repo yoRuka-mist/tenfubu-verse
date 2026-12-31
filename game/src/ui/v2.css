@@ -22,6 +22,9 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 .v2 .t { font-family: 'Tamanegi', 'Yu Gothic UI', sans-serif; font-weight: 400; }
 .v2 button { font: inherit; font-weight: 700; padding: 0; margin: 0; }
 .v2 input[type="text"] { -webkit-user-select: text; user-select: text; }
+/* リーダーの顔（leaderFace と組で使う）。--fu: 目からあごまでの長さ、--fy: 目の高さ（どちらも正方形の枠を 1 とした割合） */
+.v-face { --h: calc(var(--fu, .29) * var(--f-scale)); background-repeat: no-repeat; background-size: auto calc(var(--h) * 100%);
+    background-position: 50% calc((var(--fy, .64) - var(--f-eye) * var(--h)) / (1 - var(--h)) * 100%); }
 .v-bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
 .v-bg.dim::after { content: ''; position: absolute; inset: 0; background: radial-gradient(120% 90% at 50% 40%, rgba(8,6,14,.55), rgba(5,4,9,.92)); }
 .v-bg.soft::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 42%, rgba(0,0,0,.25) 0%, rgba(0,0,0,.42) 55%, rgba(4,2,10,.72) 100%); }
@@ -228,7 +231,7 @@ dialog.v-notice-dialog.v-leave::backdrop { opacity: 0; transition: opacity .18s 
 
 /* ---------- ホーム ---------- */
 .v-who { position: absolute; left: 1.5rem; top: 1.3rem; display: flex; align-items: center; gap: .8rem; padding: .55rem 1.2rem .55rem .6rem; border-radius: 2.6rem; cursor: pointer; z-index: 2; color: inherit; text-align: left; }
-.v-who .face { width: 3.4rem; height: 3.4rem; border-radius: 50%; border: .14rem solid var(--gold); background-size: 260%; background-position: 50% 14%; }
+.v-who .face { width: 3.4rem; height: 3.4rem; border-radius: 50%; border: .14rem solid var(--gold); --fu: .29; --fy: .64; }
 .v-who .nm { font-size: 1.15rem; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v-who .rk { display: flex; gap: .5rem; align-items: center; font-size: .82rem; color: #e2a55c; }
 .v-who .rk b { color: #8df0a8; font-size: 1.05rem; }
@@ -247,7 +250,7 @@ dialog.v-notice-dialog.v-leave::backdrop { opacity: 0; transition: opacity .18s 
     grid-template-areas: "cap cap" "leader info" "leader btn"; }
 .v-deckplate .cap { grid-area: cap; display: flex; align-items: center; gap: .5rem; font-size: .85rem; color: var(--gold); }
 .v-deckplate .cap::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, #e8c877, transparent); }
-.v-deckplate .leader { grid-area: leader; align-self: stretch; aspect-ratio: 1; border-radius: .5rem; border: .12rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); background-size: 190%; background-position: 50% 8%; box-shadow: 0 0 .8rem color-mix(in srgb, var(--cc) 55%, transparent); }
+.v-deckplate .leader { grid-area: leader; align-self: stretch; aspect-ratio: 1; border-radius: .5rem; border: .12rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); --fu: .23; --fy: .58; box-shadow: 0 0 .8rem color-mix(in srgb, var(--cc) 55%, transparent); }
 .v-deckplate .info { grid-area: info; min-width: 0; }
 .v-deckplate .row { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
 .v-deckplate .cls { font-size: .75rem; color: color-mix(in srgb, var(--cc) 55%, #fff); display: flex; align-items: center; gap: .35rem; white-space: nowrap; }
@@ -293,7 +296,7 @@ dialog.v-notice-dialog.v-leave::backdrop { opacity: 0; transition: opacity .18s 
 .v-confirm { width: 44rem; }
 .v-confirm .vsrow { display: grid; grid-template-columns: 1fr auto 1fr; gap: 1.2rem; align-items: center; }
 .v-side { display: flex; flex-direction: column; align-items: center; gap: .5rem; min-width: 0; }
-.v-side .pic { width: 10rem; aspect-ratio: 1; border-radius: .7rem; border: .14rem solid var(--gold); background-size: 190%; background-position: 50% 8%; position: relative; flex: none; }
+.v-side .pic { width: 10rem; aspect-ratio: 1; border-radius: .7rem; border: .14rem solid var(--gold); --fu: .23; --fy: .58; position: relative; flex: none; }
 .v-side .pic.q { overflow: hidden; display: grid; place-items: center; font-size: 4rem; color: var(--gold); background: radial-gradient(circle, #3a2d18, #0e0c14); }
 .v-side .pic.wait::before { content: ''; position: absolute; inset: 1.2rem; border-radius: 50%; border: .2rem solid transparent; border-top-color: #ffe08a; border-right-color: rgba(255,224,138,.4); animation: v-spin 1.4s linear infinite; }
 .v-side .txt { min-width: 0; text-align: center; }
@@ -303,7 +306,7 @@ dialog.v-notice-dialog.v-leave::backdrop { opacity: 0; transition: opacity .18s 
 .v-oppick { display: flex; gap: .6rem; justify-content: center; margin-top: 1rem; }
 .v-oppick button { --cc: #888; width: 5.4rem; height: 5.4rem; border-radius: .6rem; border: .125rem solid transparent; cursor: pointer; position: relative; overflow: hidden; color: #fff; font-size: 2rem;
     background: linear-gradient(180deg, color-mix(in srgb, var(--cc) 30%, #15111c), #0c0a11) padding-box, var(--gold-rim) border-box; filter: saturate(.5) brightness(.65); transition: filter .2s, transform .2s var(--ease), box-shadow .2s; }
-.v-oppick button .pic { position: absolute; inset: 0; background-size: 170%; background-position: 50% 10%; }
+.v-oppick button .pic { position: absolute; inset: 0; --fu: .21; --fy: .56; }
 .v-oppick button.on { filter: none; transform: translateY(-.25rem); box-shadow: 0 0 1rem color-mix(in srgb, var(--cc) 70%, transparent); }
 
 .v-input { height: 3.4rem; width: 100%; padding: 0 1rem; border-radius: .6rem; border: .1rem solid rgba(232,200,119,.55); background: rgba(0,0,0,.55); color: #fff; font: inherit; font-size: 1.15rem; text-align: center; outline: none; box-shadow: inset 0 .15rem .4rem rgba(0,0,0,.7); transition: border-color .2s, box-shadow .2s; }
@@ -403,7 +406,8 @@ dialog.v-frame-dialog::backdrop {
 .v-classes { display: flex; flex-direction: column; gap: .7rem; min-height: 0; }
 .v-cls { --cc: #888; position: relative; flex: 1; border-radius: .7rem; border: .125rem solid transparent; overflow: hidden; cursor: pointer; color: inherit; min-height: 0;
     background: linear-gradient(180deg, color-mix(in srgb, var(--cc) 30%, #15111c), #0c0a11) padding-box, var(--gold-rim) border-box; filter: saturate(.55) brightness(.72); transition: filter .25s, transform .25s var(--ease), box-shadow .25s; }
-.v-cls .pic { position: absolute; inset: 0; background-size: 135%; background-position: 50% 12%; mask-image: linear-gradient(90deg, #000 30%, transparent 96%); -webkit-mask-image: linear-gradient(90deg, #000 30%, transparent 96%); }
+/* 横長の枠なので、正方形の層を目の高さ（枠の上から 58%）に合わせて置く */
+.v-cls .pic { position: absolute; left: 0; width: 100%; aspect-ratio: 1; top: 58%; margin-top: -50%; --fu: .17; --fy: .5; mask-image: linear-gradient(90deg, #000 30%, transparent 96%); -webkit-mask-image: linear-gradient(90deg, #000 30%, transparent 96%); }
 .v-cls .nm { position: absolute; right: .7rem; bottom: .5rem; font-size: 1.35rem; text-shadow: 0 0 .5rem #000, 0 1px 2px #000; color: color-mix(in srgb, var(--cc) 40%, #fff); text-align: right; }
 .v-cls .num { position: absolute; right: .6rem; top: .5rem; font-size: .8rem; padding: .1rem .55rem; border-radius: 1rem; background: rgba(0,0,0,.6); border: 1px solid rgba(232,200,119,.4); }
 .v-cls:hover { filter: saturate(.8) brightness(.9); }
@@ -423,7 +427,7 @@ dialog.v-frame-dialog::backdrop {
 .v-tile .why { font-size: .8rem; color: #ff9aa3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px #000; }
 .v-tile .v-curve { height: 2.3rem; }
 .v-tile .acts { display: flex; gap: .5rem; }
-.v-tile .acts .v-btn { height: 2.8rem; font-size: 1.05rem; } .v-tile .acts .use { flex: 1; --c: #e8a93a; min-width: 0; } .v-tile .acts .ed { width: 3.4rem; --c: #8f7fd0; flex: none; }
+.v-tile .acts .v-btn { height: 2.8rem; font-size: 1.05rem; } .v-tile .acts .use { flex: 1; --c: #e8a93a; min-width: 0; } .v-tile .acts .ed { width: 3.4rem; --c: #8f7fd0; flex: none; } .v-tile .acts .see { --c: #3d8fd6; }
 .v-tile.on { background: linear-gradient(180deg, #33261d, #120e10) padding-box, linear-gradient(160deg, #fffbe6, #ffe08a 30%, #c8933a 62%, #fff1c2) border-box; box-shadow: 0 0 1.4rem rgba(255,200,90,.55); }
 .v-tile .tag { position: absolute; left: 0; top: .7rem; z-index: 2; padding: .2rem .9rem .2rem .6rem; font-size: .85rem; background: linear-gradient(90deg, #a31c33, #5c0d1c); border: 1px solid var(--gold); border-left: 0; border-radius: 0 1rem 1rem 0; animation: v-tagin .3s var(--ease); }
 @keyframes v-tagin { from { translate: -100% 0; } to { translate: 0 0; } }
@@ -440,7 +444,7 @@ dialog.v-frame-dialog::backdrop {
 .v-btop .back { --c: #888; } .v-btop .save { --c: #e8a93a; min-width: 8rem; } .v-btop .more { --c: #888; width: 2.9rem; padding: 0; }
 .v-dname { display: flex; align-items: center; gap: .7rem; padding: .3rem 1rem .3rem .35rem; border-radius: 2rem; background: rgba(0,0,0,.5); border: 1px solid rgba(232,200,119,.45); min-width: 0; cursor: pointer; color: inherit; transition: border-color .2s, background .2s; }
 .v-dname:hover { border-color: #fff1c2; background: rgba(40,30,15,.6); }
-.v-dname .em { width: 2.6rem; height: 2.6rem; border-radius: 50%; border: .12rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); background-size: 250%; background-position: 50% 14%; flex: none; }
+.v-dname .em { width: 2.6rem; height: 2.6rem; border-radius: 50%; border: .12rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); --fu: .29; --fy: .64; flex: none; }
 .v-dname .cl { font-size: .72rem; color: color-mix(in srgb, var(--cc) 55%, #fff); line-height: 1.1; text-align: left; }
 .v-dname .nm { font-size: 1.3rem; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 16rem; }
 .v-dname svg { width: 1.1rem; height: 1.1rem; color: var(--gold); }
@@ -598,7 +602,7 @@ dialog.v-frame-dialog::backdrop {
 /* ---------- ランキング（自分の戦績・表示名もここ） ---------- */
 .v-rank { position: absolute; left: 50%; top: 1.2rem; bottom: 6.2rem; width: 92rem; max-width: calc(100% - 2rem); translate: -50% 0; display: flex; flex-direction: column; gap: .9rem; z-index: 2; }
 .v-me { display: flex; align-items: center; gap: 1rem; padding: .6rem 1.2rem .6rem .7rem; border-radius: 3rem; flex: none; align-self: center; }
-.v-me .face { width: 3.6rem; height: 3.6rem; border-radius: 50%; border: .14rem solid var(--gold); background-size: 260%; background-position: 50% 14%; flex: none; }
+.v-me .face { width: 3.6rem; height: 3.6rem; border-radius: 50%; border: .14rem solid var(--gold); --fu: .29; --fy: .64; flex: none; }
 .v-me .nm { font-size: 1.5rem; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v-me .v-input { width: 20rem; height: 2.8rem; text-align: left; }
 .v-me .v-btn { height: 2.6rem; padding: 0 1rem; font-size: .95rem; --c: #8f7fd0; }
@@ -606,7 +610,7 @@ dialog.v-frame-dialog::backdrop {
 .v-rankcols { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: .9rem; }
 .v-rankcol { --cc: #888; padding: .8rem .8rem .7rem; display: flex; flex-direction: column; gap: .5rem; min-height: 0; min-width: 0; }
 .v-rankcol .hd { display: flex; align-items: center; gap: .7rem; flex: none; }
-.v-rankcol .hd .face { width: 3.2rem; height: 3.2rem; border-radius: 50%; border: .12rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); background-size: 250%; background-position: 50% 14%; flex: none; box-shadow: 0 0 .8rem color-mix(in srgb, var(--cc) 50%, transparent); }
+.v-rankcol .hd .face { width: 3.2rem; height: 3.2rem; border-radius: 50%; border: .12rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); --fu: .29; --fy: .64; flex: none; box-shadow: 0 0 .8rem color-mix(in srgb, var(--cc) 50%, transparent); }
 .v-rankcol .hd .cn { font-size: 1.35rem; color: color-mix(in srgb, var(--cc) 45%, #fff); }
 .v-rankcol .mine { display: grid; grid-template-columns: 1fr auto; gap: .1rem .6rem; align-items: center; padding: .5rem .8rem; border-radius: .6rem; background: linear-gradient(90deg, color-mix(in srgb, var(--cc) 28%, transparent), rgba(0,0,0,.35)); border: 1px solid color-mix(in srgb, var(--cc) 55%, #e8c877); flex: none; }
 .v-rankcol .mine .rn { font-size: 1rem; } .v-rankcol .mine .rt { font-size: 1.7rem; color: #8df0a8; grid-row: 1 / 3; grid-column: 2; }
@@ -639,7 +643,7 @@ dialog.v-frame-dialog::backdrop {
 .v-matrix th.corner { width: 8.6rem; font-size: .72rem; color: #9f94ab; }
 .v-matrix th.sum { width: 5.8rem; color: #ffe2a0; }
 .v-matrix .mh { display: flex; flex-direction: column; align-items: center; gap: .22rem; }
-.v-matrix .mh .face, .v-matrix .rh .face { width: 2.15rem; height: 2.15rem; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--cc) 65%, #fff1c2); background-size: 250%; background-position: 50% 14%; flex: none; }
+.v-matrix .mh .face, .v-matrix .rh .face { width: 2.15rem; height: 2.15rem; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--cc) 65%, #fff1c2); --fu: .29; --fy: .64; flex: none; }
 .v-matrix .rh button { width: 100%; border: 1px solid rgba(232,200,119,.24); border-radius: .5rem; background: rgba(0,0,0,.35); color: inherit; display: flex; align-items: center; gap: .45rem; padding: .35rem .45rem; cursor: pointer; text-align: left; }
 .v-matrix tr.sel .rh button { border-color: color-mix(in srgb, var(--cc) 80%, #ffe2a0); background: linear-gradient(90deg, color-mix(in srgb, var(--cc) 30%, #15111c), rgba(0,0,0,.45)); }
 .v-matrix .rh .cn { font-size: .86rem; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -658,7 +662,7 @@ dialog.v-frame-dialog::backdrop {
 .v-data-zero { font-size: .84rem; color: #b9aec4; text-align: center; padding: .35rem .5rem; background: rgba(0,0,0,.3); border-radius: .45rem; }
 .v-detail-pane { --cc: #888; background: rgba(12,9,18,.58); border: 1px solid color-mix(in srgb, var(--cc) 45%, rgba(232,200,119,.35)); border-radius: .8rem; padding: .9rem 1rem; display: flex; flex-direction: column; gap: .75rem; min-height: 0; overflow-y: auto; }
 .v-detail-hd { display: flex; align-items: center; gap: .75rem; }
-.v-detail-hd .face { width: 3.1rem; height: 3.1rem; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--cc) 70%, #ffe2a0); background-size: 250%; background-position: 50% 14%; flex: none; }
+.v-detail-hd .face { width: 3.1rem; height: 3.1rem; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--cc) 70%, #ffe2a0); --fu: .29; --fy: .64; flex: none; }
 .v-detail-hd .cn { font-size: 1.35rem; color: color-mix(in srgb, var(--cc) 40%, #fff); }
 .v-detail-hd .sub { font-size: .8rem; color: #c4b8ce; }
 .v-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; }
@@ -712,6 +716,28 @@ dialog.v-frame-dialog::backdrop {
 .v-setbox .v-rowbtns .v-btn { height: 3.2rem; }
 .v2 .v-credits-btn { --c: #c9a24d; height: 2.6rem; padding: 0 1.4rem; font-size: 1rem; }
 .v-setbox .fine { font-size: .78rem; color: var(--dim); font-weight: 500; margin: 0; }
+
+/* ---------- デッキの中身を見る（画面全体） ---------- */
+.v-deckview { display: flex; flex-direction: column; }
+.v-deckview .top { position: relative; flex: none; display: flex; align-items: center; gap: 1.4rem; padding: 1rem 1.6rem .8rem; border-bottom: 1px solid rgba(232,200,119,.4); background: linear-gradient(180deg, rgba(0,0,0,.45), transparent); }
+.v-deckview .em { width: 4.4rem; height: 4.4rem; flex: none; border-radius: 50%; border: .14rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); --fu: .29; --fy: .64; box-shadow: 0 0 .9rem color-mix(in srgb, var(--cc) 55%, transparent); }
+.v-deckview .who { flex: 1; min-width: 0; } .v-deckview .cl { font-size: .9rem; color: color-mix(in srgb, var(--cc) 50%, #fff); }
+.v-deckview h1 { margin: 0; font-size: 2rem; font-weight: 400; line-height: 1.25; color: #ffe9be; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v-deckview .cnt { font-size: 2.4rem; color: #ffe9a8; white-space: nowrap; } .v-deckview .cnt small { font-size: 1.1rem; color: var(--dim); } .v-deckview .cnt.short { color: #ff7b86; }
+.v-deckview .kinds { display: flex; flex-direction: column; gap: .3rem; font-size: .95rem; color: #dfd4ea; } .v-deckview .kinds span { display: flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.v-deckview .kinds svg { width: 1.1rem; height: 1.1rem; fill: var(--gold); } .v-deckview .kinds b { margin-left: auto; padding-left: .8rem; font-size: 1.15rem; color: #ffe9a8; }
+.v-deckview .v-curve.big { width: 20rem; height: 4.8rem; }
+.v-deckview .top .v-btn { height: 3rem; padding: 0 1.3rem; font-size: 1.05rem; --c: #888; }
+.v-deckview .area { position: relative; flex: 1; min-height: 0; margin: 1.1rem 1.6rem 1.3rem; }
+.v-deckview .grid { position: absolute; inset: 0; display: grid; gap: .7rem; align-content: center; justify-content: center; }
+/* カードの大きさが種類の数で変わるので、中の飾りはカードの幅に対する割合で決める */
+.v-deckview .v-card { width: 100%; padding: 0; font: inherit; color: inherit; container-type: inline-size; }
+.v-deckview .v-card:hover, .v-deckview .v-card:focus-visible { transform: translateY(-.2rem) scale(1.04); z-index: 2; box-shadow: 0 0 0 .14rem #fff1c2, 0 0 1.3rem rgba(255,214,120,.7); }
+.v-deckview .v-card .v-cost { left: 2cqw; top: 2cqw; width: 25cqw; height: 25cqw; }
+.v-deckview .v-card .v-stat { bottom: 15cqw; width: 27cqw; height: 27cqw; }
+.v-deckview .v-card .nm { font-size: 9.5cqw; padding: 12cqw 3cqw 3cqw; }
+.v-deckview .v-card .n { position: absolute; right: 0; top: 0; padding: 1cqw 6cqw 2cqw 7cqw; font-size: 21cqw; line-height: 1.1; color: #ffe9a8; background: rgba(8,6,12,.88); border: solid var(--gold); border-width: 0 0 .1rem .1rem; border-radius: 0 0 0 7cqw; text-shadow: 0 1px 2px #000; }
+.v-deckview .v-card .n small { font-size: .7em; margin-right: .1em; }
 
 /* ---------- スマホ横向き ---------- */
 @media (max-height: 500px) {
@@ -788,6 +814,9 @@ dialog.v-frame-dialog::backdrop {
     .v-tile .art { height: 9rem; } .v-tile .inf { padding: 0 .7rem .6rem; } .v-tile .dn { font-size: 1.5rem; }
     .v-tile .cnt { font-size: 1.6rem; } .v-tile .cnt small { font-size: 1.05rem; } .v-tile .row { margin: .1rem 0 .5rem; }
     .v-tile .acts .v-btn { height: 4.4rem; font-size: 1.4rem; } .v-tile .acts .ed { width: 4.6rem; }
+    .v-deckview .top { gap: 1rem; padding: .5rem 1rem; } .v-deckview .em { width: 3.6rem; height: 3.6rem; } .v-deckview h1 { font-size: 1.8rem; } .v-deckview .cl { font-size: 1.05rem; }
+    .v-deckview .kinds { font-size: 1.05rem; gap: .1rem; } .v-deckview .v-curve.big { width: 16rem; height: 4rem; } .v-deckview .top .v-btn { height: 3.6rem; font-size: 1.2rem; }
+    .v-deckview .area { margin: .7rem 1rem .8rem; }
     .v-tile .tag { font-size: 1.05rem; } .v-tile.new { min-height: 12rem; font-size: 1.3rem; }
     .v-tile .v-curve { height: 2.2rem; }
 
