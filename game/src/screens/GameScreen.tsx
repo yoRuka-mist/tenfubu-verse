@@ -21,7 +21,8 @@ import { BattleOutro, OutroPhase } from '../components/BattleOutro';
 import { TurnTimer } from '../components/TurnTimer';
 import { LeaderEffectMarks } from '../components/LeaderEffectMarks';
 import { LeaderIdleVideo, playLeaderHit } from '../components/LeaderIdleVideo';
-import { CostBadge, HudFlameIcon, HudSkullIcon, LeaderFrame, LeaderHpBadge, StatBadge, statNumDy } from '../components/GorgeousBadges';
+import { CostBadge, LeaderFrame, LeaderHpBadge, StatBadge, statNumDy } from '../components/GorgeousBadges';
+import { BattleCounters } from '../components/BattleCounters';
 import { useGameNetwork } from '../network/hooks';
 import { P2PAdapter } from '../network/P2PAdapter';
 import { battleReducer, getStateCheck, queueBattleAction, refreshQueuedAction, unsentOutbox, type BattleAction, type QueuedBattleAction, type StateCheck } from '../network/battleSync';
@@ -4142,6 +4143,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     const [isHandExpanded, setIsHandExpanded] = React.useState(false);
     const handJustExpandedRef = React.useRef(false); // 手札を展開した直後かどうか
+    // 観戦で手札を見せる部屋: 上の側の手札も、押すと大きく広げて見られる
+    const [isOpponentHandExpanded, setIsOpponentHandExpanded] = React.useState(false);
     // 手札を広げる・閉じる音
     const handExpandedSeRef = React.useRef(isHandExpanded);
     React.useEffect(() => {
@@ -4149,6 +4152,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         handExpandedSeRef.current = isHandExpanded;
         sfx('card.mp3', 0.5);
     }, [isHandExpanded, sfx]);
+    const opponentHandExpandedSeRef = React.useRef(isOpponentHandExpanded);
+    React.useEffect(() => {
+        if (opponentHandExpandedSeRef.current === isOpponentHandExpanded) return;
+        opponentHandExpandedSeRef.current = isOpponentHandExpanded;
+        sfx('card.mp3', 0.5);
+    }, [isOpponentHandExpanded, sfx]);
 
     // --- Board Stability Helper ---
     const [shake, setShake] = React.useState<{ cls: string; strength: number } | null>(null); // 画面の揺れ（既存3段階・ダメージ5段階）
@@ -8447,8 +8456,17 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // --- Interaction Handlers ---
 
     // 観戦: 幕の下の手前の手札だけは押せる（開く・カード情報を見る）。ほかの所を押すと閉じる。対戦には何も送らない
+    const canOpenOpponentHand = !!isSpectator && !!spectate?.handsVisible && !!opponent && opponent.hand.length > 0;
+    // 右上の枠の下（つぶまるは枠が 2 段）
+    const opponentHandTop = (opponent?.class === 'TSUBUMARU' ? (isMobile ? 105 : 90) : 54) * scale;
     const handleSpectatorCurtainDown = (e: React.PointerEvent) => {
-        const hit = document.elementsFromPoint(e.clientX, e.clientY)
+        const under = document.elementsFromPoint(e.clientX, e.clientY);
+        // 上の側の手札: 閉じている時は、カードか「手札」の枠を押すと開く。開いている時は、枠を押すと閉じ、カードはカード情報に出す（下の共通の処理）
+        if (canOpenOpponentHand && under.some(el => el.closest('[data-spx-opphand-toggle]') || (!isOpponentHandExpanded && el.closest('[data-spx-opphand]')))) {
+            setIsOpponentHandExpanded(!isOpponentHandExpanded);
+            return;
+        }
+        const hit = under
             .map(el => el.closest<HTMLElement>('[data-spx-hand]'))
             .find((el): el is HTMLElement => !!el);
         if (hit) {
@@ -8456,6 +8474,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const card = player.hand[index];
             if (!card) return;
             if (!isHandExpanded) setIsHandExpanded(true);
+            setIsOpponentHandExpanded(false); // 大きく開くのは片方ずつ（盤面が見えるように）
             if (isSpectatorHiddenCard(card)) return;
             setSelectedCard({ card, owner: 'PLAYER', source: 'HAND' });
             setSelectedHandIndex(index === selectedHandIndex && isHandExpanded ? null : index);
@@ -8477,10 +8496,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 return;
             }
         }
-        if (!isHandExpanded) setSelectedCard(null);
+        setSelectedCard(null);
+        if (isOpponentHandExpanded) setIsOpponentHandExpanded(false);
         if (isHandExpanded) {
             setIsHandExpanded(false);
-            setSelectedCard(null);
             setSelectedHandIndex(null);
         }
     };
@@ -10968,20 +10987,32 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         <div style={{ position: 'absolute', bottom: -20 * scale, width: '100%', textAlign: 'center', fontWeight: 'bold', color: '#a0aec0', fontSize: '0.9rem' }}>{opponent.deck.length}</div>
                     </div>
 
-                    {/* 観戦で手札を見せる部屋: 上の側の手札を右上に小さく表向きで並べる */}
-                    {isSpectator && spectate?.handsVisible && opponent.hand.length > 0 && (() => {
-                        const width = CARD_WIDTH * 0.5 * scale;
-                        const height = CARD_HEIGHT * 0.5 * scale;
-                        const room = 380 * scale;
+                    {/* 観戦で手札を見せる部屋: 上の側の手札を右上に小さく表向きで並べる。押すと上の真ん中に大きく広がる（押すのは幕の handleSpectatorCurtainDown） */}
+                    {canOpenOpponentHand && (() => {
+                        const open = isOpponentHandExpanded;
+                        const small = 0.5;
                         const count = opponent.hand.length;
-                        const step = count > 1 ? Math.min(width + 4 * scale, (room - width) / (count - 1)) : 0;
+                        const cardW = CARD_WIDTH * scale;
+                        const cardH = CARD_HEIGHT * scale;
+                        const smallW = cardW * small;
+                        const smallStep = count > 1 ? Math.min(smallW + 4 * scale, (380 * scale - smallW) / (count - 1)) : 0;
+                        const fieldW = window.innerWidth - (isMobile ? 280 : 340) * scale; // 左のカード情報の欄を除いた幅
+                        // 広げた時は、左の山札と右上の枚数の枠の間に収める。入るならリーダーの真上、入らなければ左へ寄せる
+                        const minX = 95 * scale;
+                        const maxX = fieldW - Math.max(170, 210 * scale);
+                        const bigStep = count > 1 ? Math.min(100 * scale, (maxX - minX - cardW) / (count - 1)) : 0;
+                        const rowW = (count - 1) * bigStep + cardW;
+                        const firstX = Math.max(minX, Math.min(fieldW / 2 - rowW / 2, maxX - rowW)) + cardW / 2;
                         return (
-                            <div aria-label={`${opponent.name}の手札`} style={{
-                                position: 'absolute', top: 54 * scale, right: 20 * scale,
-                                width: width + step * (count - 1), height, zIndex: 50, pointerEvents: 'none'
-                            }}>
+                            <div aria-label={`${opponent.name}の手札`} style={{ position: 'absolute', inset: 0, zIndex: open ? 560 : 49, pointerEvents: 'none' }}>
                                 {opponent.hand.map((c, i) => {
                                     const isOppBounceFlying = !!c.instanceId && pendingBounceIds.has(c.instanceId);
+                                    const picked = open && selectedCard?.source === 'HAND' && selectedCard.card.instanceId === c.instanceId;
+                                    // 置き場所はカードの中心で決め、大きさは scale で変える（開く・閉じるがなめらかにつながる）
+                                    const left = open
+                                        ? `calc(0% + ${firstX + i * bigStep}px)`
+                                        : `calc(100% - ${20 * scale + smallW / 2 + (count - 1 - i) * smallStep}px)`;
+                                    const top = open ? 12 * scale + cardH / 2 + (picked ? 10 * scale : 0) : opponentHandTop + (cardH * small) / 2;
                                     return (
                                         <div
                                             key={c.instanceId ?? i}
@@ -10991,15 +11022,17 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                 else opponentHandSlotRefs.current.delete(c.instanceId);
                                             }}
                                             data-spx-iid={c.instanceId}
+                                            data-spx-opphand=""
                                             style={{
                                                 pointerEvents: isOppBounceFlying ? 'none' : 'auto',
                                                 opacity: isOppBounceFlying ? 0 : 1,
-                                                transition: isOppBounceFlying ? 'none' : undefined,
-                                                position: 'absolute', left: i * step, top: 0, width, height,
-                                                filter: 'drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6))'
+                                                position: 'absolute', left, top, width: cardW, height: cardH, zIndex: i,
+                                                transform: `translate(-50%, -50%) scale(${open ? 1 : small})`,
+                                                transition: isOppBounceFlying ? 'none' : `left .34s cubic-bezier(.22,1,.36,1) ${i * 12}ms, top .34s cubic-bezier(.22,1,.36,1) ${i * 12}ms, transform .34s cubic-bezier(.22,1,.36,1) ${i * 12}ms`,
+                                                filter: 'drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65))'
                                             }}
                                         >
-                                            <Card card={c} scale={0.5 * scale} style={{ width, height }} />
+                                            <Card card={c} scale={scale} style={{ width: cardW, height: cardH }} />
                                         </div>
                                     );
                                 })}
@@ -11007,46 +11040,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         );
                     })()}
 
-                    {/* Opponent Hand & Graveyard Count - Top Right (漆＆金のプレート統一) */}
-                    <div style={{ position: 'absolute', top: 20 * scale, right: 20 * scale, display: 'flex', alignItems: 'center', gap: 8 * scale, zIndex: 50, pointerEvents: 'none' }}>
-                        <div className="g-hud-plate" style={{ padding: `${4 * scale}px ${10 * scale}px`, fontSize: `${Math.max(0.68, 0.72 * scale)}rem` }}>
-                            <span>手札</span><b>{opponent.hand.length}</b>
-                        </div>
-                        <div className="g-hud-plate" style={{ padding: `${4 * scale}px ${10 * scale}px`, fontSize: `${Math.max(0.68, 0.72 * scale)}rem`, position: 'relative' }}>
-                            <HudSkullIcon />
-                            <span>墓地</span><b>{opponent.graveyard.length}</b>
-                            {/* Necromance Effect - Purple -X animation */}
-                            {necromanceEffects.filter(e => e.playerId === opponentPlayerId).map(effect => (
-                                <div
-                                    key={effect.key}
-                                    style={{
-                                        position: 'absolute',
-                                        bottom: -25,
-                                        left: '50%',
-                                        transform: 'translateX(-50%)',
-                                        color: '#d946ef',
-                                        fontSize: '1.2rem',
-                                        fontWeight: 'bold',
-                                        textShadow: '0 0 8px #d946ef, 0 0 15px #a855f7, 0 0 25px #7c3aed',
-                                        animation: 'necromanceFloatOpponent 1.5s ease-out forwards',
-                                        pointerEvents: 'none',
-                                        whiteSpace: 'nowrap'
-                                    }}
-                                >
-                                    -{effect.amount}
-                                </div>
-                            ))}
-                        </div>
-                        {/* Combo Counter - つぶまるデッキ限定 (Opponent) */}
-                        {opponent.class === 'TSUBUMARU' && (
-                            <div className="g-hud-plate" style={{ padding: `${4 * scale}px ${10 * scale}px`, fontSize: `${Math.max(0.68, 0.72 * scale)}rem` }}>
-                                <HudFlameIcon />
-                                <span>コンボ</span><b>{opponent.comboCount || 0}</b>
-                                <span style={{ opacity: 0.45, margin: '0 4px' }}>|</span>
-                                <span>ハム</span><b>{opponent.hamuchanSummonedCount || 0}</b>
-                            </div>
-                        )}
-                    </div>
+                    {/* 相手の手札・墓地・コンボ（右上） */}
+                    <BattleCounters owner={opponent} fontSize={`${Math.max(0.68, 0.72 * scale)}rem`} padding={`${4 * scale}px ${10 * scale}px`} gap={8 * scale}
+                        necromance={necromanceEffects.filter(e => e.playerId === opponentPlayerId)} necromanceBelow
+                        handOpen={canOpenOpponentHand ? isOpponentHandExpanded : undefined}
+                        style={{ position: 'absolute', top: 20 * scale, right: 20 * scale, zIndex: 50 }} />
 
                     {/* ========================================== */}
                     {/* BATTLE FIELD - Fixed Areas with smooth sliding cards */}
@@ -11633,46 +11631,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 </div>
                             </div>
 
-                            {/* Hand Count & Graveyard Count（漆＆金プレート統一） */}
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, pointerEvents: 'none' }}>
-                                <div className="g-hud-plate" style={{ padding: '4px 12px', fontSize: '0.92rem' }}>
-                                    <span>手札</span><b>{player.hand.length}</b>
-                                </div>
-                                <div className="g-hud-plate" style={{ padding: '4px 12px', fontSize: '0.92rem', position: 'relative' }}>
-                                    <HudSkullIcon />
-                                    <span>墓地</span><b>{player.graveyard.length}</b>
-                                    {/* Necromance Effect */}
-                                    {necromanceEffects.filter(e => e.playerId === currentPlayerId).map(effect => (
-                                        <div
-                                            key={effect.key}
-                                            style={{
-                                                position: 'absolute',
-                                                top: -30,
-                                                left: '50%',
-                                                transform: 'translateX(-50%)',
-                                                color: '#d946ef',
-                                                fontSize: '1.5rem',
-                                                fontWeight: 'bold',
-                                                textShadow: '0 0 10px #d946ef, 0 0 20px #a855f7, 0 0 30px #7c3aed',
-                                                animation: 'necromanceFloat 1.5s ease-out forwards',
-                                                pointerEvents: 'none',
-                                                whiteSpace: 'nowrap'
-                                            }}
-                                        >
-                                            -{effect.amount}
-                                        </div>
-                                    ))}
-                                </div>
-                                {/* Combo Counter - つぶまるデッキ限定 (Player Board Info) */}
-                                {player.class === 'TSUBUMARU' && (
-                                    <div className="g-hud-plate" style={{ padding: '4px 12px', fontSize: '0.92rem' }}>
-                                        <HudFlameIcon />
-                                        <span>コンボ</span><b>{player.comboCount || 0}</b>
-                                        <span style={{ opacity: 0.45, margin: '0 4px' }}>|</span>
-                                        <span>ハム</span><b>{player.hamuchanSummonedCount || 0}</b>
-                                    </div>
-                                )}
-                            </div>
+                            {/* 自分の手札・墓地・コンボ */}
+                            <BattleCounters owner={player} fontSize="0.92rem" padding="4px 12px" gap={8}
+                                necromance={necromanceEffects.filter(e => e.playerId === currentPlayerId)} />
 
                             {/* Play Button (only shown when HAND card selected) */}
                             {!isSpectator && selectedCard && selectedCard.owner === 'PLAYER' && selectedCard.source === 'HAND' && isHandExpanded && (() => {
@@ -12198,47 +12159,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         })}
                     </div>
 
-                    {/* Hand Count Badge & Graveyard Count - Mobile only (漆＆金プレート統一) */}
+                    {/* 自分の手札・墓地・コンボ（スマホ） */}
                     {isMobile && (
-                        <div style={{ position: 'absolute', bottom: 200 * scale, left: 15 * scale, display: 'flex', alignItems: 'center', gap: 10 * scale, zIndex: 601, pointerEvents: 'none' }}>
-                            <div className="g-hud-plate" style={{ padding: `${6 * scale}px ${14 * scale}px`, fontSize: `${1.32 * scale}rem` }}>
-                                <span>手札</span><b>{player.hand.length}</b>
-                            </div>
-                            <div className="g-hud-plate" style={{ padding: `${6 * scale}px ${14 * scale}px`, fontSize: `${1.32 * scale}rem`, position: 'relative' }}>
-                                <HudSkullIcon />
-                                <span>墓地</span><b>{player.graveyard.length}</b>
-                                {/* Necromance Effect - Purple -X animation */}
-                                {necromanceEffects.filter(e => e.playerId === currentPlayerId).map(effect => (
-                                    <div
-                                        key={effect.key}
-                                        style={{
-                                            position: 'absolute',
-                                            top: -30,
-                                            left: '50%',
-                                            transform: 'translateX(-50%)',
-                                            color: '#d946ef',
-                                            fontSize: '1.5rem',
-                                            fontWeight: 'bold',
-                                            textShadow: '0 0 10px #d946ef, 0 0 20px #a855f7, 0 0 30px #7c3aed',
-                                            animation: 'necromanceFloat 1.5s ease-out forwards',
-                                            pointerEvents: 'none',
-                                            whiteSpace: 'nowrap'
-                                        }}
-                                    >
-                                        -{effect.amount}
-                                    </div>
-                                ))}
-                            </div>
-                            {/* Combo Counter - つぶまるデッキ限定 (Player Hand Area) */}
-                            {player.class === 'TSUBUMARU' && (
-                                <div className="g-hud-plate" style={{ padding: `${6 * scale}px ${14 * scale}px`, fontSize: `${1.32 * scale}rem` }}>
-                                    <HudFlameIcon />
-                                    <span>コンボ</span><b>{player.comboCount || 0}</b>
-                                    <span style={{ opacity: 0.45, margin: '0 4px' }}>|</span>
-                                    <span>ハム</span><b>{player.hamuchanSummonedCount || 0}</b>
-                                </div>
-                            )}
-                        </div>
+                        <BattleCounters owner={player} fontSize={`${1.32 * scale}rem`} padding={`${6 * scale}px ${14 * scale}px`} gap={10 * scale} compactPadding={`${3 * scale}px ${12 * scale}px`}
+                            necromance={necromanceEffects.filter(e => e.playerId === currentPlayerId)}
+                            style={{ position: 'absolute', bottom: 200 * scale, left: 15 * scale, zIndex: 601 }} />
                     )}
 
                     {/* Play Button - Mobile only (PC uses unified container) - HAND cards only */}
