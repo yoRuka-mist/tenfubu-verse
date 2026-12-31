@@ -1810,6 +1810,8 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
     const [deckVersion, setDeckVersion] = React.useState(0); // デッキを選ぶ・直すたびに増やして読み直す
     const rematchDeck = React.useMemo(() => activeDeckInfo(selectedRematchClass), [selectedRematchClass, deckVersion]);
     const rematchClassInfo = CLASS_INFO[selectedRematchClass];
+    // デッキを選ぶ板の後ろのボタンを、キーボードでも押せないようにする（React 18 の型に inert が無いので属性で渡す）
+    const behindPicker = (showDeckPicker ? { inert: '' } : {}) as React.HTMLAttributes<HTMLDivElement>;
 
     // デッキを選んでいる・直している間は、途中でホームへ戻されないように数えるのを止める
     // 観戦: 自動で抜けない（ホストが再戦すれば次の試合が始まる）
@@ -1924,7 +1926,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
             `}</style>
 
             {/* Left Column: Card Info / Future character images (せんか/あじゃ) */}
-            <div style={{
+            <div {...behindPicker} style={{
                 flex: isMobile ? 0.6 : 1,
                 display: 'flex',
                 flexDirection: 'column',
@@ -2020,7 +2022,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
             </div>
 
             {/* Right Column: Main Content + yoRuka */}
-            <div style={{
+            <div {...behindPicker} style={{
                 flex: 1,
                 display: 'flex',
                 flexDirection: 'column',

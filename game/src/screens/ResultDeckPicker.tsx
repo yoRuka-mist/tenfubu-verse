@@ -70,7 +70,7 @@ export const ResultDeckPicker: React.FC<{
                 <div style={{ pointerEvents: leaving ? 'none' : 'auto' }}>
                     <DeckSelectPanel mode="overlay" activeClass={activeClass} cls={cls} onClassChange={setCls} version={version}
                         onPicked={() => { onPicked(cls); setVersion(value => value + 1); close(); }}
-                        onEdit={setBuilder} onClose={close} />
+                        onEdit={target => { setNotice(undefined); setBuilder(target); }} onClose={close} />
                 </div>
             </div>
         </div>
