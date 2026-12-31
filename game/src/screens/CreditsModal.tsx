@@ -31,6 +31,10 @@ const CREDITS: readonly { heading: string; texts: readonly string[]; line?: stri
         texts: ['イラストやプログラムなどの制作に、生成 AI を利用しています。'],
     },
     {
+        heading: 'BGM',
+        texts: ['全曲、この作品の作者が Suno（音楽生成 AI）で制作しました。'],
+    },
+    {
         heading: 'フォント',
         texts: ['玉ねぎ楷書激無料版v7改（玉点堂）'],
     },
