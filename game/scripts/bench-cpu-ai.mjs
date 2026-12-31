@@ -109,7 +109,7 @@ function runLegacyGreedyTurn(state, pid) {
                 const targets = E.pickCpuTargets(cur, pid, t.c, useSep ? 'SUPER_EVOLVE' : 'EVOLVE', { best: true });
                 cur = drain(E.gameReducer(cur, {
                     type: 'EVOLVE', playerId: pid,
-                    payload: { followerIndex: t.i, useSep, targetId: targets.targetId, targetIds: targets.targetIds },
+                    payload: { followerIndex: t.i, useSep, targetId: targets.targetId, targetIds: targets.targetIds, choice: E.cpuEvolveChoice(t.c, useSep, cur.players[enemyPid]) },
                 }));
             }
         }

@@ -1,4 +1,4 @@
-import { canPlayCard, chosenTargetIds, gameReducer, isValidEvolveTargets, isValidPlayTargets } from '../core/engine';
+import { canPlayCard, chosenTargetIds, gameReducer, isValidEvolveChoice, isValidEvolveTargets, isValidPlayTargets } from '../core/engine';
 import type { GameAction, GameState } from '../core/types';
 
 export type BattleAction = Extract<GameAction, {
@@ -133,6 +133,7 @@ export function refreshQueuedAction(state: GameState, entry: QueuedBattleAction)
         const followerIndex = player.board.findIndex(card => card?.instanceId === sourceId);
         if (followerIndex < 0) return undefined;
         const follower = player.board[followerIndex]!;
+        if (!isValidEvolveChoice(follower, !!action.payload.useSep, action.payload.choice)) return undefined;
         if (!isValidEvolveTargets(state, action.playerId, follower, !!action.payload.useSep, chosenTargetIds(action.payload))) return undefined;
         return { ...action, payload: { ...action.payload, followerIndex } };
     }

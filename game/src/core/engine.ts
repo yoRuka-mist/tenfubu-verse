@@ -730,7 +730,7 @@ export const MOCK_CARDS: Card[] = [
     // --- ユウリ & 水氷龍 ---
     {
         id: 'c_yuri', name: 'ユウリ', cost: 5, type: 'FOLLOWER',
-        attack: 3, health: 3,
+        attack: 3, health: 4,
         description: 'ファンファーレ：「水氷龍」1体を出す。\n進化時：相手のフォロワー1体に3ダメージ。',
         flavorText: 'チーム名をペテルギウスファイナルキャノンにしないなら\n俺抜けるわ',
         imageUrl: '/cards/yuri.png',
@@ -817,7 +817,7 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_yoruka', name: 'yoRuka', cost: 8, type: 'FOLLOWER',
         attack: 5, health: 5,
-        description: 'ファンファーレ：相手のフォロワー1体を破壊する。\nラストワード：ネクロマンス 8：「yoRuka」1体を場に出す。\n超進化時：相手のフォロワーランダム2体を破壊する。',
+        description: 'ファンファーレ：相手のフォロワー1体を破壊する。\nラストワード：ネクロマンス 7：「yoRuka」1体を場に出す。\n超進化時：相手のフォロワーランダム2体を破壊する。',
         flavorText: 'Yは滅びぬ。何度でも蘇るさ。',
         imageUrl: '/cards/yoRuka.png',
         evolvedImageUrl: '/cards/yoRuka_2.png',
@@ -832,7 +832,7 @@ export const MOCK_CARDS: Card[] = [
             {
                 trigger: 'LAST_WORD',
                 effects: [
-                    { type: 'SUMMON_CARD', targetCardId: 'c_yoruka', necromance: 8 }
+                    { type: 'SUMMON_CARD', targetCardId: 'c_yoruka', necromance: 7 }
                 ]
             },
             {
@@ -1439,7 +1439,7 @@ export function selectCandidates(state: GameState, playerId: string, effect: Abi
     const board = state.players[enemy ? (playerId === 'p1' ? 'p2' : 'p1') : playerId]?.board ?? [];
     const candidates = board
         .filter((card): card is BoardCard => !!card)
-        .filter(card => !enemy || (!card.passiveAbilities?.includes('STEALTH') && !card.passiveAbilities?.includes('AURA')))
+        .filter(card => !enemy || effect.ignoreHidden || (!card.passiveAbilities?.includes('STEALTH') && !card.passiveAbilities?.includes('AURA')))
         .filter(card => targetType !== 'SELECT_OTHER_ALLY_FOLLOWER' || card.instanceId !== sourceInstanceId)
         .map(card => card.instanceId!);
     if (targetType === 'SELECT_ENEMY_OR_LEADER') candidates.push(ENEMY_LEADER_TARGET_ID);
@@ -1532,6 +1532,13 @@ export function canPlayerEvolve(player: Player, turnCount: number, isFirstPlayer
     if (!player.canEvolveThisTurn) return false;
     if (useSep) return player.sep > 0 && turnCount >= (isFirstPlayer ? 7 : 6);
     return player.evolutionsUsed < 2 && turnCount >= (isFirstPlayer ? 5 : 4);
+}
+
+/** 超進化時に 1 つ選ぶ効果の番号が正しいか。選ぶ効果が無い進化では番号を送らない（PeerJS は undefined を null に変える） */
+export function isValidEvolveChoice(follower: Card, useSep: boolean, choice: unknown): boolean {
+    const choices = useSep ? follower.superEvolveChoices : undefined;
+    if (!choices) return choice == null;
+    return typeof choice === 'number' && Number.isInteger(choice) && choice >= 1 && choice <= choices.length;
 }
 
 /** 盤面のフォロワーを進化／超進化できるか（ターン・進化権・対象選択の妥当性） */
@@ -2227,6 +2234,21 @@ function processSingleEffect(
                 newState.players[sourcePlayerId].board = newSelfBoard;
                 newState.logs.push(`${sourceCard.name} は他の全てのフォロワーを破壊した！`);
 
+            } else if (effect.targetType === 'ALL_FOLLOWERS') {
+                // 相手のフォロワーのうち、条件（守護を持つ等）に合うものすべて
+                const oppBoard = newState.players[opponentId].board;
+                [...oppBoard].forEach((c, idx) => {
+                    if (!c || !matchesCardFilter(c, effect.conditions)) return;
+                    if (isImmuneToDestruction(c, opponentId)) {
+                        newState.logs.push(`${c.name} は破壊を無効化しました！`);
+                        return;
+                    }
+                    c.currentHealth = 1; // Mark as DESTROYED (non-damage death)
+                    triggerLastWord(c, opponentId);
+                    newState.players[opponentId].graveyard.push(c);
+                    newState.players[opponentId].board[idx] = null;
+                    newState.logs.push(`${c.name} は ${sourceCard.name} の効果で破壊されました`);
+                });
             } else if ((effect.targetType === 'SELECT_FOLLOWER' || effect.targetType === 'SELECT_ALLY_FOLLOWER' || effect.targetType === 'SELECT_OTHER_ALLY_FOLLOWER') && targetId) {
                 const targetInfo = getBoardCardById(targetId);
                 if (targetInfo) {
@@ -4011,10 +4033,11 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                         const isAllyTargetEffect = e.type === 'GRANT_PASSIVE' || e.type === 'BUFF_STATS';
                         const targetPid = isAllyTargetEffect ? selfPid : opponentPid;
                         const targetBoard = newState.players[targetPid].board;
-                        resolvedTargetIds = targetBoard
-                            .filter(c => c !== null)
+                        // liveTargets は解決する時の場で決める。DESTROY の全体は条件（守護を持つ等）に合うものだけ
+                        resolvedTargetIds = e.liveTargets ? undefined : targetBoard
+                            .filter(c => c !== null && (e.type !== 'DESTROY' || matchesCardFilter(c, e.conditions)))
                             .map(c => c!.instanceId);
-                        console.log(`[Engine] Pre-calculated ALL_FOLLOWERS targets (${isAllyTargetEffect ? 'ally' : 'enemy'}): ${resolvedTargetIds.length} units`);
+                        console.log(`[Engine] Pre-calculated ALL_FOLLOWERS targets (${isAllyTargetEffect ? 'ally' : 'enemy'}): ${resolvedTargetIds?.length ?? 'live'} units`);
                     }
                     else if (e.targetType === 'ALL_OTHER_FOLLOWERS') {
                         // ALL_OTHER_FOLLOWERS targets all own followers except the source
@@ -4082,6 +4105,11 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
             const follower = player.board[followerIndex];
 
             if (!follower || follower.hasEvolved) return newState;
+            const evolveChoice = action.payload.choice;
+            if (!isValidEvolveChoice(follower, !!useSep, evolveChoice)) {
+                console.warn('[Engine] EVOLVE rejected: invalid choice', evolveChoice);
+                return state;
+            }
 
             const isRemote = (action as any).isRemote;
 
@@ -4158,6 +4186,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
             // If Super Evolving, also queue SUPER_EVOLVE effects
             if (useSep) {
                 follower.triggers?.filter((t: any) => t.trigger === 'SUPER_EVOLVE').forEach((t: any) => effectsToQueue.push(...t.effects));
+                if (evolveChoice && follower.superEvolveChoices) effectsToQueue.push(...follower.superEvolveChoices[evolveChoice - 1].effects);
             }
 
             // 対象を選ぶ効果（1 体・複数）: 出す時と同じ検証。正しくなければ進化ごと無かった事にする（ホストの検証）

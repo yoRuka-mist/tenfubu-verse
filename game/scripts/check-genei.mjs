@@ -17,6 +17,7 @@ const bundle = await build({
     bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
 });
 const {
+    canPlayCard, selectCandidates, selectEffectsOf,
     gameReducer, getCardDefinition, initializeGame, MOCK_CARDS, CARD_POOL, GENEI_DECK_TEMPLATE, AJA_DECK_TEMPLATE,
     validateDeck, getDeckLimit, getDefaultDeck, validateDraft, cardClassesOf, isCardAllowedInClass, LEADER_EFFECT_TEXT,
     createSpectatorSnapshot, sanitizeSpectatorSnapshot, fitDeckToRules, poolFor, isClassCard,
@@ -67,14 +68,15 @@ try {
             payload: { attackerIndex, attackerInstanceId: attackerId, targetIsLeader: !targetId, targetIndex, targetInstanceId: targetId },
         }));
     };
-    const evolve = (s, instanceId, useSep = false, targetId) => resolveAll(gameReducer(s, {
-        type: 'EVOLVE', playerId: 'p1', payload: { followerIndex: s.players.p1.board.findIndex(c => c?.instanceId === instanceId), useSep, targetId },
+    const evolve = (s, instanceId, useSep = false, targetId, choice) => resolveAll(gameReducer(s, {
+        type: 'EVOLVE', playerId: 'p1', payload: { followerIndex: s.players.p1.board.findIndex(c => c?.instanceId === instanceId), useSep, targetId, choice },
     }));
     const effects = s => (s.players.p1.leaderEffects ?? []).map(e => e.id);
     let s, h;
 
     // ===== 0. 定義・絵 =====
-    const IDS = ['c_soushippu', 'c_masasan', 'c_yuri_nt', 'TOKEN_SHINANAIYO', 's_shindara', 's_genei_jin', 'c_jinrai', 'c_tsukasa'];
+    const IDS = ['c_soushippu', 'c_masasan', 'c_yuri_nt', 'TOKEN_SHINANAIYO', 's_shindara', 's_genei_jin', 'c_jinrai', 'c_tsukasa',
+        'TOKEN_HURRICANE_SENDER', 'TOKEN_CHAOS_RISER', 'TOKEN_ILLUSION_RAVE', 'TOKEN_DEADLY_CIRCLE'];
     for (const id of IDS) {
         const c = getCardDefinition(id);
         assert.ok(c, `定義: ${id}`);
@@ -360,6 +362,92 @@ try {
     assert.equal(jinrai.hasBarrier, true, 'バリアが張られている');
     s = evolve(s, h.instanceId);
     assert.equal(s.players.p1.hp, 15, '進化時: 3 回復');
+
+    // ===== 8b. 手札に加わる 4 枚のスペルと、それを加えるカード =====
+    const stats = id => { const c = getCardDefinition(id); return [c.type, c.cost, getDeckLimit(id), cardClassesOf(id)]; };
+    assert.deepEqual(stats('TOKEN_HURRICANE_SENDER'), ['SPELL', 1, 0, undefined]);
+    assert.deepEqual(stats('TOKEN_CHAOS_RISER'), ['SPELL', 0, 0, undefined]);
+    assert.deepEqual(stats('TOKEN_ILLUSION_RAVE'), ['SPELL', 1, 0, undefined]);
+    assert.deepEqual(stats('TOKEN_DEADLY_CIRCLE'), ['SPELL', 4, 0, undefined]);
+    const has = (s, defId) => s.players.p1.hand.filter(c => c.defId === defId).length;
+    // ハリケーンセンダー: 1 ダメージを 3 回。バリアは 1 回目だけ防ぐ。リーダーには当たらない
+    h = handCard('TOKEN_HURRICANE_SENDER');
+    s = setup({ hand: [h], pp: 1, theirs: [boardCard('c_masasan', 'e1'), boardCard('c_yuri_nt', 'e2'), boardCard('c_mono', 'e3', { currentHealth: 2 })], mine: [boardCard('c_masasan', 'm1')] });
+    assert.equal(gameReducer(s, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: h.instanceId } }).pendingEffects.length, 3, '3 回に分ける');
+    s = play(s, h.instanceId);
+    assert.equal(theirs(s, 'e1').currentHealth, 1, '4 - 3');
+    assert.equal(theirs(s, 'e2').currentHealth, 2, 'バリアで 1 回防いで 4 - 2');
+    assert.equal(theirs(s, 'e3'), undefined);
+    assert.equal(mine(s, 'm1').currentHealth, 4, '味方には当たらない');
+    assert.equal(s.players.p2.hp, 20); assert.equal(s.players.p1.pp, 0);
+    // 続きの回は、その時に場にいる全員に当たる（途中で場に出たフォロワーにも）
+    h = handCard('TOKEN_HURRICANE_SENDER');
+    s = gameReducer(setup({ hand: [h], theirs: [boardCard('c_masasan', 'e1')] }), { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: h.instanceId } });
+    s = gameReducer(s, { type: 'RESOLVE_EFFECT', playerId: 'p1', payload: {} });
+    s = { ...s, players: { ...s.players, p2: { ...s.players.p2, board: [...s.players.p2.board, boardCard('c_masasan', 'late')] } } };
+    s = resolveAll(s);
+    assert.equal(theirs(s, 'e1').currentHealth, 1); assert.equal(theirs(s, 'late').currentHealth, 2, '後から出たフォロワーには残り 2 回');
+    // ケイオスライザー: 守護だけを破壊（バリア・隠密・オーラでも）。守護なし・破壊無効・味方の守護は残る
+    h = handCard('TOKEN_CHAOS_RISER');
+    s = play(setup({
+        hand: [h], pp: 0, mine: [boardCard('c_jinrai', 'm1')],
+        theirs: [boardCard('c_jinrai', 'w1'), boardCard('c_masasan', 'n1'), boardCard('c_jinrai', 'w2', { passiveAbilities: ['WARD', 'STEALTH', 'AURA'] }), boardCard('c_jinrai', 'imm', { immuneToEffects: true })],
+    }), h.instanceId);
+    assert.deepEqual(s.players.p2.board.filter(Boolean).map(c => c.instanceId), ['n1', 'imm']);
+    assert.equal(s.players.p2.graveyard.filter(c => ['w1', 'w2'].includes(c.instanceId)).length, 2, '破壊したカードは墓地へ');
+    assert.ok(mine(s, 'm1'), '味方の守護は残る');
+    h = handCard('TOKEN_CHAOS_RISER');
+    s = play(setup({ hand: [h], theirs: [boardCard('c_masasan', 'n1')] }), h.instanceId);
+    assert.ok(theirs(s, 'n1'), '守護がいなければ何も起きない');
+    // イリュージョンレイヴ: ランダム 1 体に 5。場が空なら何も起きない
+    h = handCard('TOKEN_ILLUSION_RAVE');
+    s = play(setup({ hand: [h], pp: 1, theirs: ['a', 'b', 'c'].map(id => boardCard('c_masasan', id, { currentHealth: 9, maxHealth: 9 })) }), h.instanceId);
+    assert.deepEqual(s.players.p2.board.map(c => c.currentHealth).sort(), [4, 9, 9]);
+    h = handCard('TOKEN_ILLUSION_RAVE');
+    s = play(setup({ hand: [h] }), h.instanceId);
+    assert.equal(s.players.p2.hp, 20); assert.equal(s.players.p1.hand.length, 0);
+    // デッドリーサークル: 隠密・オーラでも選べる。相手がいなければ使えない。味方・リーダーは選べない
+    for (const passive of ['STEALTH', 'AURA']) {
+        h = handCard('TOKEN_DEADLY_CIRCLE');
+        s = setup({ hand: [h], pp: 4, theirs: [boardCard('c_masasan', 'e1', { passiveAbilities: [passive] }), boardCard('c_mono', 'e2')] });
+        assert.deepEqual(selectCandidates(s, 'p1', selectEffectsOf(h, 'PLAY')[0]), ['e1', 'e2']);
+        s = play(s, h.instanceId, 'e1');
+        assert.equal(theirs(s, 'e1'), undefined, `${passive} でも破壊`); assert.ok(theirs(s, 'e2')); assert.equal(s.players.p1.pp, 0);
+    }
+    h = handCard('TOKEN_DEADLY_CIRCLE');
+    assert.equal(canPlayCard(setup({ hand: [h] }), 'p1', h), false, '相手のフォロワーがいなければ使えない');
+    s = setup({ hand: [h], mine: [boardCard('c_mono', 'm1')], theirs: [boardCard('c_mono', 'e1')] });
+    for (const bad of ['m1', 'OPPONENT_LEADER', undefined]) assert.equal(play(s, h.instanceId, bad).players.p1.hand.length, 1, `選べない対象: ${bad}`);
+    s.players.p2.board = [boardCard('c_masasan', 'e1', { passiveAbilities: ['STEALTH'] })];
+    assert.deepEqual(selectCandidates(s, 'p1', { type: 'DESTROY', targetType: 'SELECT_FOLLOWER' }), [], 'ほかのカードは今まで通り隠密を選べない');
+    // 双疾風: お互いの最大 PP が 10 以上の時だけ加える
+    for (const [a, b, n] of [[10, 10, 1], [10, 9, 0], [9, 10, 0]]) {
+        h = handCard('c_soushippu');
+        s = setup({ hand: [h] }); s.players.p1.maxPp = a; s.players.p2.maxPp = b;
+        assert.equal(has(play(s, h.instanceId), 'TOKEN_DEADLY_CIRCLE'), n, `最大 PP ${a}・${b}`);
+    }
+    // まささん: 超進化時だけイリュージョンレイヴ。今までの効果も残る
+    s = evolve(setup({ mine: [boardCard('c_masasan', 'm1')] }), 'm1', true);
+    assert.equal(has(s, 'TOKEN_ILLUSION_RAVE'), 1); assert.equal(s.players.p1.hp, 15); assert.ok(effects(s).includes('follower_face_double'));
+    s = evolve(setup({ mine: [boardCard('c_masasan', 'm1')] }), 'm1', false);
+    assert.equal(has(s, 'TOKEN_ILLUSION_RAVE'), 0);
+    // ユウリ-NT: 超進化で 1 つ選ぶ。進化時の効果も働く。番号が無い・範囲外なら進化ごと無かった事に。ふつうの進化では選ばない
+    for (const [choice, id, other] of [[1, 'TOKEN_HURRICANE_SENDER', 'TOKEN_CHAOS_RISER'], [2, 'TOKEN_CHAOS_RISER', 'TOKEN_HURRICANE_SENDER']]) {
+        s = evolve(setup({ mine: [boardCard('c_yuri_nt', 'm1')], theirs: [boardCard('c_masasan', 'e1')] }), 'm1', true, 'e1', choice);
+        assert.equal(has(s, id), 1); assert.equal(has(s, other), 0);
+        assert.equal(theirs(s, 'e1').currentHealth, 2); assert.equal(s.players.p1.hp, 19); assert.equal(s.players.p1.sep, 1);
+    }
+    for (const bad of [undefined, null, 0, 3, 1.5, '1']) {
+        s = evolve(setup({ mine: [boardCard('c_yuri_nt', 'm1')] }), 'm1', true, undefined, bad);
+        assert.equal(mine(s, 'm1').hasEvolved, false, `正しくない番号: ${bad}`); assert.equal(s.players.p1.sep, 2);
+    }
+    s = evolve(setup({ mine: [boardCard('c_yuri_nt', 'm1')] }), 'm1', false, undefined, null);
+    assert.equal(mine(s, 'm1').hasEvolved, true); assert.equal(s.players.p1.hand.length, 0);
+    s = evolve(setup({ mine: [boardCard('c_yuri_nt', 'm1')] }), 'm1', false, undefined, 1);
+    assert.equal(mine(s, 'm1').hasEvolved, false, 'ふつうの進化に番号は付けられない');
+    // 数値の変更
+    assert.deepEqual(stat('c_yuri'), [5, 3, 4]);
+    assert.match(getCardDefinition('c_yoruka').description, /ネクロマンス 7：/);
 
     // ===== 9. 通信・観戦: 新しい状態は JSON で崩れず、観戦の写しにも乗る =====
     h = handCard('s_genei_jin');

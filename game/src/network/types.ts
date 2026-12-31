@@ -13,7 +13,8 @@ import type { LeaderFrameId } from '../core/leaderFrames';
 // 8: 道連れの鬼火に墓地+1効果を追加
 // 9: 悠霞のスタッツを 1/6 → 1/5 に変更
 // 10: スペル「幻影の陣」に、相手のフォロワーすべてへの2ダメージを追加
-export const PROTOCOL_VERSION = 10;
+// 11: 新カード 4 枚（ハリケーンセンダー等）・超進化時の選択（EVOLVE の choice）・双疾風/まささん/ユウリ-NT の効果追加・yoRuka のネクロマンス 7・ユウリ 3/4
+export const PROTOCOL_VERSION = 11;
 
 // Protocol Types
 export type NetworkMessage =

@@ -39,6 +39,12 @@ export function cpuPlayChoice(card: Card, self: Player, enemy: Player): number |
     return self.deck.length < 4 || (!crowded && self.board.filter(Boolean).length <= 2 && self.hp > 6) ? 2 : 1;
 }
 
+/** 超進化時に 1 つ選ぶ効果の、CPU の選び方（ユウリ-NT）: 相手に守護がいればケイオスライザー、いなければハリケーンセンダー */
+export function cpuEvolveChoice(card: Card, useSep: boolean, enemy: Player): number | undefined {
+    if (!useSep || !card.superEvolveChoices) return;
+    return enemy.board.some(c => c && !c.immuneToEffects && c.passiveAbilities?.includes('WARD')) ? 2 : 1;
+}
+
 // カードリストで効果が決まった8枚。夢の残り火・道連れの鬼火も専用絵を使用。
 export const APPROVED_CARDS: Card[] = [
     {

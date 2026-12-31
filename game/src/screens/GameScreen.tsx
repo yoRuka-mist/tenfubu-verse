@@ -1,5 +1,5 @@
 import { PlayChoice } from '../components/PlayChoice';
-import { cpuPlayChoice } from '../core/cardsApproved';
+import { cpuEvolveChoice, cpuPlayChoice } from '../core/cardsApproved';
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { renderEffectText, KeywordNotes } from '../components/EffectText';
 import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, defIdOf, multiSelectEffectOf, ENEMY_LEADER_TARGET_ID, SELECT_TARGET_TYPES, canPlayCard, selectEffectsOf, selectCandidates, slottedSelectEffectsOf, type DeckList } from '../core/engine';
@@ -4161,6 +4161,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         useSep?: boolean;
         allowedTargetPlayerId?: string; // Validated target side
         allowLeader?: boolean; // SELECT_ENEMY_OR_LEADER: 相手リーダーも選べる
+        ignoreHidden?: boolean; // 隠密・オーラを持つ相手も選べる（デッドリーサークル）
         excludeInstanceId?: string; // For SELECT_OTHER_ALLY_FOLLOWER - exclude source card from valid targets
         multi?: MultiSelection; // 対象を複数選ぶ効果: 選んだ順・数の範囲
         steps?: AbilityEffect[]; // targetSlot 方式: 段階ごとに対象を選ぶ効果（味方→相手 等）
@@ -6434,6 +6435,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         useSep: boolean;
         targetId?: string;
         targetIds?: string[];
+        choice?: number; // 超進化時に選んだ効果（1 から）
         isRemote?: boolean;
         sourcePlayerId?: string;
     } | null>(null);
@@ -6528,7 +6530,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // Handle Evolve with Animation
     // CRITICAL: Use instanceId to ensure animation and processing target the same card
-    const handleEvolveWithAnimation = (visualIndex: number, useSep: boolean, targetId?: string, instanceId?: string, targetIds?: string[]) => {
+    // 超進化時に 1 つ選ぶ効果（ユウリ-NT）: 選ぶまで進化を始めない。キャンセルなら進化しない
+    const [evolveChoice, setEvolveChoice] = useState<{ instanceId: string; targetId?: string; targetIds?: string[] } | null>(null);
+    const evolveChoiceCard = evolveChoice && player.board.find(card => card?.instanceId === evolveChoice.instanceId && !card.hasEvolved);
+    useEffect(() => {
+        if (gameState.activePlayerId !== currentPlayerId || gameState.winnerId || !evolveChoiceCard) setEvolveChoice(null);
+    }, [gameState.activePlayerId, currentPlayerId, gameState.winnerId, evolveChoiceCard]);
+
+    const handleEvolveWithAnimation = (visualIndex: number, useSep: boolean, targetId?: string, instanceId?: string, targetIds?: string[], choice?: number) => {
         if (isSpectator) return; // 観戦者は操作しない
         if (evolveAnimationRef.current) return;
         if (isAwaitingEcho()) return;
@@ -6545,6 +6554,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // Already evolved cards cannot evolve or super-evolve again
         if (card.hasEvolved) {
             console.log('[GameScreen] Cannot evolve: card already evolved');
+            return;
+        }
+
+        if (useSep && card.superEvolveChoices && !choice) {
+            setEvolveChoice({ instanceId: card.instanceId, targetId, targetIds });
             return;
         }
 
@@ -6583,6 +6597,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             useSep,
             targetId,
             targetIds,
+            choice,
             sourcePlayerId: currentPlayerId
         });
         playSE('fon.mp3', 0.7); // Evolve sound
@@ -6623,7 +6638,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     sendBattleAction({
                         type: 'EVOLVE',
                         playerId: executePlayerId,
-                        payload: { followerIndex, useSep: currentAnim.useSep, targetId: currentAnim.targetId, targetIds: currentAnim.targetIds },
+                        payload: { followerIndex, useSep: currentAnim.useSep, targetId: currentAnim.targetId, targetIds: currentAnim.targetIds, choice: currentAnim.choice },
                     });
                 }
             }
@@ -6682,6 +6697,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             sourceInstanceId: card.instanceId,
             allowedTargetPlayerId,
             allowLeader,
+            ignoreHidden: fanfareEffects.some(e => e.ignoreHidden),
             multi: multiSelectionFor(card, 'PLAY'),
         };
     };
@@ -6765,6 +6781,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         const hasValidTargets = allowLeader || targetBoard.some(c =>
             c && (
                 allowedTargetPlayerId === currentPlayerId || // Own units are usually always valid
+                firstEffect?.ignoreHidden ||
                 (!c.passiveAbilities?.includes('STEALTH') && !c.passiveAbilities?.includes('AURA')) // STEALTH and AURA prevent targeting
             )
         );
@@ -7054,7 +7071,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }
         const targetId = allowedTargetPlayerId ?? opponentPlayerId;
         const hasTarget = Boolean(targetingState.allowLeader) || gameState.players[targetId].board.some(card => card &&
-            card.instanceId !== excludeInstanceId && (targetId === currentPlayerId ||
+            card.instanceId !== excludeInstanceId && (targetId === currentPlayerId || targetingState.ignoreHidden ||
                 (!card.passiveAbilities?.includes('STEALTH') && !card.passiveAbilities?.includes('AURA'))));
         if (!gameState.winnerId && hasTarget && (!sourceInstanceId || sourceCards.some(card => card?.instanceId === sourceInstanceId))) return;
         setTargetingState(null);
@@ -7472,6 +7489,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 const needsAllyOnly = (card: any): boolean => {
                     const effects = fanfareEffectsOf(card);
                     return card.type === 'SPELL' && effects.some(isAllyOnlyEffect) && effects.every((e: any) => isAllyOnlyEffect(e) || e.type === 'DRAW');
+                };
+                // 守護を持つ相手を破壊するだけのスペル（ケイオスライザー）は、相手に守護がいない時に出さない
+                const wardDestroyOnly = (card: any): boolean => {
+                    const effects = fanfareEffectsOf(card);
+                    return card.type === 'SPELL' && effects.length > 0 && effects.every((e: any) => e.type === 'DESTROY' && e.conditions?.passive === 'WARD');
                 };
                 // 味方の対象: 手札に戻すなら出し直して得をする安いファンファーレ持ち、強化・守護・ナックラー化なら一番大きい味方
                 const pickAllyTarget = (card: any, state: any): string | undefined => {
@@ -7896,6 +7918,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     sourcePlayerId: opponentPlayerId,
                                     targetId: action.payload.targetId,
                                     targetIds: action.payload.targetIds,
+                                    choice: action.payload.choice,
                                 });
                                 // 進化演出（約5.2秒）＋複数効果解決が余裕で終わるよう上限を長めに取る
                                 actionSettled = await waitForIdle(800, 120);
@@ -7971,6 +7994,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     let playable = aiHand
                         .map((c, i) => ({ ...c, originalIndex: i }))
                         .filter(c => canPlayCard(state, opponentPlayerId, c))
+                        .filter(c => !(wardDestroyOnly(c) && !gameStateRef.current.players[currentPlayerId].board.some(e => e?.passiveAbilities?.includes('WARD'))))
                         .filter(c => !(needsAllyOnly(c) && aiBoard.length === 0)) // 味方がいないと空振りするスペルは出さない
                         .filter(c => defIdOf(c) !== 's_final_cannon' || state.players[currentPlayerId].hp > 5) // 相手体力5以下では回復・浪費になるため出さない
                         .filter(c => {
@@ -8165,6 +8189,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 const cardRect = opponentBoardRefs.current[target.i]?.getBoundingClientRect();
                                 // 進化時の対象は、効果ごとの側（相手・味方・他の味方）の候補から選ぶ（エンジンの検証と同じ候補）。複数選ぶ効果は良さそうな順
                                 const { targetId, targetIds } = pickCpuTargets(gameStateRef.current, opponentPlayerId, target.c!, useSuper ? 'SUPER_EVOLVE' : 'EVOLVE', { best: isLegacyHard });
+                                const choice = cpuEvolveChoice(target.c!, useSuper, gameStateRef.current.players[currentPlayerId]);
 
                                 if (cardRect) {
                                     setEvolveAnimation({
@@ -8177,7 +8202,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         followerIndex: target.i,
                                         sourcePlayerId: opponentPlayerId,
                                         targetId: targetId,
-                                        targetIds
+                                        targetIds,
+                                        choice
                                     });
 
                                     await waitForIdle(800);
@@ -8189,7 +8215,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             followerIndex: target.i,
                                             useSep: useSuper,
                                             targetId: targetId,
-                                            targetIds
+                                            targetIds,
+                                            choice
                                         }
                                     });
                                     await waitForIdle(400);
@@ -8934,7 +8961,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 const hasValidTargets = needsEnemyLeaderTarget || targetBoard.some(c => {
                                     if (!c) return false;
                                     // For enemy targets, check STEALTH and AURA
-                                    if (allowedTargetPlayerId !== currentPlayerId) {
+                                    if (allowedTargetPlayerId !== currentPlayerId && !fanfareEffects.some(e => e.ignoreHidden)) {
                                         if ((c as any).passiveAbilities?.includes('STEALTH')) {
                                             return false;
                                         }
@@ -9367,7 +9394,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 // Check STEALTH and AURA (Cannot target opponent followers with Stealth or Aura)
                 // AURA: 相手のカード効果で選べない
                 // STEALTH: 相手から攻撃対象に選べない＆相手のカード効果で選べない
-                if (targetPlayerId !== currentPlayerId) {
+                if (targetPlayerId !== currentPlayerId && !targetingState.ignoreHidden) {
                     const abilities = (targetValues as any).passiveAbilities || [];
                     if (abilities.includes('STEALTH')) {
                         console.log("Cannot target unit with STEALTH");
@@ -10200,6 +10227,16 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         const index = playerRef.current.hand.findIndex(card => card.instanceId === playChoice.id);
                         if (index >= 0 && playerRef.current.pp >= choiceCard.cost)
                             handlePlayCard(index, playChoice.x, playChoice.y, choice);
+                    }} />
+            )}
+            {evolveChoice && evolveChoiceCard && gameState.activePlayerId === currentPlayerId && !gameState.winnerId && (
+                <PlayChoice card={evolveChoiceCard} choices={evolveChoiceCard.superEvolveChoices} occupied={player.board.filter(Boolean).length}
+                    cancel={() => setEvolveChoice(null)}
+                    choose={choice => {
+                        setEvolveChoice(null);
+                        const { instanceId, targetId, targetIds } = evolveChoice;
+                        const visual = visualPlayerBoardRef.current.findIndex((c: any) => c?.instanceId === instanceId);
+                        handleEvolveWithAnimation(visual, true, targetId, instanceId, targetIds, choice);
                     }} />
             )}
             {/* Battle Intro Animation */}
@@ -11050,8 +11087,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             top: 0,
                                             transform: `translateX(calc(-50% + ${offsetX}px))`,
                                             transition: 'transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1), left 0.4s ease',
-                                            border: (targetingState && c && targetingState.allowedTargetPlayerId === opponentPlayerId && !c.passiveAbilities?.includes('STEALTH') && !c.passiveAbilities?.includes('AURA')) ? '2px solid #f56565' : 'none',
-                                            boxShadow: (targetingState && c && targetingState.allowedTargetPlayerId === opponentPlayerId && !c.passiveAbilities?.includes('STEALTH') && !c.passiveAbilities?.includes('AURA')) ? '0 0 15px #f56565' : 'none',
+                                            border: (targetingState && c && targetingState.allowedTargetPlayerId === opponentPlayerId && (targetingState.ignoreHidden || (!c.passiveAbilities?.includes('STEALTH') && !c.passiveAbilities?.includes('AURA')))) ? '2px solid #f56565' : 'none',
+                                            boxShadow: (targetingState && c && targetingState.allowedTargetPlayerId === opponentPlayerId && (targetingState.ignoreHidden || (!c.passiveAbilities?.includes('STEALTH') && !c.passiveAbilities?.includes('AURA')))) ? '0 0 15px #f56565' : 'none',
                                             borderRadius: 8,
                                             cursor: targetingState ? 'crosshair' : 'default',
                                             width: CARD_WIDTH * scale,

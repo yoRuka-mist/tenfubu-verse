@@ -16,12 +16,18 @@ const art = (file: string, follower = true): Pick<Card, 'imageUrl' | 'evolvedIma
 export const GENEI_CARDS: Card[] = [
     {
         id: 'c_soushippu', name: '双疾風', cost: 6, type: 'FOLLOWER', attack: 4, health: 2,
-        description: '[疾走]\nファンファーレ：相手のフォロワーすべてに3ダメージ。\n超進化時：自分のリーダーの体力の最大値を10にする。自分のリーダーの体力を10にする。自分のリーダーは、「自分のリーダーがダメージを受けるとき、3以上のダメージはすべて3になる。」を得る。',
+        description: '[疾走]\nファンファーレ：相手のフォロワーすべてに3ダメージ。お互いの最大PPが10以上なら、「デッドリーサークル」を1枚手札に加える。\n超進化時：自分のリーダーの体力の最大値を10にする。自分のリーダーの体力を10にする。自分のリーダーは、「自分のリーダーがダメージを受けるとき、3以上のダメージはすべて3になる。」を得る。',
         ...art('soushippu'),
+        relatedCards: ['TOKEN_DEADLY_CIRCLE'],
         passiveAbilities: ['STORM'],
         attackEffectType: 'SLASH',
         triggers: [
-            { trigger: 'FANFARE', effects: [{ type: 'AOE_DAMAGE', value: 3, targetType: 'ALL_FOLLOWERS' }] },
+            {
+                trigger: 'FANFARE', effects: [
+                    { type: 'AOE_DAMAGE', value: 3, targetType: 'ALL_FOLLOWERS' },
+                    { type: 'GENERATE_CARD', targetCardId: 'TOKEN_DEADLY_CIRCLE', conditions: { bothMaxPpAtLeast: 10 } }
+                ]
+            },
             {
                 trigger: 'SUPER_EVOLVE', effects: [
                     { type: 'SET_MAX_HP', value: 10, targetType: 'SELF' },
@@ -33,11 +39,11 @@ export const GENEI_CARDS: Card[] = [
     },
     {
         id: 'c_masasan', name: 'まささん', cost: 8, type: 'FOLLOWER', attack: 4, health: 4,
-        description: '[突進]\nファンファーレ：「死ぬなよ～！」を手札に加える。「ユウリ-NT」を1枚場に出す。\n超進化時：自分のリーダーは5ダメージ受ける。自分のリーダーは「自分のフォロワーが相手のリーダーにダメージを与えるとき、そのダメージを2倍にする。」を得る。',
+        description: '[突進]\nファンファーレ：「死ぬなよ～！」を手札に加える。「ユウリ-NT」を1枚場に出す。\n超進化時：自分のリーダーは5ダメージ受ける。自分のリーダーは「自分のフォロワーが相手のリーダーにダメージを与えるとき、そのダメージを2倍にする。」を得る。「イリュージョンレイヴ」を1枚手札に加える。',
         ...art('masasan'),
         passiveAbilities: ['RUSH'],
         attackEffectType: 'FIRE',
-        relatedCards: ['TOKEN_SHINANAIYO', 'c_yuri_nt'],
+        relatedCards: ['TOKEN_SHINANAIYO', 'c_yuri_nt', 'TOKEN_ILLUSION_RAVE'],
         triggers: [
             {
                 trigger: 'FANFARE', effects: [
@@ -48,15 +54,21 @@ export const GENEI_CARDS: Card[] = [
             {
                 trigger: 'SUPER_EVOLVE', effects: [
                     { type: 'DAMAGE', value: 5, targetType: 'SELF' },
-                    { type: 'GRANT_LEADER_EFFECT', conditions: { effectId: 'follower_face_double' } }
+                    { type: 'GRANT_LEADER_EFFECT', conditions: { effectId: 'follower_face_double' } },
+                    { type: 'GENERATE_CARD', targetCardId: 'TOKEN_ILLUSION_RAVE' }
                 ]
             }
         ]
     },
     {
         id: 'c_yuri_nt', name: 'ユウリ-NT', character: 'ユウリ', cost: 4, type: 'FOLLOWER', attack: 3, health: 4,
-        description: '[突進][守護][バリア]\nファンファーレ：相手のフォロワー1体に2ダメージ。自分のリーダーに1ダメージ。\n進化時：相手のフォロワー1体に2ダメージ。自分のリーダーに1ダメージ。このフォロワーがダメージを受ける時、受けるダメージは最大で3になる。',
+        description: '[突進][守護][バリア]\nファンファーレ：相手のフォロワー1体に2ダメージ。自分のリーダーに1ダメージ。\n進化時：相手のフォロワー1体に2ダメージ。自分のリーダーに1ダメージ。このフォロワーがダメージを受ける時、受けるダメージは最大で3になる。\n超進化時：次のうちどちらか1つを選ぶ。\n①「ハリケーンセンダー」を1枚手札に加える。\n②「ケイオスライザー」を1枚手札に加える。',
         ...art('yuri_nt'),
+        relatedCards: ['TOKEN_HURRICANE_SENDER', 'TOKEN_CHAOS_RISER'],
+        superEvolveChoices: [
+            { text: '「ハリケーンセンダー」を1枚手札に加える。', effects: [{ type: 'GENERATE_CARD', targetCardId: 'TOKEN_HURRICANE_SENDER' }] },
+            { text: '「ケイオスライザー」を1枚手札に加える。', effects: [{ type: 'GENERATE_CARD', targetCardId: 'TOKEN_CHAOS_RISER' }] }
+        ],
         passiveAbilities: ['RUSH', 'WARD', 'BARRIER'],
         attackEffectType: 'WATER',
         triggers: [
@@ -81,6 +93,39 @@ export const GENEI_CARDS: Card[] = [
         description: '自分の場にあるすべてのフォロワーは、「体力が0になるとき、1度だけ体力1で耐える。」を得る。',
         ...art('shinanaiyo', false),
         triggers: [{ trigger: 'FANFARE', effects: [{ type: 'GRANT_PASSIVE', targetPassive: 'GUTS_ONCE', targetType: 'ALL_FOLLOWERS' }] }]
+    },
+    // ユウリ-NT・まささん・双疾風が手札に加える（デッキには入れられない）
+    {
+        id: 'TOKEN_HURRICANE_SENDER', name: 'ハリケーンセンダー', cost: 1, type: 'SPELL',
+        description: '相手のフォロワーすべてに1ダメージ。これを3回行う。',
+        ...art('hurricane_sender', false),
+        attackEffectType: 'SLASH',
+        triggers: [{
+            trigger: 'FANFARE',
+            // 1 回ごとに場を見直す（途中のラストワードで出たフォロワーにも、残りの回が当たる）
+            effects: Array.from({ length: 3 }, () => ({ type: 'AOE_DAMAGE' as const, value: 1, targetType: 'ALL_FOLLOWERS' as const, liveTargets: true }))
+        }]
+    },
+    {
+        id: 'TOKEN_CHAOS_RISER', name: 'ケイオスライザー', cost: 0, type: 'SPELL',
+        description: '相手の[守護]を持つフォロワーすべてを破壊する。',
+        ...art('chaos_riser', false),
+        attackEffectType: 'SLASH',
+        triggers: [{ trigger: 'FANFARE', effects: [{ type: 'DESTROY', targetType: 'ALL_FOLLOWERS', conditions: { passive: 'WARD' } }] }]
+    },
+    {
+        id: 'TOKEN_ILLUSION_RAVE', name: 'イリュージョンレイヴ', cost: 1, type: 'SPELL',
+        description: '相手のランダムなフォロワー1体に5ダメージ。',
+        ...art('illusion_rave', false),
+        attackEffectType: 'SLASH',
+        triggers: [{ trigger: 'FANFARE', effects: [{ type: 'RANDOM_DAMAGE', value: 5, value2: 1, targetType: 'OPPONENT' }] }]
+    },
+    {
+        id: 'TOKEN_DEADLY_CIRCLE', name: 'デッドリーサークル', cost: 4, type: 'SPELL',
+        description: 'このカードは、相手の[隠密][オーラ]を持つフォロワーでも選択することが可能。\n相手のフォロワー1体を選び、破壊する。',
+        ...art('deadly_circle', false),
+        attackEffectType: 'SLASH',
+        triggers: [{ trigger: 'FANFARE', effects: [{ type: 'DESTROY', targetType: 'SELECT_FOLLOWER', requireTarget: true, ignoreHidden: true }] }]
     },
     {
         id: 's_shindara', name: '死んだらごめん。', cost: 1, type: 'SPELL',

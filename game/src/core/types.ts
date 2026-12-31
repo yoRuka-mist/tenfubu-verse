@@ -56,6 +56,10 @@ export interface AbilityEffect {
     requireTarget?: boolean;
     /** PLAY_CARD.targetIds の何番目を使うか（未指定時は従来通り targetIds[0]） */
     targetSlot?: number;
+    /** SELECT_FOLLOWER: 隠密・オーラを持つ相手のフォロワーも選べる */
+    ignoreHidden?: boolean;
+    /** AOE_DAMAGE: 対象を並べた時に決めず、解決する時に場にいる全員に当てる（同じ効果を続けて行うカード用） */
+    liveTargets?: boolean;
 }
 
 export interface TriggerDefinition {
@@ -83,6 +87,8 @@ export interface Card {
     tags?: string[]; // e.g. 'Knuckler'
 
     playChoices?: { text: string; effects: AbilityEffect[] }[];
+    /** 超進化時に 1 つ選ぶ効果（EVOLVE の payload.choice で 1 から数えた番号を送る）。対象を選ぶ効果（SELECT_*）は入れられない */
+    superEvolveChoices?: { text: string; effects: AbilityEffect[] }[];
     rally?: { allies: number; attack: number; health: number }[];
     immuneOnSuperEvolve?: boolean;
 
@@ -215,7 +221,7 @@ export type GameAction =
     | { type: 'START_GAME' }
     | { type: 'PLAY_CARD'; playerId: string; payload: { cardIndex: number; choice?: number; targetId?: string; targetIds?: string[]; instanceId?: string } }
     | { type: 'ATTACK'; playerId: string; payload: { attackerIndex: number; targetIndex: number; targetIsLeader: boolean; attackerInstanceId?: string; targetInstanceId?: string } }
-    | { type: 'EVOLVE'; playerId: string; payload: { followerIndex: number; targetId?: string; targetIds?: string[]; useSep?: boolean } }
+    | { type: 'EVOLVE'; playerId: string; payload: { followerIndex: number; targetId?: string; targetIds?: string[]; useSep?: boolean; choice?: number } }
     | { type: 'RESOLVE_EFFECT'; playerId: string; payload: { targetId?: string } }
     | { type: 'END_TURN'; playerId: string }
     | { type: 'CONCEDE'; playerId: string }

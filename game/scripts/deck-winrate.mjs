@@ -102,7 +102,7 @@ function moves(state) {
         if (!card) return;
         if (!card.hasEvolved) for (const useSep of [false, true]) {
             if (!(useSep ? E.canSuperEvolve : E.canEvolve)(a, state.turnCount, first)) continue;
-            for (const t of choices(state, me, card, useSep ? 'SUPER_EVOLVE' : 'EVOLVE')) out.push({ type: 'EVOLVE', playerId: me, payload: { followerIndex: i, useSep, ...t } });
+            for (const t of choices(state, me, card, useSep ? 'SUPER_EVOLVE' : 'EVOLVE')) for (const choice of (useSep && card.superEvolveChoices?.map((_, n) => n + 1)) || [undefined]) out.push({ type: 'EVOLVE', playerId: me, payload: { followerIndex: i, useSep, choice, ...t } });
         }
         if (!card.canAttack) return;
         const needsWard = ward && !(card.hadStealth || has(card, 'STEALTH'));

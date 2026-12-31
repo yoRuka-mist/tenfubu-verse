@@ -37,7 +37,7 @@ const stats = {
     meteorLeader: 0, meteorFollower: 0, jointTraining: 0, michizurePlayed: 0, tenmuhoPlayed: 0, statFxCount: 0,
 };
 const geneiPlayed = new Set();
-const geneiIds = ['c_soushippu', 'c_masasan', 'c_yuri_nt', 'TOKEN_SHINANAIYO', 's_shindara', 's_genei_jin', 'c_jinrai', 'c_tsukasa'];
+const geneiIds = ['c_soushippu', 'c_masasan', 'c_yuri_nt', 'TOKEN_SHINANAIYO', 'TOKEN_HURRICANE_SENDER', 'TOKEN_CHAOS_RISER', 'TOKEN_ILLUSION_RAVE', 'TOKEN_DEADLY_CIRCLE', 's_shindara', 's_genei_jin', 'c_jinrai', 'c_tsukasa'];
 // 決着した試合を数える（山札切れは理由も確かめる: 負けた側は本当に山札が 0 枚）
 function finish(state) {
     if (state.winReason === 'DECK_OUT') {
@@ -59,7 +59,7 @@ function targets(player, other, card, trigger, allowMissing) {
     const board = enemy ? other.board : player.board;
     const ids = board.filter(target => target &&
         (selected.targetType !== 'SELECT_OTHER_ALLY_FOLLOWER' || target.instanceId !== card.instanceId) &&
-        (!enemy || !target.passiveAbilities?.some(passive => passive === 'STEALTH' || passive === 'AURA')))
+        (!enemy || selected.ignoreHidden || !target.passiveAbilities?.some(passive => passive === 'STEALTH' || passive === 'AURA')))
         .map(target => target.instanceId);
     if (selected.targetType === 'SELECT_ENEMY_OR_LEADER') ids.push('OPPONENT_LEADER');
     return ids.length || !allowMissing ? ids : [undefined];
@@ -101,7 +101,9 @@ function legalMoves(state) {
             for (const useSep of [false, true]) {
                 if (!canPlayerEvolve(player, state.turnCount, player.id === state.firstPlayerId, useSep)) continue;
                 for (const targetId of targets(player, other, card, useSep ? 'SUPER_EVOLVE' : 'EVOLVE', true)) {
-                    moves.push({ type: 'EVOLVE', playerId: player.id, payload: { followerIndex: attackerIndex, useSep, targetId } });
+                    for (const choice of (useSep && card.superEvolveChoices?.map((_, i) => i + 1)) || [undefined]) {
+                        moves.push({ type: 'EVOLVE', playerId: player.id, payload: { followerIndex: attackerIndex, useSep, targetId, choice } });
+                    }
                 }
             }
         }

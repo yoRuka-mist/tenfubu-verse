@@ -42,17 +42,20 @@ try {
         return s;
     };
 
-    // 墓地 9 枚: yoRuka が倒れて 10 枚 → ネクロマンス 8 で 2 枚残り、yoRuka が場に戻る
+    // 墓地 9 枚: yoRuka が倒れて 10 枚 → ネクロマンス 7 で 3 枚残り、yoRuka が場に戻る
     const ok = run(9);
     const revived = ok.players.p2.board.filter(c => c && c.id === 'c_yoruka');
     assert.equal(revived.length, 1, 'ネクロマンスで yoRuka が場に戻ること');
     assert.notEqual(revived[0].instanceId, 'yoruka_1', '戻ったのは新しい yoRuka');
-    assert.equal(ok.players.p2.graveyard.length, 2, '墓地は 9 + 1 - 8 = 2 枚');
+    assert.equal(ok.players.p2.graveyard.length, 3, '墓地は 9 + 1 - 7 = 3 枚');
 
-    // 墓地 6 枚: 倒れて 7 枚 < 8 → 復活しない
-    const ng = run(6);
+    // 墓地 6 枚: 倒れてちょうど 7 枚 → 復活する
+    assert.equal(run(6).players.p2.board.filter(c => c && c.id === 'c_yoruka').length, 1, 'ちょうど 7 枚で戻る');
+
+    // 墓地 5 枚: 倒れて 6 枚 < 7 → 復活しない
+    const ng = run(5);
     assert.equal(ng.players.p2.board.filter(c => c && c.id === 'c_yoruka').length, 0, '墓地が足りない時は戻らない');
-    assert.equal(ng.players.p2.graveyard.length, 7);
+    assert.equal(ng.players.p2.graveyard.length, 6);
 } finally {
     console.log = quiet;
 }

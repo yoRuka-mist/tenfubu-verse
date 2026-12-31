@@ -44,6 +44,7 @@ export type PlannedAction =
         useSep: boolean;
         targetId?: string;
         targetIds?: string[];
+        choice?: number;
     }
     | {
         type: 'ATTACK';
@@ -292,7 +293,7 @@ export function resolvePlannedAction(
         return {
             type: 'EVOLVE',
             playerId: selfId,
-            payload: { followerIndex, useSep: move.useSep, targetId, targetIds },
+            payload: { followerIndex, useSep: move.useSep, targetId, targetIds, choice: move.choice },
         };
     }
     const realAttackerId = mapId(idMap, move.attackerInstanceId)!;
@@ -349,7 +350,7 @@ function toEngineAction(state: GameState, me: 'p1' | 'p2', move: PlannedAction):
         return {
             type: 'EVOLVE',
             playerId: me,
-            payload: { followerIndex, useSep: move.useSep, targetId: move.targetId, targetIds: move.targetIds },
+            payload: { followerIndex, useSep: move.useSep, targetId: move.targetId, targetIds: move.targetIds, choice: move.choice },
         };
     }
     const ai = self.board.findIndex(c => c?.instanceId === move.attackerInstanceId);
@@ -534,7 +535,7 @@ function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false, 
 
     // 進化権・超進化権の温存価値（逓減テーブル＋バニラ純増超え。1枚につき1カテゴリのみ数え、場も重み付けしてプレイ崖を防止）
     const isSuperPayoff = (c: Card | BoardCard): boolean =>
-        !!c.immuneOnSuperEvolve || !!c.triggers?.some(t => t.trigger === 'SUPER_EVOLVE');
+        !!c.immuneOnSuperEvolve || !!c.superEvolveChoices || !!c.triggers?.some(t => t.trigger === 'SUPER_EVOLVE');
     const isEvolvePayoff = (c: Card | BoardCard): boolean =>
         !isSuperPayoff(c) && !!c.triggers?.some(t => t.trigger === 'EVOLVE');
     const boardWeight = afterEndTurn ? 0.5 : 1.0;
@@ -727,18 +728,22 @@ function generateLegalMoves(state: GameState, me: 'p1' | 'p2'): SearchMove[] {
                 for (const t of targetOptions(state, me, card, kind)) {
                     const chosen = t.targetIds ?? (t.targetId ? [t.targetId] : []);
                     if (!isValidEvolveTargets(state, me, card, useSep, chosen)) continue;
-                    out.push({
-                        actions: [{
-                            type: 'EVOLVE',
-                            followerIndex: i,
-                            followerInstanceId: card.instanceId,
-                            followerDefId: defIdOf(card) ?? card.id,
-                            useSep,
-                            targetId: t.targetId,
-                            targetIds: t.targetIds,
-                        }],
-                        category: 'EVOLVE',
-                    });
+                    const evolveChoices = useSep && card.superEvolveChoices ? card.superEvolveChoices.map((_, n) => n + 1) : [undefined];
+                    for (const choice of evolveChoices) {
+                        out.push({
+                            actions: [{
+                                type: 'EVOLVE',
+                                followerIndex: i,
+                                followerInstanceId: card.instanceId,
+                                followerDefId: defIdOf(card) ?? card.id,
+                                useSep,
+                                targetId: t.targetId,
+                                targetIds: t.targetIds,
+                                choice,
+                            }],
+                            category: 'EVOLVE',
+                        });
+                    }
                 }
             }
         }

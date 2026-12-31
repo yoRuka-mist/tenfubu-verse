@@ -6,12 +6,12 @@ import { build } from 'esbuild';
 
 const bundle = await build({
     stdin: {
-        contents: "export * from './src/core/engine.ts'; export * from './src/core/multiTarget.ts'; export * from './src/core/cardsTest.ts';",
+        contents: "export * from './src/core/engine.ts'; export * from './src/core/multiTarget.ts'; export * from './src/core/cardsTest.ts'; export { cpuEvolveChoice } from './src/core/cardsApproved.ts';",
         resolveDir: fileURLToPath(new URL('..', import.meta.url)),
     },
     bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
 });
-const { gameReducer, getCardDefinition, initializeGame, MOCK_CARDS, TEST_MULTI_CARDS, pickCpuTargets, allyEnemyDestroyTradeValue, selectEffectsOf, canPlayCard } = await import(
+const { gameReducer, getCardDefinition, initializeGame, MOCK_CARDS, TEST_MULTI_CARDS, pickCpuTargets, allyEnemyDestroyTradeValue, selectEffectsOf, canPlayCard, cpuEvolveChoice } = await import(
     'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
 const quiet = console.log, warn = console.warn;
@@ -60,7 +60,7 @@ try {
                         const self = { ...unit(def.id, 'cpu_self'), passiveAbilities: [...(def.passiveAbilities ?? [])] };
                         s = setup(theirs, [self, ...mine]);
                         const picked = pickCpuTargets(s, 'p2', self, kind, { best });
-                        s = gameReducer(s, { type: 'EVOLVE', playerId: 'p2', payload: { followerIndex: 0, useSep: kind === 'SUPER_EVOLVE', ...picked } });
+                        s = gameReducer(s, { type: 'EVOLVE', playerId: 'p2', payload: { followerIndex: 0, useSep: kind === 'SUPER_EVOLVE', ...picked, choice: cpuEvolveChoice(s.players.p2.board[0], kind === 'SUPER_EVOLVE', s.players.p1) } });
                         assert.deepEqual(rejections, [], `${def.id} の${kind}（${label}）: ${JSON.stringify(picked)}`);
                         assert.equal(s.players.p2.board.find(c => c?.instanceId === 'cpu_self')?.hasEvolved, true, `${def.id} の${kind}が通った（${label}）`);
                     }
