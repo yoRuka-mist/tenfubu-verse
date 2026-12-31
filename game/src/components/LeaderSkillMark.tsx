@@ -27,7 +27,8 @@ export const LeaderSkillMark: React.FC<{ owner: Pick<Player, 'class' | 'hp'>; po
     const byMouse = useRef(false); // マウスは重ねるだけで開くので、押しても閉じない。指は押すたびに開け閉め
     useEffect(() => {
         if (!open) return;
-        const close = (e: PointerEvent) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false); };
+        // 観戦中は入力を止める幕が手前にあるので、押した場所の下に印があるかで見る（印を押した時の開け閉めは onClick 側）
+        const close = (e: PointerEvent) => { if (!document.elementsFromPoint(e.clientX, e.clientY).some(el => rootRef.current?.contains(el))) setOpen(false); };
         window.addEventListener('pointerdown', close, true);
         return () => window.removeEventListener('pointerdown', close, true);
     }, [open]);

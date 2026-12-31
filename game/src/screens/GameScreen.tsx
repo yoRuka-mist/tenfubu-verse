@@ -8463,6 +8463,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const opponentHandTop = (opponent?.class === 'TSUBUMARU' ? 90 : 54) * scale;
     const handleSpectatorCurtainDown = (e: React.PointerEvent) => {
         const under = document.elementsFromPoint(e.clientX, e.clientY);
+        // リーダースキルの印: 押すと説明を開け閉めする
+        const skillMark = under.map(el => el.closest<HTMLElement>('[data-leader-skill]')).find((el): el is HTMLElement => !!el);
+        if (skillMark) {
+            skillMark.click();
+            return;
+        }
         // 上の側の手札: 閉じている時は、カードか「手札」の枠を押すと開く。開いている時は、枠を押すと閉じ、カードはカード情報に出す（下の共通の処理）
         if (canOpenOpponentHand && under.some(el => el.closest('[data-spx-opphand-toggle]') || (!isOpponentHandExpanded && el.closest('[data-spx-opphand]')))) {
             setIsOpponentHandExpanded(!isOpponentHandExpanded);
