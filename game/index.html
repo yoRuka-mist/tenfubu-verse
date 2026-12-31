@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
-    <link rel="preload" href="%BASE_URL%fonts/tamanegi.ttf" as="font" type="font/ttf" crossorigin />
-    <link rel="preload" href="%BASE_URL%assets/tenfubu_mark.png" as="image" />
+    <link rel="preload" href="/fonts/tamanegi.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="/assets/tenfubu_mark.png" as="image" />
     <title>Tenfubu-Verse</title>
     <style>
       #boot-splash {
@@ -13,6 +13,8 @@
         inset: 0;
         z-index: 99999;
         display: flex;
+        flex-direction: column;
+        gap: min(5vmin, 40px);
         align-items: center;
         justify-content: center;
         background: #ffffff;
@@ -24,11 +26,23 @@
         pointer-events: none;
       }
       #boot-splash img {
-        width: min(34vmin, 180px);
+        width: min(46vmin, 360px);
         height: auto;
         user-select: none;
         -webkit-user-drag: none;
         animation: bootSplashPulse 1.8s ease-in-out infinite;
+      }
+      #boot-splash p {
+        margin: 0;
+        color: #4a4453;
+        font: 500 clamp(12px, 2.1vmin, 20px)/1.9 'Yu Gothic UI', 'Hiragino Sans', 'Meiryo', sans-serif;
+        letter-spacing: 0.04em;
+        text-align: center;
+        user-select: none;
+      }
+      #boot-splash p span {
+        display: block;
+        white-space: nowrap;
       }
       @keyframes bootSplashPulse {
         0%, 100% { opacity: 0.78; transform: scale(0.97); }
@@ -37,8 +51,11 @@
     </style>
   </head>
   <body>
-    <div id="boot-splash" aria-label="読み込み中"><img src="%BASE_URL%assets/tenfubu_mark.png" alt="" /></div>
+    <div id="boot-splash" aria-label="読み込み中"><img src="/assets/tenfubu_mark.png" width="480" height="480" alt="" />
+      <p><span>この作品には、別作品のパロディ要素が含まれます。</span><span>また、制作に AI を利用しています。</span><span>詳細は、設定の「クレジット」をご覧ください。</span></p>
+    </div>
     <script>
+      window.__bootSplashAt = performance.now();
       // main.tsx の取得・初期化に失敗してもスプラッシュが画面を塞ぎ続けないようにする保険
       setTimeout(function () {
         if (window.__bootSplashClosed) return;

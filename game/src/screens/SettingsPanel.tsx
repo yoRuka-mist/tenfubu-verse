@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { AudioSettings } from '../core/types';
 import { Icon } from '../ui/Icon';
 import { SupportButton } from '../ui/SupportButton';
+import { CreditsModal } from './CreditsModal';
 
 const Gauge: React.FC<{ value: number; disabled: boolean; label: string; onChange: (value: number) => void }> = ({ value, disabled, label, onChange }) => (
     <div className="v-gauge">
@@ -16,7 +17,7 @@ const Switch: React.FC<{ on: boolean; label: string; onChange: (on: boolean) => 
     <button type="button" role="switch" aria-checked={on} aria-label={label} className={`v-switch${on ? ' on' : ''}`} onClick={() => onChange(!on)} />
 );
 
-/** 設定のタブ: 音・配信モード・アカウント */
+/** 設定のタブ: 音・配信モード・アカウント・クレジット */
 export const SettingsPanel: React.FC<{
     audioSettings: AudioSettings;
     onAudioSettingsChange: (settings: Partial<AudioSettings>) => void;
@@ -29,6 +30,7 @@ export const SettingsPanel: React.FC<{
     onTimerEnabledChange?: (enabled: boolean) => void;
 }> = ({ audioSettings, onAudioSettingsChange, isAnonymous, userId, onNavigateToRegister, onNavigateToLogin, onLogout, timerEnabled, onTimerEnabledChange }) => {
     const [confirmLogout, setConfirmLogout] = useState(false);
+    const [showCredits, setShowCredits] = useState(false);
     return (
         <>
             <div className="v-settings">
@@ -57,6 +59,7 @@ export const SettingsPanel: React.FC<{
                         <Switch on={timerEnabled} label="ターンのタイマー" onChange={on => onTimerEnabledChange?.(on)} />
                     </div>
                 </section>
+                <div className="v-setcol">
                 <section className="v-setbox v-panel v-rise" style={{ animationDelay: '.06s' }}>
                     <h2 className="t">アカウント</h2>
                     {isAnonymous ? <>
@@ -74,7 +77,17 @@ export const SettingsPanel: React.FC<{
                     </>}
                     <SupportButton streamingMode={audioSettings.streamingMode} className="in-settings" />
                 </section>
+                <section className="v-setbox v-panel v-rise" style={{ animationDelay: '.12s' }}>
+                    <h2 className="t">この作品について</h2>
+                    <div className="v-setrow">
+                        <div className="ico"><Icon name="info" /></div>
+                        <div className="lab">クレジット<small>権利表記・AI の利用</small></div>
+                        <button type="button" className="v-btn v-credits-btn" onClick={() => setShowCredits(true)}>見る</button>
+                    </div>
+                </section>
+                </div>
             </div>
+            {showCredits && <CreditsModal onClose={() => setShowCredits(false)} />}
             {confirmLogout && <>
                 <div className="v-veil v-fade" onClick={() => setConfirmLogout(false)} />
                 <section className="v-pop v-ask v-panel gem v-rise">

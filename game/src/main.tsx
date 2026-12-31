@@ -12,7 +12,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     // </React.StrictMode>,
 )
 
-// 和風フォントとタイトル背景の読み込み完了まで白い起動画面（天下布舞の家紋）を出す
+// 白い起動画面（天下布舞の家紋と注意書き）を、和風フォントとタイトル背景の読み込みが済み、注意書きを読める時間が経つまで出す。
+// 読み終えた人は、押せば待たずに進める
+const NOTICE_MS = 3500;
 const splash = document.getElementById('boot-splash');
 if (splash) {
     const base = import.meta.env.BASE_URL || '/';
@@ -29,6 +31,11 @@ if (splash) {
         img.src = `${base}title/background.png`;
         if (img.complete) resolve();
     });
+    const noticeTask = new Promise<void>(resolve => {
+        const shownFor = performance.now() - ((window as any).__bootSplashAt ?? 0);
+        setTimeout(resolve, Math.max(0, NOTICE_MS - shownFor));
+        splash.addEventListener('click', () => resolve(), { once: true });
+    });
     const timeoutTask = new Promise<void>(resolve => setTimeout(resolve, 4500));
     let closed = false;
     const hideSplash = () => {
@@ -40,5 +47,5 @@ if (splash) {
             setTimeout(() => splash.remove(), 420);
         }));
     };
-    Promise.race([Promise.all([fontTask, bgTask]), timeoutTask]).then(hideSplash);
+    Promise.race([Promise.all([fontTask, bgTask, noticeTask]), timeoutTask]).then(hideSplash);
 }
