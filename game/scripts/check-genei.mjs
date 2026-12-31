@@ -304,11 +304,14 @@ try {
 
     // ===== 7. 幻影の陣 =====
     h = handCard('s_genei_jin');
-    s = play(setup({ hand: [h], theirs: [boardCard('c_mono', 'e1')] }), h.instanceId);
+    s = play(setup({ hand: [h], theirs: [boardCard('c_masasan', 'e1'), boardCard('c_mono', 'e2'), boardCard('c_jinrai', 'e3')] }), h.instanceId);
     const summoned = s.players.p1.board.filter(Boolean);
     assert.deepEqual(summoned.map(c => c.defId), ['c_soushippu', 'c_masasan', 'c_yuri_nt']);
     for (const c of summoned) assert.ok(c.passiveAbilities.includes('GUTS_ONCE'), `耐えを得る: ${c.name}`);
-    assert.ok(theirs(s, 'e1'), '双疾風・ユウリ-NT のファンファーレは動かない');
+    assert.equal(theirs(s, 'e1').currentHealth, getCardDefinition('c_masasan').health - 2, '相手のフォロワーすべてに2ダメージだけ（双疾風・ユウリ-NT のファンファーレは動かない）');
+    assert.ok(!theirs(s, 'e2'), '体力 1 の相手は倒れる');
+    assert.equal(theirs(s, 'e3').currentHealth, 3, 'バリアは 2 ダメージを防ぐ'); assert.equal(theirs(s, 'e3').hasBarrier, false);
+    for (const c of summoned) assert.equal(c.currentHealth, getCardDefinition(c.defId).health, `自分の場には当たらない: ${c.name}`);
     assert.equal(s.players.p1.hp, 20);
     assert.ok(!s.players.p1.hand.some(c => c.defId === 'TOKEN_SHINANAIYO'), 'まささんのファンファーレは動かない');
     assert.ok(effects(s).includes('end_turn_self_damage'));

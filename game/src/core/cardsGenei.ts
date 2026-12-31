@@ -96,11 +96,12 @@ export const GENEI_CARDS: Card[] = [
     // 出したフォロワーのファンファーレは発動しない（SUMMON_CARD は場に出すだけ）
     {
         id: 's_genei_jin', name: '幻影の陣', cost: 10, type: 'SPELL',
-        description: '「双疾風」「まささん」「ユウリ-NT」を場に出す。それらすべては「体力が0になるとき、1度だけ体力1で耐える。」を得る。自分のリーダーは「自分のリーダーは、自分のターン終了時に1ダメージを受ける。」を得る。',
+        description: '相手のフォロワーすべてに2ダメージ。「双疾風」「まささん」「ユウリ-NT」を場に出す。それらすべては「体力が0になるとき、1度だけ体力1で耐える。」を得る。自分のリーダーは「自分のリーダーは、自分のターン終了時に1ダメージを受ける。」を得る。',
         ...art('genei_jin', false),
         relatedCards: ['c_soushippu', 'c_masasan', 'c_yuri_nt'],
         triggers: [{
             trigger: 'FANFARE', effects: [
+                { type: 'AOE_DAMAGE', value: 2, targetType: 'ALL_FOLLOWERS' },
                 { type: 'SUMMON_CARD', targetCardId: 'c_soushippu', targetPassive: 'GUTS_ONCE' },
                 { type: 'SUMMON_CARD', targetCardId: 'c_masasan', targetPassive: 'GUTS_ONCE' },
                 { type: 'SUMMON_CARD', targetCardId: 'c_yuri_nt', targetPassive: 'GUTS_ONCE' },
