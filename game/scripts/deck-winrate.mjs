@@ -1,6 +1,6 @@
 // デッキ同士の勝率を AI 対 AI で測る。全デッキで同じ頭脳（1 ターンの手順を先まで試し、終わりの盤面が一番良い手順を選ぶ）を使う。
 // カードごとの専用の判断は入れない（デッキの有利・不利を頭脳の作り込みで変えないため）。
-// 使い方: node scripts/deck-winrate.mjs [--games 200] [--set base|all] [--style normal|face|board] [--width 8] [--jobs 16] [--seed 1] [--out 結果.json] [--patch 変更.json]
+// 使い方: node scripts/deck-winrate.mjs [--games 200] [--set base|all|cpu] [--style normal|face|board] [--width 8] [--jobs 16] [--seed 1] [--out 結果.json] [--patch 変更.json]
 //   --patch: { "カードID": { "attack": 3, ... } } の形で、ゲーム本体を変えずに数値だけ差し替えて試す
 import { build } from 'esbuild';
 import { fork } from 'node:child_process';
@@ -13,7 +13,7 @@ const GAMES = Number(arg('games', 200)), SET = arg('set', 'base'), STYLE = arg('
 const log = console.log;
 console.log = console.warn = console.info = () => {};
 const bundle = await build({
-    stdin: { contents: "export * from './src/core/engine.ts'; export * from './src/core/multiTarget.ts'; export { canEvolve, canSuperEvolve } from './src/core/abilities.ts';", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
+    stdin: { contents: "export * from './src/core/engine.ts'; export * from './src/core/multiTarget.ts'; export * from './src/core/cpuDecks.ts'; export { canEvolve, canSuperEvolve } from './src/core/abilities.ts';", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
     bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
 });
 const E = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
@@ -23,16 +23,17 @@ for (const [id, change] of Object.entries(patch)) if (id !== '_decks') {
     Object.assign(card, change);
 }
 
-// ===== デッキ（既定の 5 つ。現在は base と all が同じ） =====
+// ===== デッキ（既定の 5 つ。現在は base と all が同じ。cpu は CPU 戦の相手が使う固定デッキ） =====
+const deckOf = SET === 'cpu' ? E.getCpuDeck : E.getDefaultDeck;
 const swap = (cls, out, add) => {
-    const list = E.getDefaultDeck(cls).map(e => ({ ...e }));
+    const list = deckOf(cls).map(e => ({ ...e }));
     for (const [id, n] of Object.entries(out)) list.find(e => e.cardId === id).count -= n;
     for (const [id, n] of Object.entries(add)) { const e = list.find(x => x.cardId === id); if (e) e.count += n; else list.push({ cardId: id, count: n }); }
     return list.filter(e => e.count > 0);
 };
 const DECKS = {
-    '盞華': ['SENKA', E.getDefaultDeck('SENKA')], 'あじゃ': ['AJA', E.getDefaultDeck('AJA')], 'yoRuka': ['YORUKA', E.getDefaultDeck('YORUKA')],
-    'つぶまる': ['TSUBUMARU', E.getDefaultDeck('TSUBUMARU')], '幻影の陣': ['GENEI', E.getDefaultDeck('GENEI')],
+    '盞華': ['SENKA', deckOf('SENKA')], 'あじゃ': ['AJA', deckOf('AJA')], 'yoRuka': ['YORUKA', deckOf('YORUKA')],
+    'つぶまる': ['TSUBUMARU', deckOf('TSUBUMARU')], '幻影の陣': ['GENEI', deckOf('GENEI')],
 };
 for (const [name, change] of Object.entries(patch._decks ?? {})) DECKS[name] = [DECKS[name][0], swap(DECKS[name][0], change.out, change.add)];
 for (const [name, [cls, list]] of Object.entries(DECKS)) { const v = E.validateDeck(cls, list); if (!v.ok) throw new Error(name + ': ' + v.errors.join(' / ')); }
