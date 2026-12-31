@@ -18,7 +18,8 @@ import type { MatchLook } from '../core/looks';
 // 12: リーダースキル（あじゃ・Y・つぶまる・幻影の陣。core/leaderSkills.ts）
 // 13: 対戦前の演出を短くした（古い版とは盤面が出る時刻がずれる）・バナー/アイコン/スリーブを送り合う（look）
 // 14: メテオフィストの連携 3 の追加ダメージを、フォロワー 3・リーダー 1 に変更。〈てんむほ〉盞華を 1/2・連携 +1/+2・[ダブル] に変更
-export const PROTOCOL_VERSION = 14;
+// 15: 〈てんむほ〉盞華が加えるメテオフィストのコストを 0 に。盞華のクエイクハウリングを超進化時からファンファーレへ移動
+export const PROTOCOL_VERSION = 15;
 
 // Protocol Types
 export type NetworkMessage =

@@ -35,6 +35,23 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2027-01-01-senka-cards-v2-24',
+        date: '2027/01/01',
+        category: 'PATCH',
+        version: 'Ver 2.24',
+        title: '「盞華」と「〈てんむほ〉盞華」の調整',
+        summary: '盞華のカード 2 枚の効果を変更しました。対戦する前に、お互いにページを再読み込みしてください。',
+        sections: [
+            {
+                heading: 'カードの変更',
+                items: [
+                    '〈てんむほ〉盞華：ファンファーレで手札に加える「メテオフィスト」のコストを 0 に変更。',
+                    '盞華：「クエイクハウリング」を手札に加える効果を、超進化時からファンファーレに移動。超進化時は「フリッカージャブ」「バックハンドスマッシュ」の 2 枚を加えます。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2026-12-31-frame-center-v2-23',
         date: '2026/12/31',
         category: 'PATCH',

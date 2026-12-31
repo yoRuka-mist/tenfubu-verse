@@ -42,6 +42,7 @@ export interface AbilityEffect {
     targetType?: 'SELF' | 'OPPONENT' | 'ALL_FOLLOWERS' | 'ALL_OTHER_FOLLOWERS' | 'RANDOM_FOLLOWER' | 'RANDOM_ENEMY_FOLLOWER' | 'SELECT_FOLLOWER' | 'SELECT_ENEMY_OR_LEADER' | 'SELECT_ALLY_FOLLOWER' | 'SELECT_OTHER_ALLY_FOLLOWER'; // More specific usage
     targetPassive?: PassiveAbility; // For GRANT_PASSIVE。SUMMON_CARD に付けると出したフォロワーがこの能力を得る
     targetCardId?: string; // For SUMMON
+    generatedCost?: number; // GENERATE_CARD: 手札に加えたカードのコストをこの値にする（無ければ元のコスト）
     targetTag?: string; // For GRANT_TAG
     // 条件。出した時（効果を並べる時）に判定: minTurn・bothMaxPpAtLeast（両者の最大PP）・combo・maxCombo・allyCount（このカード以外の自分のフォロワーの数）
     // 解決の直前に判定: minGraveyard・maxGraveyard（自分の墓地の枚数。スペルは自身を除く）

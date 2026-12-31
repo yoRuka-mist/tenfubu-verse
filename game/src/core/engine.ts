@@ -68,7 +68,7 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_senka_knuckler', name: '盞華', cost: 8, type: 'FOLLOWER',
         attack: 2, health: 5,
-        description: '[疾走] [ダブル]\n手札のナックラーすべてのコストを2軽減する。\n自分のナックラーすべては[疾走]を得る。（常在効果）\n超進化時：「フリッカージャブ」「クエイクハウリング」「バックハンドスマッシュ」を1枚ずつ手札に加える。',
+        description: '[疾走] [ダブル]\nファンファーレ：「クエイクハウリング」を1枚手札に加える。\n手札のナックラーすべてのコストを2軽減する。\n自分のナックラーすべては[疾走]を得る。（常在効果）\n超進化時：「フリッカージャブ」「バックハンドスマッシュ」を1枚ずつ手札に加える。',
         flavorText: 'いいですね\nあ～いいですね\nそうですね',
         imageUrl: '/cards/senka.webp',
         evolvedImageUrl: '/cards/senka_2.webp',
@@ -76,11 +76,11 @@ export const MOCK_CARDS: Card[] = [
         passiveAbilities: ['STORM', 'DOUBLE_ATTACK'],
         attackEffectType: 'IMPACT',
         triggers: [
+            { trigger: 'FANFARE', effects: [{ type: 'GENERATE_CARD', targetCardId: 'TOKEN_QUAKE_HOWLING' }] },
             {
                 trigger: 'SUPER_EVOLVE',
                 effects: [
                     { type: 'GENERATE_CARD', targetCardId: 'TOKEN_FLICKER_JAB' },
-                    { type: 'GENERATE_CARD', targetCardId: 'TOKEN_QUAKE_HOWLING' },
                     { type: 'GENERATE_CARD', targetCardId: 'TOKEN_BACKHAND_SMASH' }
                 ]
             }
@@ -2307,7 +2307,8 @@ function processSingleEffect(
                     ...template,
                     id: `token_${newState.rngSeed}_${Math.floor(rng() * 1000)}`,
                     defId: template.defId ?? template.id,
-                    instanceId: uniqueInstanceId  // CRITICAL: Add instanceId
+                    instanceId: uniqueInstanceId,  // CRITICAL: Add instanceId
+                    ...(effect.generatedCost !== undefined ? { cost: effect.generatedCost, baseCost: effect.generatedCost } : {})
                 };
                 if (player.hand.length < handLimitOf(player)) {
                     player.hand.push(newCard);

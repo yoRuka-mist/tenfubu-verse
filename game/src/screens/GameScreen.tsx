@@ -4416,8 +4416,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 // Create all animating cards with X offsets
                 const newAnimatingCards = generateEffects.map((eff, idx) => {
                     const cardDef = getCardDefinition(eff.effect.targetCardId!);
+                    const generatedCost = eff.effect.generatedCost;
                     return {
-                        card: cardDef!,
+                        card: (cardDef && generatedCost !== undefined ? { ...cardDef, cost: generatedCost } : cardDef)!,
                         status: 'APPEAR' as const,
                         targetX: flyTargetX,
                         targetY: flyTargetY,

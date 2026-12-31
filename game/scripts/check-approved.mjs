@@ -99,6 +99,7 @@ try {
     assert.deepEqual(stats(s.players.p1.board[1]),[2,1,1], 'しゑこ');
     assert.equal(s.players.p1.hand.length, 1, 'メテオフィストを1枚手札に加える');
     assert.equal(s.players.p1.hand[0].defId, 's_meteor_fist');
+    assert.equal(s.players.p1.hand[0].cost, 1, 'ナックル・フォーが加えるメテオフィストは 1 コストのまま');
     assert.equal(s.players.p1.sep, 1, '超進化権を 0→1 に回復');
     const kfDef = getCardDefinition('s_knuckle_four');
     assert.deepEqual(kfDef.relatedCards, ['c_tenmuho_senka','c_shieko','s_meteor_fist']);
@@ -182,6 +183,25 @@ try {
     assert.deepEqual(s.players.p1.board.map(c=>c.defId),['c_tenmuho_senka','c_shieko'], 'ファンファーレでしゑこを出す');
     assert.equal(s.players.p1.hand.length, 1, 'ファンファーレでメテオフィストを 1 枚加える');
     assert.equal(s.players.p1.hand[0].defId, 's_meteor_fist', '生成カードは defId を保持');
+    assert.equal(s.players.p1.hand[0].cost, 0, '〈てんむほ〉盞華が加えるメテオフィストは 0 コスト');
+    assert.equal(getCardDefinition('s_meteor_fist').cost, 1, '元のメテオフィストは 1 コストのまま');
+    {
+        // PP 0 でも使え、ターンをまたいでコストが戻らない
+        const next = drain(gameReducer(drain(gameReducer(s, { type: 'END_TURN', playerId: 'p1' })), { type: 'END_TURN', playerId: 'p2' }));
+        assert.equal(next.players.p1.hand.find(c => c.defId === 's_meteor_fist')?.cost, 0, '次の自分のターンも 0 コスト');
+        const zero = structuredClone(s); zero.players.p1.pp = 0;
+        const used = drain(gameReducer(zero, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: zero.players.p1.hand[0].instanceId, targetId: ENEMY_LEADER_TARGET_ID } }));
+        assert.equal(used.players.p1.hand.length, 0, 'PP 0 でも使える');
+        assert.equal(used.players.p2.hp, zero.players.p2.hp - 1, '連携 3 未満なのでリーダーに 1');
+    }
+    {
+        // 盞華: ファンファーレでクエイクハウリング、超進化時は残りの 2 枚だけ
+        const k = play(setup(), 'c_senka_knuckler');
+        assert.deepEqual(k.players.p1.hand.map(c => c.defId), ['TOKEN_QUAKE_HOWLING'], '盞華のファンファーレ');
+        const ks = evolve(k, true);
+        assert.deepEqual(ks.players.p1.hand.map(c => c.defId), ['TOKEN_QUAKE_HOWLING', 'TOKEN_FLICKER_JAB', 'TOKEN_BACKHAND_SMASH'], '盞華の超進化時は 2 枚');
+        assert.equal(evolve(k, false).players.p1.hand.length, 1, '通常の進化では増えない');
+    }
     assert.ok(s.players.p1.board[0].canAttack);
     assert.deepEqual(stats(s.players.p1.board[0]),[1,2,2], '他味方 1 体なので連携 2 未達');
     assert.deepEqual(stats(s.players.p1.board[1]),[2,1,1], 'ファンファーレのしゑこ');
