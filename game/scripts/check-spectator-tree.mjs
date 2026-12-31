@@ -47,7 +47,7 @@ assert.equal(join('overflow'), false);
 const privateCard = { id: 'PRIVATE_CARD_MARKER', name: '非公開カード', instanceId: 'PRIVATE_INSTANCE_MARKER' };
 const publicFollower = {
     ...privateCard, id: 'sample_follower', name: '盤面のフォロワー', type: 'FOLLOWER',
-    cost: 3, attack: 3, health: 4, imageUrl: '/cards/sample_follower.png',
+    cost: 3, attack: 3, health: 4, imageUrl: '/cards/sample_follower.webp',
     currentAttack: 4, currentHealth: 2, maxHealth: 4,
     hasEvolved: true, passiveAbilities: ['WARD']
 };
@@ -127,22 +127,22 @@ console.log(`Snapshot JSON (UTF-8): empty boards ${measure(initialPlayer, initia
 // G4: a relay's snapshot is clamped and image paths are restricted before forwarding
 {
     const { sanitizeSpectatorSnapshot, safeImagePath } = await import('../src/network/spectatorSnapshot.ts');
-    for (const ok of ['/cards/a.png', '/x']) assert.equal(safeImagePath(ok), ok);
-    for (const bad of ['//evil.example/a.png', 'http://evil.example/a.png', 'https://x/a.png', 'javascript:alert(1)', 'cards/a.png', '/' + String.fromCharCode(92) + 'evil', 7, undefined]) {
+    for (const ok of ['/cards/a.webp', '/x']) assert.equal(safeImagePath(ok), ok);
+    for (const bad of ['//evil.example/a.png', 'http://evil.example/a.png', 'https://x/a.png', 'javascript:alert(1)', 'cards/a.webp', '/' + String.fromCharCode(92) + 'evil', 7, undefined]) {
         assert.equal(safeImagePath(bad), undefined, String(bad));
     }
     const evil = JSON.parse(JSON.stringify(createSpectatorSnapshot(state, 1, 'normal')));
     evil.players.p1.handCount = 1e9;
     evil.players.p2.handCount = -5;
     evil.players.p1.deckCount = NaN;
-    evil.players.p1.board = Array(50).fill({ ...publicFollower, imageUrl: '//evil.example/x.png', evolvedImageUrl: '/cards/ok.png' });
+    evil.players.p1.board = Array(50).fill({ ...publicFollower, imageUrl: '//evil.example/x.png', evolvedImageUrl: '/cards/ok.webp' });
     const clean = sanitizeSpectatorSnapshot(evil);
     assert.equal(clean.players.p1.handCount, 20);
     assert.equal(clean.players.p2.handCount, 0);
     assert.equal(clean.players.p1.deckCount, 0);
     assert.equal(clean.players.p1.board.length, 5);
     assert.equal(clean.players.p1.board[0].imageUrl, undefined);
-    assert.equal(clean.players.p1.board[0].evolvedImageUrl, '/cards/ok.png');
+    assert.equal(clean.players.p1.board[0].evolvedImageUrl, '/cards/ok.webp');
     assert.equal(sanitizeSpectatorSnapshot({ players: { p1: {}, p2: {} } }), undefined);
     assert.equal(sanitizeSpectatorSnapshot(null), undefined);
     console.log('PASS: snapshot sanitizing (counts, board size, image paths)');

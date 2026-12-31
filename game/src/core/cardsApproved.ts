@@ -29,7 +29,7 @@ export const KNUCKLE_FOUR: Card = {
     id: 's_knuckle_four', name: 'ナックル・フォー', cost: 10, type: 'SPELL',
     description: '次のうち1つを選んで発動する。\n① ' + options[0].text + '\n② ' + options[1].text,
     flavorText: '集まれ！ナックル・フォー！',
-    imageUrl: '/cards/knucklefour.png', attackEffectType: 'IMPACT',
+    imageUrl: '/cards/knucklefour.webp', attackEffectType: 'IMPACT',
     relatedCards: knuckleFourRelated, playChoices: options
 };
 
@@ -54,7 +54,7 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 'c_tenmuho_senka', name: '〈てんむほ〉盞華', character: '盞華', baseCardId: 'c_senka_knuckler',
         cost: 6, type: 'FOLLOWER', attack: 3, health: 2, attackEffectType: 'IMPACT',
-        imageUrl: '/cards/tenmuho_senka.png', evolvedImageUrl: '/cards/tenmuho_senka_2.png',
+        imageUrl: '/cards/tenmuho_senka.webp', evolvedImageUrl: '/cards/tenmuho_senka_2.webp',
         description: '[突進]\nファンファーレ：「しゑこ」1体を自分の場に出す。「メテオフィスト」1枚を手札に加える。\n連携 2：このフォロワーを+2/+2する。\n連携 3：さらに、このフォロワーを+2/+2する。\n進化時：「ユキ」1体を自分の場に出す。\n超進化時：このフォロワー以外の自分のフォロワー1体を選び、[疾走]を付与する。「白ツバキ」1体を自分の場に出す。このフォロワー以外の自分のフォロワーすべてを+1/+1する。',
         passiveAbilities: ['RUSH'], relatedCards: [...team, 's_meteor_fist'],
         rally: [{ allies: 2, attack: 2, health: 2 }, { allies: 3, attack: 2, health: 2 }],
@@ -71,7 +71,7 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 's_joint_training', name: '合同稽古', cost: 7, type: 'SPELL',
         description: '「ユキ」「しゑこ」「白ツバキ」を1体ずつ自分の場に出し、それぞれを+0/+1する。この効果で出た「ユキ」と「しゑこ」は[守護]を得る。1枚ドローする。',
-        imageUrl: '/cards/joint_training.png', attackEffectType: 'IMPACT', relatedCards: team,
+        imageUrl: '/cards/joint_training.webp', attackEffectType: 'IMPACT', relatedCards: team,
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'SUMMON_CARD_BUFFED', targetCardId: 'c_yuki', value: 0, value2: 1, targetPassive: 'WARD' },
             { type: 'SUMMON_CARD_BUFFED', targetCardId: 'c_shieko', value: 0, value2: 1, targetPassive: 'WARD' },
@@ -82,7 +82,7 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 'c_god_aja', name: '〈ゴッド〉あじゃ', character: 'あじゃ', baseCardId: 'c_azya',
         cost: 8, type: 'FOLLOWER', attack: 7, health: 7, attackEffectType: 'THUNDER',
-        imageUrl: '/cards/god_aja.png', evolvedImageUrl: '/cards/god_aja_2.png',
+        imageUrl: '/cards/god_aja.webp', evolvedImageUrl: '/cards/god_aja_2.webp',
         description: 'ファンファーレ：自分のリーダーを2回復。\n超進化時：このフォロワーは他のすべてのカードの効果を受けず、ダメージも受けない。（破壊、バウンス、必殺、デバフも無効）',
         triggers: [{ trigger: 'FANFARE', effects: [{ type: 'HEAL_LEADER', targetType: 'SELF', value: 2 }] }],
         immuneOnSuperEvolve: true
@@ -90,7 +90,7 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 's_visitor', name: 'おまえはビジターや！', cost: 2, type: 'SPELL',
         description: '相手のフォロワー1体に2ダメージ。\n自分のリーダーを1回復。',
-        imageUrl: '/cards/visitor.png', attackEffectType: 'THUNDER',
+        imageUrl: '/cards/visitor.webp', attackEffectType: 'THUNDER',
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'DAMAGE', targetType: 'SELECT_FOLLOWER', value: 2 },
             { type: 'HEAL_LEADER', targetType: 'SELF', value: 1 }
@@ -99,13 +99,13 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 's_delete_data', name: '人生縛り・データ消去', cost: 6, type: 'SPELL',
         description: '場のフォロワーすべてを破壊する。',
-        imageUrl: '/cards/delete_data.png', attackEffectType: 'THUNDER',
+        imageUrl: '/cards/delete_data.webp', attackEffectType: 'THUNDER',
         triggers: [{ trigger: 'FANFARE', effects: [{ type: 'DESTROY', targetType: 'ALL_OTHER_FOLLOWERS' }] }]
     },
     {
         id: 's_meteor_fist', name: 'メテオフィスト', cost: 1, type: 'SPELL',
         description: '相手のフォロワーかリーダーを選び、1ダメージを与える。\n連携 3：さらに追加で1ダメージ。',
-        imageUrl: '/cards/meteor_fist.png',
+        imageUrl: '/cards/meteor_fist.webp',
         attackEffectType: 'IMPACT',
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'DAMAGE', targetType: 'SELECT_ENEMY_OR_LEADER', value: 1 },
@@ -115,7 +115,7 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 's_dream_ember', name: '夢の残り火', cost: 2, type: 'SPELL',
         description: '相手のフォロワー1体に2ダメージ。\n残夢 5：2ダメージではなく5ダメージ。\nその後、自分の墓地を1増やす。',
-        imageUrl: '/cards/dream_ember.png', attackEffectType: 'BLUE_FIRE',
+        imageUrl: '/cards/dream_ember.webp', attackEffectType: 'BLUE_FIRE',
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'DAMAGE', targetType: 'SELECT_FOLLOWER', value: 2, graveyardOverride: { min: 5, value: 5 } },
             { type: 'ADD_GRAVEYARD', value: 1 }
@@ -124,7 +124,7 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 's_michizure_onibi', name: '道連れの鬼火', cost: 2, type: 'SPELL',
         description: '自分のフォロワー1体と相手のフォロワー1体を選び、破壊する。\nその後、自分の墓地を1増やす。',
-        imageUrl: '/cards/michizure_onibi.png', attackEffectType: 'FIRE',
+        imageUrl: '/cards/michizure_onibi.webp', attackEffectType: 'FIRE',
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'DESTROY', targetType: 'SELECT_ALLY_FOLLOWER', targetSlot: 0, requireTarget: true },
             { type: 'DESTROY', targetType: 'SELECT_FOLLOWER', targetSlot: 1, requireTarget: true },
@@ -133,7 +133,7 @@ export const APPROVED_CARDS: Card[] = [
     },
     {
         id: 'c_hamu_king', name: 'ハムキング', cost: 5, type: 'FOLLOWER', attack: 2, health: 3, attackEffectType: 'IMPACT',
-        imageUrl: '/cards/hamuking.png', evolvedImageUrl: '/cards/hamuking_2.png',
+        imageUrl: '/cards/hamuking.webp', evolvedImageUrl: '/cards/hamuking_2.webp',
         description: '[突進]\nファンファーレ：自分のリーダーは、「自分の場に「ハムチャン」が出た時、このゲーム中に自分の場に出た「ハムチャン」の合計が10体以上なら+1/+0する。」を得る。「ハムチャン」2体を場に出す。\n進化時：相手のランダムなフォロワー1体を破壊する。',
         passiveAbilities: ['RUSH'],
         relatedCards: ['TOKEN_HAMUCHAN'],

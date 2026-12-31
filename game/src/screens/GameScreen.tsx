@@ -60,7 +60,7 @@ const azyaLeaderImg = getAssetUrl('/leaders/azya_leader.png');
 const senkaLeaderImg = getAssetUrl('/leaders/senka_leader.png');
 const yorukaLeaderImg = getAssetUrl('/leaders/yoRuka_leader.png');
 const tsubumaruLeaderImg = getAssetUrl('/leaders/tsubumaru_leader.png');
-const geneiLeaderImg = getAssetUrl('/cards/genei/leader_soushippu.png'); // 幻影の陣（双疾風）
+const geneiLeaderImg = getAssetUrl('/cards/genei/leader_soushippu.webp'); // 幻影の陣（双疾風）
 
 // Sleeve Images (Card Back)
 const azyaSleeve = getAssetUrl('/sleeves/azya_sleeve.png');
@@ -1952,7 +1952,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                         <div style={{
                             width: Math.max(200 * scale, 80),
                             height: Math.max(280 * scale, 112),
-                            backgroundImage: `url(${getAssetUrl(resolveCardArt(selectedCardInfo.imageUrl || `/cards/${selectedCardInfo.id}.png`))})`,
+                            backgroundImage: `url(${getAssetUrl(resolveCardArt(selectedCardInfo.imageUrl || `/cards/${selectedCardInfo.id}.webp`))})`,
                             backgroundSize: 'cover',
                             backgroundPosition: 'center',
                             borderRadius: Math.max(12 * scale, 4),
@@ -3480,12 +3480,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     const playerCard = gameState.players[currentPlayerId]?.board.find(c => c?.name === cardName);
                     const opponentCard = gameState.players[opponentPlayerId]?.board.find(c => c?.name === cardName);
                     const targetCard = playerCard || opponentCard;
-                    const targetPlayerId = playerCard ? currentPlayerId : opponentPlayerId;
 
                     if (targetCard) {
-                        const boardIdx = gameState.players[targetPlayerId].board.findIndex(c => c?.instanceId === targetCard.instanceId);
-                        const refs = targetPlayerId === currentPlayerId ? playerBoardRefs.current : opponentBoardRefs.current;
-                        const el = refs[boardIdx];
+                        const el = fxBodyOf(targetCard.instanceId);
                         if (el) {
                             const rect = el.getBoundingClientRect();
                             const x = rect.left + rect.width / 2;
@@ -4250,8 +4247,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // --- Battle Statistics Tracking ---
     const prevLeaderHPRef = React.useRef<{ player: number, opponent: number }>({ player: 20, opponent: 20 });
     const prevBoardCountRef = React.useRef<{ player: number, opponent: number }>({ player: 0, opponent: 0 });
-    // カード座標のキャッシュ（死亡時にも正しい位置にダメージ表記を出すため）
-    const cardPositionsRef = React.useRef<Map<string, { x: number, y: number }>>(new Map());
 
     React.useEffect(() => {
         if (!player || !opponent) return;
@@ -4870,17 +4865,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 // Search for this card in current board
                 const currCard = curr.board.find(c => c?.instanceId === prevCard.instanceId);
 
+                // 倒れたカードは演出の間だけ画面に残るので、場の並び順ではなく、画面に見えているそのカードの位置に出す
+                const el = fxBodyOf(prevCard.instanceId);
+
                 if (currCard) {
                     // Still on board. Check HP.
-                    const currIdx = curr.board.findIndex(c => c?.instanceId === currCard.instanceId);
-                    const isMe = pid === currentPlayerId;
-                    const refs = isMe ? playerBoardRefs.current : opponentBoardRefs.current;
-                    const el = refs[currIdx];
-
                     if (el) {
                         const coords = getScreenCoordsFromElement(el);
-                        // 生存カードの座標をキャッシュに保存（次回の死亡判定用）
-                        cardPositionsRef.current.set(prevCard.instanceId, coords);
 
                         if (currCard.currentHealth < prevCard.currentHealth) {
                             const suppressedUntil = setHpSuppressedRef.current.get(prevCard.instanceId);
@@ -4929,18 +4920,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         damage = prevCard.currentHealth;
                     }
 
-                    if (damage > 0) {
-                        // 死亡したカードの座標をキャッシュから取得（refs[idx]は既に無効）
-                        const cachedCoords = cardPositionsRef.current.get(prevCard.instanceId);
-
-                        if (cachedCoords && (cachedCoords.x !== 0 || cachedCoords.y !== 0)) {
-                            newDamages.push({ id: Date.now() + Math.random(), value: damage, amount: damage, x: cachedCoords.x, y: cachedCoords.y, kind: 'damage', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
-                        }
-                        // キャッシュから座標を取得できない場合はダメージ表示をスキップ
+                    if (damage > 0 && el) {
+                        const coords = getScreenCoordsFromElement(el);
+                        newDamages.push({ id: Date.now() + Math.random(), value: damage, amount: damage, x: coords.x, y: coords.y, kind: 'damage', at: cardAt(prevCard.instanceId), instanceId: prevCard.instanceId });
                     }
-
-                    // 死亡したカードはキャッシュから削除
-                    cardPositionsRef.current.delete(prevCard.instanceId);
                 }
             });
         });
@@ -6551,44 +6534,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }
     }, [playingCardAnim, audioSettings]);
 
-    useEffect(() => {
+    // 描いた直後（位置を測るほかの effect より先）にそろえる
+    React.useLayoutEffect(() => {
         visualPlayerBoardRef.current = visualPlayerBoard;
         visualOpponentBoardRef.current = visualOpponentBoard;
-    }, [visualPlayerBoard, visualOpponentBoard]);
-
-    // カード座標キャッシュの更新（AoEダメージ表示用）
-    // ボードのカードが変更された時に、全カードの座標をキャッシュする
-    useEffect(() => {
-        // ローカルな座標取得関数
-        const getCoordsFromElement = (el: HTMLElement) => {
-            const rect = el.getBoundingClientRect();
-            return { x: rect.left + rect.width / 2, y: rect.top };
-        };
-
-        // プレイヤーボードのカード座標をキャッシュ
-        visualPlayerBoard.forEach((card, idx) => {
-            if (card && card.instanceId) {
-                const el = playerBoardRefs.current[idx];
-                if (el) {
-                    const coords = getCoordsFromElement(el);
-                    if (coords.x !== 0 || coords.y !== 0) {
-                        cardPositionsRef.current.set(card.instanceId, coords);
-                    }
-                }
-            }
-        });
-        // 相手ボードのカード座標をキャッシュ
-        visualOpponentBoard.forEach((card, idx) => {
-            if (card && card.instanceId) {
-                const el = opponentBoardRefs.current[idx];
-                if (el) {
-                    const coords = getCoordsFromElement(el);
-                    if (coords.x !== 0 || coords.y !== 0) {
-                        cardPositionsRef.current.set(card.instanceId, coords);
-                    }
-                }
-            }
-        });
     }, [visualPlayerBoard, visualOpponentBoard]);
 
     // Handle Evolve with Animation
@@ -8249,7 +8198,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                             // Only proceed with evolution if target was selected
                             if (target) {
-                                const cardRect = opponentBoardRefs.current[target.i]?.getBoundingClientRect();
+                                const cardRect = fxBodyOf(target.c!.instanceId)?.getBoundingClientRect();
                                 // 進化時の対象は、効果ごとの側（相手・味方・他の味方）の候補から選ぶ（エンジンの検証と同じ候補）。複数選ぶ効果は良さそうな順
                                 const { targetId, targetIds } = pickCpuTargets(gameStateRef.current, opponentPlayerId, target.c!, useSuper ? 'SUPER_EVOLVE' : 'EVOLVE', { best: isLegacyHard });
                                 const choice = cpuEvolveChoice(target.c!, useSuper, gameStateRef.current.players[currentPlayerId]);

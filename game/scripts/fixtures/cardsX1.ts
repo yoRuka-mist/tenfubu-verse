@@ -5,8 +5,8 @@ import type { Card } from '../../src/core/types';
 // 表示名は『〈二つ名〉名前』。人物（character）は元のカードと同じなので、人物に効く効果（あじゃのコスト -2 等）は二つ名版にも効く。
 // 元の盞華の常在効果のような「そのカードだけの能力」は元のカード（defId）でしか出ない。
 const art = (id: string, follower = true): Pick<Card, 'imageUrl' | 'evolvedImageUrl'> => follower
-    ? { imageUrl: `/cards/x1/${id}.png`, evolvedImageUrl: `/cards/x1/${id}_2.png` }
-    : { imageUrl: `/cards/x1/${id}.png` };
+    ? { imageUrl: `/cards/x1/${id}.webp`, evolvedImageUrl: `/cards/x1/${id}_2.webp` }
+    : { imageUrl: `/cards/x1/${id}.webp` };
 
 export const X1_CARDS: Card[] = [
     // ----- SENKA -----

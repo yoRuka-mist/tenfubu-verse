@@ -88,8 +88,8 @@ try {
         if (c.type === 'FOLLOWER') assert.ok(c.character, `人物: ${c.id}`);
         assert.ok(getCardDefinition(c.baseCardId), `元のカード: ${c.id}`);
         assert.ok(c.flavorText, `フレーバー: ${c.id}`);
-        assert.equal(c.imageUrl, `/cards/x1/${c.id}.png`, `絵: ${c.id}`);
-        if (c.type === 'FOLLOWER') assert.equal(c.evolvedImageUrl, `/cards/x1/${c.id}_2.png`, `進化後の絵: ${c.id}`);
+        assert.equal(c.imageUrl, `/cards/x1/${c.id}.webp`, `絵: ${c.id}`);
+        if (c.type === 'FOLLOWER') assert.equal(c.evolvedImageUrl, `/cards/x1/${c.id}_2.webp`, `進化後の絵: ${c.id}`);
         // 進化時・超進化時の行は『進化時：』『超進化時：』で始める（色分けがこの頭で判定される）
         for (const line of c.description.split('\n')) {
             if (line.includes('進化')) assert.match(line, /^(進化時：|超進化時：)/, `${c.name}: ${line}`);
@@ -101,18 +101,18 @@ try {
         }
     }
     // 絵が無い間の代わり: 元のカードの絵（進化後は元の進化後の絵）
-    assert.equal(getCardArtFallback('/cards/x1/x1_yuki_momiji.png'), '/cards/yuki.png');
-    assert.equal(getCardArtFallback('http://localhost:5173/cards/x1/x1_yuki_momiji_2.png'), '/cards/yuki_2.png');
-    assert.equal(getCardArtFallback('/cards/x1/x1_azya_mamore.png'), '/cards/azya.png');
-    assert.equal(getCardArtFallback('/cards/x1/x1_manary_ashiyu_2.png'), '/cards/manary_2.png');
+    assert.equal(getCardArtFallback('/cards/x1/x1_yuki_momiji.webp'), '/cards/yuki.webp');
+    assert.equal(getCardArtFallback('http://localhost:5173/cards/x1/x1_yuki_momiji_2.webp'), '/cards/yuki_2.webp');
+    assert.equal(getCardArtFallback('/cards/x1/x1_azya_mamore.webp'), '/cards/azya.webp');
+    assert.equal(getCardArtFallback('/cards/x1/x1_manary_ashiyu_2.webp'), '/cards/manary_2.webp');
     // 表示箇所で共有する解決: 読めないと分かるまでは拡張の絵、分かったら <img> でも CSS の背景でも元の絵。拡張でない絵はそのまま
-    assert.equal(resolveCardArt('/cards/x1/x1_yuki_momiji.png'), '/cards/x1/x1_yuki_momiji.png');
-    markCardArtFailed('http://localhost:5173/cards/x1/x1_yuki_momiji.png');
-    assert.equal(resolveCardArt('/cards/x1/x1_yuki_momiji.png'), '/cards/yuki.png');
-    assert.equal(resolveCardArt('/cards/x1/x1_yuki_momiji_2.png'), '/cards/x1/x1_yuki_momiji_2.png', '進化後の絵は別に確かめる');
-    assert.equal(resolveCardArt('/cards/yuki.png'), '/cards/yuki.png');
+    assert.equal(resolveCardArt('/cards/x1/x1_yuki_momiji.webp'), '/cards/x1/x1_yuki_momiji.webp');
+    markCardArtFailed('http://localhost:5173/cards/x1/x1_yuki_momiji.webp');
+    assert.equal(resolveCardArt('/cards/x1/x1_yuki_momiji.webp'), '/cards/yuki.webp');
+    assert.equal(resolveCardArt('/cards/x1/x1_yuki_momiji_2.webp'), '/cards/x1/x1_yuki_momiji_2.webp', '進化後の絵は別に確かめる');
+    assert.equal(resolveCardArt('/cards/yuki.webp'), '/cards/yuki.webp');
     assert.equal(resolveCardArt(undefined), undefined);
-    assert.equal(getCardArtFallback('/cards/yuki.png'), undefined, '拡張の絵でなければ差し替えない');
+    assert.equal(getCardArtFallback('/cards/yuki.webp'), undefined, '拡張の絵でなければ差し替えない');
     for (const c of x1) assert.ok(getCardArtFallback(c.imageUrl), `代わりの絵がある: ${c.id}`);
 
     // ===== 1. 見分け方（7.3）: 二つ名版の盞華では元の盞華の常在効果が出ない =====

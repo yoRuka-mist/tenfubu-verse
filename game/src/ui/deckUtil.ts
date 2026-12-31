@@ -12,7 +12,7 @@ const CARD_BY_ID = new Map<string, Card>(MOCK_CARDS.map(card => [card.id, card])
 export const cardById = (id: string): Card | undefined => CARD_BY_ID.get(id);
 
 // 拡張の絵が読めない時は元のカードの絵（描く部品は useCardArtVersion() で描き直しを購読する）
-export const cardImage = (card: Card): string => resolveCardArt(card.imageUrl || `/cards/${card.id}.png`);
+export const cardImage = (card: Card): string => resolveCardArt(card.imageUrl || `/cards/${card.id}.webp`);
 
 const byCostThenName = (a: Card, b: Card) => a.cost - b.cost || a.name.localeCompare(b.name, 'ja');
 

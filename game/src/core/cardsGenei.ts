@@ -1,7 +1,7 @@
 import type { Card } from './types';
 
 // ===== 新クラス「幻影の陣」（GENEI）のカード =====
-// 効果文はシートの文のまま。絵は game/public/cards/genei/<名前>.png（フォロワーは進化後 <名前>_2.png も）。
+// 効果文はシートの文のまま。絵は game/public/cards/genei/<名前>.webp（フォロワーは進化後 <名前>_2.webp も）。
 // 新しい仕組み（engine.ts）:
 //   フォロワーの「体力が0になるとき、1度だけ体力1で耐える。」→ パッシブ GUTS_ONCE（ダメージで 0 になる時だけ。破壊効果では耐えない）
 //   フォロワーの「受けるダメージは最大で3」→ パッシブ DAMAGE_CAP
@@ -10,8 +10,8 @@ import type { Card } from './types';
 //   自分のリーダーへのダメージ → DAMAGE の targetType 'SELF'。リーダーの体力を N にする → SET_LEADER_HP
 //   SUMMON_CARD に targetPassive を付けると、出したフォロワーがそのパッシブを得る（幻影の陣）
 const art = (file: string, follower = true): Pick<Card, 'imageUrl' | 'evolvedImageUrl'> => follower
-    ? { imageUrl: `/cards/genei/${file}.png`, evolvedImageUrl: `/cards/genei/${file}_2.png` }
-    : { imageUrl: `/cards/genei/${file}.png` };
+    ? { imageUrl: `/cards/genei/${file}.webp`, evolvedImageUrl: `/cards/genei/${file}_2.webp` }
+    : { imageUrl: `/cards/genei/${file}.webp` };
 
 export const GENEI_CARDS: Card[] = [
     {

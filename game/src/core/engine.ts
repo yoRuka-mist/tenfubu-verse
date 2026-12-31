@@ -44,7 +44,7 @@ export const MOCK_CARDS: Card[] = [
         id: 's_3cats', name: '茶トラ', cost: 2, type: 'SPELL',
         description: '「茶トラ猫の日向ぼっこ」「サバトラ猫の散歩」「キジトラ猫のごはん」を1枚ずつ手札に加える。',
         flavorText: 'ホカホカ～パンチ！！',
-        imageUrl: '/cards/chatora_three_cats.png',
+        imageUrl: '/cards/chatora_three_cats.webp',
         relatedCards: ['TOKEN_CHATORA', 'TOKEN_SABATORA', 'TOKEN_KIJITORA'],
         triggers: [{
             trigger: 'FANFARE', effects: [
@@ -58,7 +58,7 @@ export const MOCK_CARDS: Card[] = [
         id: 's_final_cannon', name: '天下布舞・ファイナルキャノン', cost: 10, type: 'SPELL',
         description: '相手のリーダーの体力を5にする。',
         flavorText: '盞華「では皆さん、自分が"天下布舞～"って言ったら、その後に続いて"ファイナルキャノン！"と大きな声で言ってください。その後、地球へ向けてファイナルキャノンを発射してください。」',
-        imageUrl: '/cards/final_cannon.png',
+        imageUrl: '/cards/final_cannon.webp',
         triggers: [{
             trigger: 'FANFARE', effects: [
                 { type: 'SET_LEADER_HP', value: 5, targetType: 'OPPONENT' }
@@ -70,8 +70,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 2, health: 5,
         description: '[疾走] [ダブル]\n手札のナックラーすべてのコストを2軽減する。\n自分のナックラーすべては[疾走]を得る。（常在効果）\n超進化時：「フリッカージャブ」「クエイクハウリング」「バックハンドスマッシュ」を1枚ずつ手札に加える。',
         flavorText: 'いいですね\nあ～いいですね\nそうですね',
-        imageUrl: '/cards/senka.png',
-        evolvedImageUrl: '/cards/senka_2.png',
+        imageUrl: '/cards/senka.webp',
+        evolvedImageUrl: '/cards/senka_2.webp',
         tags: ['Knuckler'],
         passiveAbilities: ['STORM', 'DOUBLE_ATTACK'],
         attackEffectType: 'IMPACT',
@@ -91,8 +91,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 5, health: 5,
         description: 'ファンファーレ：自分のリーダーを4回復。「cyoriena」を場に出す。\n進化時：相手のフォロワー1体を破壊。自分のリーダーを4回復。',
         flavorText: '働きて　声なき功を　積みし尾に\n　花の香落ちて　盃あたたか',
-        imageUrl: '/cards/ruiyu.png',
-        evolvedImageUrl: '/cards/ruiyu_2.png',
+        imageUrl: '/cards/ruiyu.webp',
+        evolvedImageUrl: '/cards/ruiyu_2.webp',
         attackEffectType: 'BLUE_FIRE',
         relatedCards: ['c_cyoriena'],
         triggers: [
@@ -117,8 +117,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 3, health: 3,
         description: '[隠密]\nファンファーレ：相手のフォロワー1体に4ダメージ。相手のフォロワーすべてに2ダメージ。\n進化時：相手のフォロワーすべてに3ダメージ。',
         flavorText: 'どうも、製作者です。',
-        imageUrl: '/cards/y.png',
-        evolvedImageUrl: '/cards/y_2.png',
+        imageUrl: '/cards/y.webp',
+        evolvedImageUrl: '/cards/y_2.webp',
         passiveAbilities: ['STEALTH'],
         attackEffectType: 'SUMI',
         triggers: [
@@ -143,8 +143,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 1, health: 3,
         description: '[守護]\nファンファーレ：1枚ドローする。\n進化時：「退職代行」1枚を手札に加える。',
         flavorText: 'ﾊﾑﾁｭﾜｧｰﾝ……ｵｩｲｪ……\nｳｫｳｳｫｳﾊﾑﾁｬｧﾝ……ｼｬﾌﾞｯ……\nﾊﾑﾊﾑﾊﾑﾁｬﾝ……ﾍﾞｲﾍﾞﾍﾞｲﾍﾞ……',
-        imageUrl: '/cards/tsubumaru.png',
-        evolvedImageUrl: '/cards/tsubumaru_2.png',
+        imageUrl: '/cards/tsubumaru.webp',
+        evolvedImageUrl: '/cards/tsubumaru_2.webp',
         relatedCards: ['s_resignation_proxy'],
         passiveAbilities: ['WARD'],
         attackEffectType: 'SLASH',
@@ -168,8 +168,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 3, health: 4,
         description: 'ファンファーレ：相手のフォロワー1体に2ダメージ。\n進化時：相手のフォロワー1体に3ダメージ。',
         flavorText: 'ーダークファルス・エイジスー\nあじゃとの運命の邂逅はここにあった。\nあじゃ「なんか座ってたらいきなり跪いてきた」',
-        imageUrl: '/cards/barura.png',
-        evolvedImageUrl: '/cards/barura_2.png',
+        imageUrl: '/cards/barura.webp',
+        evolvedImageUrl: '/cards/barura_2.webp',
         attackEffectType: 'FIRE',
         triggers: [
             {
@@ -187,16 +187,16 @@ export const MOCK_CARDS: Card[] = [
         ]
     },
     // --- Tokens ---
-    { id: 'TOKEN_CHATORA', name: '茶トラ猫の日向ぼっこ', cost: 0, type: 'FOLLOWER', attack: 1, health: 1, description: '', flavorText: 'ずっと寝ていたい。', imageUrl: '/cards/chatora.png', attackEffectType: 'SLASH' },
-    { id: 'TOKEN_SABATORA', name: 'サバトラ猫の散歩', cost: 1, type: 'FOLLOWER', attack: 1, health: 2, description: '[突進]', flavorText: '「ラーメン屋多くね…？」', passiveAbilities: ['RUSH'], imageUrl: '/cards/sabatora.png', attackEffectType: 'SLASH' },
-    { id: 'TOKEN_KIJITORA', name: 'キジトラ猫のごはん', cost: 2, type: 'FOLLOWER', attack: 2, health: 2, description: '[守護]', flavorText: 'うめ…うめ…', passiveAbilities: ['WARD'], imageUrl: '/cards/kijitora.png', attackEffectType: 'SLASH' },
+    { id: 'TOKEN_CHATORA', name: '茶トラ猫の日向ぼっこ', cost: 0, type: 'FOLLOWER', attack: 1, health: 1, description: '', flavorText: 'ずっと寝ていたい。', imageUrl: '/cards/chatora.webp', attackEffectType: 'SLASH' },
+    { id: 'TOKEN_SABATORA', name: 'サバトラ猫の散歩', cost: 1, type: 'FOLLOWER', attack: 1, health: 2, description: '[突進]', flavorText: '「ラーメン屋多くね…？」', passiveAbilities: ['RUSH'], imageUrl: '/cards/sabatora.webp', attackEffectType: 'SLASH' },
+    { id: 'TOKEN_KIJITORA', name: 'キジトラ猫のごはん', cost: 2, type: 'FOLLOWER', attack: 2, health: 2, description: '[守護]', flavorText: 'うめ…うめ…', passiveAbilities: ['WARD'], imageUrl: '/cards/kijitora.webp', attackEffectType: 'SLASH' },
 
     // --- New Cards ---
     {
         id: 'TOKEN_RICE', name: '米', cost: 0, type: 'SPELL',
         description: '自分のリーダーを1回復する。',
         flavorText: '宮城の米 ひとめぼれ',
-        imageUrl: '/cards/rice.png',
+        imageUrl: '/cards/rice.webp',
         triggers: [{
             trigger: 'FANFARE',
             effects: [{ type: 'HEAL_LEADER', value: 1, targetType: 'SELF' }]
@@ -207,8 +207,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 2, health: 2,
         description: 'ファンファーレ：1枚ドローする。\n進化時：相手のフォロワー1体に1ダメージ。「大盛りごはん」を手札に加える。',
         flavorText: '先日、｢私が将来農家やってる未来が想像できない｣と言われ\n彼女にフラれました。\n\n今年の白菜も美味しそうですね',
-        imageUrl: '/cards/yunagi.png',
-        evolvedImageUrl: '/cards/yunagi_2.png',
+        imageUrl: '/cards/yunagi.webp',
+        evolvedImageUrl: '/cards/yunagi_2.webp',
         relatedCards: ['TOKEN_OOMORI_RICE'],
         attackEffectType: 'SLASH',
         triggers: [
@@ -229,7 +229,7 @@ export const MOCK_CARDS: Card[] = [
         id: 'TOKEN_OOMORI_RICE', name: '大盛りごはん', cost: 0, type: 'SPELL',
         description: '自分のリーダーを3回復する。',
         flavorText: '上手に炊けました～！',
-        imageUrl: '/cards/oomoririce.png',
+        imageUrl: '/cards/oomoririce.webp',
         tags: ['Token'],
         triggers: [{
             trigger: 'FANFARE',
@@ -243,8 +243,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 3, health: 3,
         description: '[守護]\nファンファーレ：「なゆた」1体を出す。\n進化時：「なゆた」1体を出す。',
         flavorText: '俺基本的に敬語だよ',
-        imageUrl: '/cards/nayuta.png',
-        evolvedImageUrl: '/cards/nayuta_2.png',
+        imageUrl: '/cards/nayuta.webp',
+        evolvedImageUrl: '/cards/nayuta_2.webp',
         attackEffectType: 'RAY',
         passiveAbilities: ['WARD'],
         triggers: [
@@ -258,8 +258,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 4, health: 4,
         description: '[オーラ]\nファンファーレ：相手のリーダーに3ダメージ。自分のリーダーを2回復する。相手フォロワーをランダムに1体破壊し、1体を手札に戻す。自分の手札の「つぶまる」「ゆうなぎ」「なゆた」のコストを-2する。\n超進化時：「つぶまる」「ゆうなぎ」「なゆた」を1体ずつ出す。自分の他のフォロワーすべてを+1/+2し[守護]と[突進]を付与する。「悠長・オブ・ジ・アビス」「それ俺のやぞ！」を手札に加える。次に自分のリーダーがダメージを受けるとき、そのダメージは0になる。',
         flavorText: 'あじゃ「お前たち、俺を守れ」\nつぶまる&ゆうなぎ&なゆた「ｳｽ」',
-        imageUrl: '/cards/azya.png',
-        evolvedImageUrl: '/cards/azya_2.png',
+        imageUrl: '/cards/azya.webp',
+        evolvedImageUrl: '/cards/azya_2.webp',
         attackEffectType: 'THUNDER',
         passiveAbilities: ['AURA'],
         relatedCards: ['c_tsubumaru', 'c_yunagi', 'c_nayuta', 's_yucho_of_the_abyss', 's_thats_mine'],
@@ -295,8 +295,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 3, health: 2,
         description: '[突進]\n進化時：自分のフォロワーすべてを+1/+1する。',
         flavorText: '一緒にクエストにいきましょう！！！',
-        imageUrl: '/cards/yuki.png',
-        evolvedImageUrl: '/cards/yuki_2.png',
+        imageUrl: '/cards/yuki.webp',
+        evolvedImageUrl: '/cards/yuki_2.webp',
         tags: ['Knuckler'],
         passiveAbilities: ['RUSH'],
         attackEffectType: 'IMPACT',
@@ -314,8 +314,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 4, health: 3,
         description: '[突進]\n相手のターン中、相手のフォロワーからダメージを受けない。\n自分のターン中、ダメージを受けて体力が0になるとき、1残る。\n進化時：「しゑこ」1体を出す。',
         flavorText: '何を言われようとも、認めなければ敗北にはならない\nゆえに　ー「無敵」ー',
-        imageUrl: '/cards/white_tsubaki.png',
-        evolvedImageUrl: '/cards/white_tsubaki_2.png',
+        imageUrl: '/cards/white_tsubaki.webp',
+        evolvedImageUrl: '/cards/white_tsubaki_2.webp',
         tags: ['Knuckler'],
         passiveAbilities: ['RUSH', 'IMMUNE_TO_FOLLOWER_DAMAGE', 'GUTS_MY_TURN'],
         attackEffectType: 'ICE',
@@ -334,8 +334,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 2, health: 1,
         description: '[突進]\n進化時：自分の他のフォロワー1体を+2/+2する。',
         flavorText: '白ツバキ「その服にそのアクセサリーということは、ナックラーをやるということでよろしいか」\nしゑこ「ハイ？」',
-        imageUrl: '/cards/shieko.png',
-        evolvedImageUrl: '/cards/shieko_2.png',
+        imageUrl: '/cards/shieko.webp',
+        evolvedImageUrl: '/cards/shieko_2.webp',
         tags: ['Knuckler'],
         passiveAbilities: ['RUSH'],
         attackEffectType: 'IMPACT',
@@ -353,8 +353,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 2, health: 2,
         description: '[守護] [バリア]\nファンファーレ：自分のリーダーを2回復。\n進化時：自分のリーダーを2回復。',
         flavorText: '体の傷はアルコールで消毒\n心の傷もアルコールで治る',
-        imageUrl: '/cards/urara.png',
-        evolvedImageUrl: '/cards/urara_2.png',
+        imageUrl: '/cards/urara.webp',
+        evolvedImageUrl: '/cards/urara_2.webp',
         passiveAbilities: ['WARD', 'BARRIER'],
         attackEffectType: 'WATER',
         triggers: [
@@ -377,8 +377,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 8, health: 8,
         description: 'ファンファーレ：他のフォロワーすべてを破壊する。',
         flavorText: '盞華「なんか規則的すぎるんですよね」\nかすが「おぎゃああ、おぎゃ、おぎゃああーーー」\n盞華「うわ、適応してきたんですけど！」',
-        imageUrl: '/cards/kasuga.png',
-        evolvedImageUrl: '/cards/kasuga_2.png',
+        imageUrl: '/cards/kasuga.webp',
+        evolvedImageUrl: '/cards/kasuga_2.webp',
         triggers: [
             {
                 trigger: 'FANFARE',
@@ -410,8 +410,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 2, health: 1,
         description: 'ファンファーレ：ランダムな相手のフォロワー2体に1ダメージ。',
         flavorText: 'みてみてっ♪おっぱいぷるんぷる～んっ♪',
-        imageUrl: '/cards/sia.png',
-        evolvedImageUrl: '/cards/sia_2.png',
+        imageUrl: '/cards/sia.webp',
+        evolvedImageUrl: '/cards/sia_2.webp',
         attackEffectType: 'SLASH',
         triggers: [{
             trigger: 'FANFARE',
@@ -435,7 +435,7 @@ export const MOCK_CARDS: Card[] = [
         id: 'TOKEN_QUAKE_HOWLING', name: 'クエイクハウリング', cost: 0, type: 'SPELL',
         description: '相手のフォロワーすべてに2ダメージ。',
         flavorText: 'ドンドコドンドコｗｗ',
-        imageUrl: '/cards/QuakeHowling.png',
+        imageUrl: '/cards/QuakeHowling.webp',
         tags: ['Token'],
         attackEffectType: 'IMPACT',
         triggers: [{
@@ -447,7 +447,7 @@ export const MOCK_CARDS: Card[] = [
         id: 'TOKEN_FLICKER_JAB', name: 'フリッカージャブ', cost: 0, type: 'SPELL',
         description: '相手のフォロワー1体に2ダメージ。',
         flavorText: '「あいつバックハンドスマッシュ中に「こんにちは！」ってチャットできるらしいぞ。」\n「フラッシュサウザンドですよ！BHSでできるわけないでしょ！」\n今年はフリッカージャブでできるようになりましょう。',
-        imageUrl: '/cards/FlickerJab.png',
+        imageUrl: '/cards/FlickerJab.webp',
         tags: ['Token'],
         attackEffectType: 'IMPACT',
         triggers: [{
@@ -461,8 +461,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 1, health: 3,
         description: 'ファンファーレ：「まなりー」3体を出す。',
         flavorText: 'ぶっちー「やはりてんふぶバースか…私も同行しよう」\n盞華「ぶっち院」',
-        imageUrl: '/cards/bucchi.png',
-        evolvedImageUrl: '/cards/bucchi_2.png',
+        imageUrl: '/cards/bucchi.webp',
+        evolvedImageUrl: '/cards/bucchi_2.webp',
         attackEffectType: 'SLASH',
         relatedCards: ['c_manary'],
         triggers: [{
@@ -479,8 +479,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 6, health: 6,
         description: '[守護] [バリア] [オーラ]\n自分のターン終了時、[バリア]を得る。',
         flavorText: 'ヴァルルルルル',
-        imageUrl: '/cards/valkyrie.png',
-        evolvedImageUrl: '/cards/valkyrie_2.png',
+        imageUrl: '/cards/valkyrie.webp',
+        evolvedImageUrl: '/cards/valkyrie_2.webp',
         passiveAbilities: ['WARD', 'BARRIER', 'AURA'],
         attackEffectType: 'RAY',
         triggers: [
@@ -497,8 +497,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 2, health: 2,
         description: '[守護]',
         flavorText: 'チム木で足湯すんのきもちえ～^^',
-        imageUrl: '/cards/manary.png',
-        evolvedImageUrl: '/cards/manary_2.png',
+        imageUrl: '/cards/manary.webp',
+        evolvedImageUrl: '/cards/manary_2.webp',
         tags: ['Token'],
         passiveAbilities: ['WARD'],
         attackEffectType: 'WATER'
@@ -508,8 +508,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 2, health: 3,
         description: '[守護]\nファンファーレ：カードを1枚引く。',
         flavorText: '心のおちんちんがキングギドラ',
-        imageUrl: '/cards/potechi.png',
-        evolvedImageUrl: '/cards/potechi_2.png',
+        imageUrl: '/cards/potechi.webp',
+        evolvedImageUrl: '/cards/potechi_2.webp',
         passiveAbilities: ['WARD'],
         attackEffectType: 'SHOT',
         triggers: [{
@@ -522,8 +522,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 2, health: 1,
         description: 'ファンファーレ：相手のフォロワー1体に5ダメージ。\n進化時：相手のフォロワー1体に5ダメージ。',
         flavorText: '俺は四字熟語アンチですよ',
-        imageUrl: '/cards/Mono.png',
-        evolvedImageUrl: '/cards/Mono_2.png',
+        imageUrl: '/cards/Mono.webp',
+        evolvedImageUrl: '/cards/Mono_2.webp',
         attackEffectType: 'SHOT',
         triggers: [
             {
@@ -542,8 +542,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 4, health: 6,
         description: 'ファンファーレ：ランダムな相手のフォロワー2体を破壊する。お互いの最大PPが10以上なら、「すみませんが、これで終わりです。」1枚を手札に加える。\n超進化時：相手のフォロワー1体を破壊する。',
         flavorText: '有罪w',
-        imageUrl: '/cards/sara.png',
-        evolvedImageUrl: '/cards/sara_2.png',
+        imageUrl: '/cards/sara.webp',
+        evolvedImageUrl: '/cards/sara_2.webp',
         relatedCards: ['TOKEN_SORRY_THE_END'],
         attackEffectType: 'SHOT',
         triggers: [
@@ -566,7 +566,7 @@ export const MOCK_CARDS: Card[] = [
         id: 'TOKEN_SORRY_THE_END', name: 'すみませんが、これで終わりです。', cost: 3, type: 'SPELL',
         description: '相手のフォロワーすべてに5ダメージ。相手のリーダーに5ダメージ。カードを3枚引く。「sara」1体を出す。',
         flavorText: '"それ"が聞こえたら、終わり。',
-        imageUrl: '/cards/sorryTheEnd.png',
+        imageUrl: '/cards/sorryTheEnd.webp',
         tags: ['Token'],
         attackEffectType: 'SHOT',
         triggers: [{
@@ -584,8 +584,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 2, health: 2,
         description: 'ファンファーレ：カードを1枚引く。\n進化時：ランダムな相手のフォロワー1体を破壊する。',
         flavorText: '禁煙のコツは推し活をすることです',
-        imageUrl: '/cards/blue_tsubaki.png',
-        evolvedImageUrl: '/cards/blue_tsubaki_2.png',
+        imageUrl: '/cards/blue_tsubaki.webp',
+        evolvedImageUrl: '/cards/blue_tsubaki_2.webp',
         attackEffectType: 'SLASH',
         triggers: [
             {
@@ -602,7 +602,7 @@ export const MOCK_CARDS: Card[] = [
         id: 's_resignation_proxy', name: '退職代行', cost: 0, type: 'SPELL',
         description: '相手のランダムなフォロワー1体を破壊する。1枚ドローする。',
         flavorText: '色々あって1年近く休職してたけど金さえあればいくらでもできるなという感想',
-        imageUrl: '/cards/taisyokudaiko.png',
+        imageUrl: '/cards/taisyokudaiko.webp',
         tags: ['Token'],
         attackEffectType: 'SLASH',
         triggers: [{
@@ -617,7 +617,7 @@ export const MOCK_CARDS: Card[] = [
         id: 's_yucho_of_the_abyss', name: '悠長・オブ・ジ・アビス', cost: 0, type: 'SPELL',
         description: '相手のランダムなフォロワー1体に1ダメージ。これを現在のターン数分行う。',
         flavorText: 'お前それはさすがに悠長・オブ・ジ・アビスやぞ',
-        imageUrl: '/cards/yuchooftheabyss.png',
+        imageUrl: '/cards/yuchooftheabyss.webp',
         tags: ['Token'],
         attackEffectType: 'THUNDER',
         triggers: [{
@@ -631,7 +631,7 @@ export const MOCK_CARDS: Card[] = [
         id: 's_thats_mine', name: 'それ俺のやぞ！', cost: 2, type: 'SPELL',
         description: '相手のフォロワーを1体破壊する。破壊したフォロワーを自分の手札に加える。',
         flavorText: 'あじゃには言ってはいけないことがある。それは…',
-        imageUrl: '/cards/thatsmine.png',
+        imageUrl: '/cards/thatsmine.webp',
         tags: ['Token'],
         attackEffectType: 'ICE',
         triggers: [{
@@ -645,7 +645,7 @@ export const MOCK_CARDS: Card[] = [
         id: 's_tenfubu_yabe_hutari', name: 'てんふぶのヤベー2人', cost: 4, type: 'SPELL',
         description: '「ユキ」1体と「ぽてち」1体を出す。',
         flavorText: 'その二人は狂っていた。',
-        imageUrl: '/cards/tenfubuyabehutari.png',
+        imageUrl: '/cards/tenfubuyabehutari.webp',
         relatedCards: ['c_yuki', 'c_potechi'],
         triggers: [{
             trigger: 'FANFARE',
@@ -659,7 +659,7 @@ export const MOCK_CARDS: Card[] = [
         id: 's_samurai_tea', name: '侍茶', cost: 2, type: 'SPELL',
         description: 'カードを1枚引く。自分のフォロワーすべてを+1/+1する。',
         flavorText: '今日件の大学内にあった"侍茶"なるものをある人からの「見間違いじゃない？」発言を受けて確認したところ実は"特茶"でああ自分は脳内幕末なんだなあってなりました。',
-        imageUrl: '/cards/samuraitea.png',
+        imageUrl: '/cards/samuraitea.webp',
         triggers: [{
             trigger: 'FANFARE',
             effects: [
@@ -672,7 +672,7 @@ export const MOCK_CARDS: Card[] = [
         id: 's_crazy_knucklers', name: 'クレイジー・ナックラーズ', cost: 5, type: 'SPELL',
         description: '「白ツバキ」と「しゑこ」を場に出す。それらは+1/+1される。1枚ドローする。',
         flavorText: '白ツバキ「さぁ！行きますよ、しゑこさん！」\nしゑこ「ちょwww おまwww」',
-        imageUrl: '/cards/crazy_knucklers.png',
+        imageUrl: '/cards/crazy_knucklers.webp',
         relatedCards: ['c_white_tsubaki', 'c_shieko'],
         triggers: [{
             trigger: 'FANFARE',
@@ -688,8 +688,8 @@ export const MOCK_CARDS: Card[] = [
         id: 'c_amandava', name: 'amandava', cost: 5, attack: 3, health: 4, type: 'FOLLOWER',
         description: 'ファンファーレ：ランダムな相手のフォロワー3体の体力を1にする。\n進化時：相手のフォロワーすべてに1ダメージ。',
         flavorText: '草',
-        imageUrl: '/cards/amandava.png',
-        evolvedImageUrl: '/cards/amandava_2.png',
+        imageUrl: '/cards/amandava.webp',
+        evolvedImageUrl: '/cards/amandava_2.webp',
         attackEffectType: 'SHOT',
         triggers: [
             {
@@ -710,8 +710,8 @@ export const MOCK_CARDS: Card[] = [
         id: 'c_alice', name: 'ありす', cost: 3, attack: 1, health: 1, type: 'FOLLOWER',
         description: 'ファンファーレ：ランダムな相手のフォロワー2体に2ダメージ。\n進化時：ランダムな相手のフォロワー2体に2ダメージ。',
         flavorText: 'これは課金するべきか…？',
-        imageUrl: '/cards/alice.png',
-        evolvedImageUrl: '/cards/alice_2.png',
+        imageUrl: '/cards/alice.webp',
+        evolvedImageUrl: '/cards/alice_2.webp',
         attackEffectType: 'FIRE',
         triggers: [
             {
@@ -734,8 +734,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 3, health: 4,
         description: 'ファンファーレ：「水氷龍」1体を出す。\n進化時：相手のフォロワー1体に3ダメージ。',
         flavorText: 'チーム名をペテルギウスファイナルキャノンにしないなら\n俺抜けるわ',
-        imageUrl: '/cards/yuri.png',
-        evolvedImageUrl: '/cards/yuri_2.png',
+        imageUrl: '/cards/yuri.webp',
+        evolvedImageUrl: '/cards/yuri_2.webp',
         attackEffectType: 'WATER',
         relatedCards: ['TOKEN_SUIHYORYU'],
         triggers: [
@@ -758,8 +758,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 4, health: 4,
         description: '[突進] [守護]\n自分のターン開始時、このフォロワーを破壊する。',
         flavorText: '何これ知らん…こわ…',
-        imageUrl: '/cards/suihyoryu.png',
-        evolvedImageUrl: '/cards/suihyoryu.png',
+        imageUrl: '/cards/suihyoryu.webp',
+        evolvedImageUrl: '/cards/suihyoryu.webp',
         tags: ['Token'],
         passiveAbilities: ['RUSH', 'WARD'],
         attackEffectType: 'ICE',
@@ -777,8 +777,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 1, health: 2,
         description: '[守護] [バリア]\nターン終了時、リーダーのHPを2回復。\n進化時：「翼」を手札に加える。',
         flavorText: 'ポテチは週7回まで',
-        imageUrl: '/cards/cyoriena.png',
-        evolvedImageUrl: '/cards/cyoriena_2.png',
+        imageUrl: '/cards/cyoriena.webp',
+        evolvedImageUrl: '/cards/cyoriena_2.webp',
         relatedCards: ['TOKEN_TSUBASA'],
         tags: ['Token'],
         passiveAbilities: ['WARD', 'BARRIER'],
@@ -798,7 +798,7 @@ export const MOCK_CARDS: Card[] = [
         id: 'TOKEN_TSUBASA', name: '翼', cost: 1, type: 'SPELL',
         description: '自分のフォロワー1体は[疾走]を得る。',
         flavorText: 'いい翼をお持ちですね。',
-        imageUrl: '/cards/tsubasa.png',
+        imageUrl: '/cards/tsubasa.webp',
         tags: ['Token'],
         triggers: [{
             trigger: 'FANFARE',
@@ -820,8 +820,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 5, health: 5,
         description: 'ファンファーレ：相手のフォロワー1体を破壊する。\nラストワード：ネクロマンス 7：「yoRuka」1体を場に出す。\n超進化時：相手のフォロワーランダム2体を破壊する。',
         flavorText: 'Yは滅びぬ。何度でも蘇るさ。',
-        imageUrl: '/cards/yoRuka.png',
-        evolvedImageUrl: '/cards/yoRuka_2.png',
+        imageUrl: '/cards/yoRuka.webp',
+        evolvedImageUrl: '/cards/yoRuka_2.webp',
         attackEffectType: 'SUMI',
         triggers: [
             {
@@ -850,8 +850,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 2, health: 3,
         description: '[隠密]\nファンファーレ：「悠霞」を場に出す。それは[突進]を得る。「刹那」を1体場に出す。\nラストワード：墓地を4増やす。\n超進化時：「刹那」を1体場に出す。ネクロマンス 4：自分の他のフォロワーすべては+2/+0する。',
         flavorText: 'ファントムこそ完璧！',
-        imageUrl: '/cards/haruka.png',
-        evolvedImageUrl: '/cards/haruka_2.png',
+        imageUrl: '/cards/haruka.webp',
+        evolvedImageUrl: '/cards/haruka_2.webp',
         passiveAbilities: ['STEALTH'],
         attackEffectType: 'SLASH',
         relatedCards: ['c_yuka', 'c_setsuna'],
@@ -884,8 +884,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 1, health: 1,
         description: '[疾走] [必殺]\nラストワード：相手のランダムなフォロワーの攻撃力を-1する。墓地を2増やす。',
         flavorText: 'ファントムこそ正義！',
-        imageUrl: '/cards/setsuna.png',
-        evolvedImageUrl: '/cards/setsuna_2.png',
+        imageUrl: '/cards/setsuna.webp',
+        evolvedImageUrl: '/cards/setsuna_2.webp',
         passiveAbilities: ['STORM', 'BANE'],
         attackEffectType: 'SUMI',
         triggers: [
@@ -904,8 +904,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 1, health: 5,
         description: '[守護] [オーラ]\nファンファーレ：「刹那」を1体場に出す。\nラストワード：墓地を3増やす。\n進化時：相手のランダムなフォロワー1体に3ダメージ。これを2回行う。',
         flavorText: 'ファントムこそ至高！',
-        imageUrl: '/cards/yuka.png',
-        evolvedImageUrl: '/cards/yuka_2.png',
+        imageUrl: '/cards/yuka.webp',
+        evolvedImageUrl: '/cards/yuka_2.webp',
         passiveAbilities: ['WARD', 'AURA'],
         attackEffectType: 'SHOT',
         relatedCards: ['c_setsuna'],
@@ -936,7 +936,7 @@ export const MOCK_CARDS: Card[] = [
         id: 's_hayakikoto', name: '疾きこと風の如く', cost: 4, type: 'SPELL',
         description: '「刹那」を2体場に出す。1枚ドローする。',
         flavorText: '速さを突き詰め続けた者の領域',
-        imageUrl: '/cards/hayakikoto.png',
+        imageUrl: '/cards/hayakikoto.webp',
         relatedCards: ['c_setsuna'],
         triggers: [
             {
@@ -954,7 +954,7 @@ export const MOCK_CARDS: Card[] = [
         id: 's_keishou', name: '継承される力', cost: 9, type: 'SPELL',
         description: '相手のランダムなフォロワー1体を破壊する。破壊したフォロワーを自分の手札に加え、そのコストを-9する。',
         flavorText: 'かつての輝きは受け継がれ\n　静かに燃え上がる',
-        imageUrl: '/cards/keisyopower.png',
+        imageUrl: '/cards/keisyopower.webp',
         triggers: [
             {
                 trigger: 'FANFARE',
@@ -969,7 +969,7 @@ export const MOCK_CARDS: Card[] = [
         id: 's_night_parade', name: 'ナイト・パレード', cost: 10, type: 'SPELL',
         description: 'ネクロマンス 4：「刹那」を1体場に出す。これを場が上限になるまで繰り返す。\n自分のフォロワーすべては+1/+0する。',
         flavorText: '夜の宴は続く。',
-        imageUrl: '/cards/nightparade.png',
+        imageUrl: '/cards/nightparade.webp',
         relatedCards: ['c_setsuna'],
         triggers: [
             {
@@ -989,8 +989,8 @@ export const MOCK_CARDS: Card[] = [
         description: '[突進]',
         tags: ['Token'],
         passiveAbilities: ['RUSH'],
-        imageUrl: '/cards/hamuchan.png',
-        evolvedImageUrl: '/cards/hamuchan_2.png',
+        imageUrl: '/cards/hamuchan.webp',
+        evolvedImageUrl: '/cards/hamuchan_2.webp',
         attackEffectType: 'SLASH'
     },
     // --- つぶまる(真の姿) ---
@@ -999,8 +999,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 0, health: 2,
         description: '[疾走]\nファンファーレ：コンボ X：自分を+X/+0する。',
         passiveAbilities: ['STORM'],
-        imageUrl: '/cards/tsubumaru_truth.png',
-        evolvedImageUrl: '/cards/tsubumaru_truth_2.png',
+        imageUrl: '/cards/tsubumaru_truth.webp',
+        evolvedImageUrl: '/cards/tsubumaru_truth_2.webp',
         attackEffectType: 'SLASH',
         triggers: [{
             trigger: 'FANFARE',
@@ -1014,8 +1014,8 @@ export const MOCK_CARDS: Card[] = [
         id: 'c_dog', name: '犬', cost: 2, type: 'FOLLOWER',
         attack: 2, health: 2,
         description: 'ファンファーレ：自分の他のフォロワー1体を選び、手札に戻す。\n超進化時：自分のPPを3回復。',
-        imageUrl: '/cards/dog.png',
-        evolvedImageUrl: '/cards/dog_2.png',
+        imageUrl: '/cards/dog.webp',
+        evolvedImageUrl: '/cards/dog_2.webp',
         attackEffectType: 'SLASH',
         triggers: [
             {
@@ -1038,8 +1038,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 1, health: 2,
         description: '[守護]\nファンファーレ：相手のランダムなフォロワー1体を破壊する。',
         passiveAbilities: ['WARD'],
-        imageUrl: '/cards/elephant.png',
-        evolvedImageUrl: '/cards/elephant_2.png',
+        imageUrl: '/cards/elephant.webp',
+        evolvedImageUrl: '/cards/elephant_2.webp',
         attackEffectType: 'IMPACT',
         triggers: [{
             trigger: 'FANFARE',
@@ -1053,8 +1053,8 @@ export const MOCK_CARDS: Card[] = [
         id: 'c_ikirin', name: 'イキリン', cost: 3, type: 'FOLLOWER',
         attack: 2, health: 2,
         description: 'ファンファーレ：相手のランダムなフォロワー1体に2ダメージ。\nターン終了時、「ハムチャン」を1枚手札に加える。',
-        imageUrl: '/cards/ikirin.png',
-        evolvedImageUrl: '/cards/ikirin_2.png',
+        imageUrl: '/cards/ikirin.webp',
+        evolvedImageUrl: '/cards/ikirin_2.webp',
         attackEffectType: 'SLASH',
         relatedCards: ['TOKEN_HAMUCHAN'],
         triggers: [
@@ -1077,8 +1077,8 @@ export const MOCK_CARDS: Card[] = [
         id: 'c_panda', name: 'パンダ', cost: 1, type: 'FOLLOWER',
         attack: 1, health: 1,
         description: 'ファンファーレ：「ハムチャン」1体を手札に加える。コンボ 3:ランダムな相手のフォロワー1体に3ダメージ。',
-        imageUrl: '/cards/panda.png',
-        evolvedImageUrl: '/cards/panda_2.png',
+        imageUrl: '/cards/panda.webp',
+        evolvedImageUrl: '/cards/panda_2.webp',
         attackEffectType: 'IMPACT',
         relatedCards: ['TOKEN_HAMUCHAN'],
         triggers: [{
@@ -1095,7 +1095,7 @@ export const MOCK_CARDS: Card[] = [
         attack: 4, health: 5,
         description: '[突進]\n手札で働く：相手のフォロワーが破壊された時、このカードのコストを-1する。',
         passiveAbilities: ['RUSH'],
-        imageUrl: '/cards/irakuma.png',
+        imageUrl: '/cards/irakuma.webp',
         attackEffectType: 'IMPACT',
         handEffect: {
             trigger: 'ON_ENEMY_FOLLOWER_DESTROY',
@@ -1109,8 +1109,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 3, health: 3,
         description: '[突進]\nファンファーレ：山札から2枚ドローする。\n進化時：相手のランダムなフォロワー1体に1ダメージ。これを現在の自分の手札の枚数分行う。',
         passiveAbilities: ['RUSH'],
-        imageUrl: '/cards/tsulion.png',
-        evolvedImageUrl: '/cards/tsulion_2.png',
+        imageUrl: '/cards/tsulion.webp',
+        evolvedImageUrl: '/cards/tsulion_2.webp',
         attackEffectType: 'SLASH',
         triggers: [
             {
@@ -1132,8 +1132,8 @@ export const MOCK_CARDS: Card[] = [
         id: 'c_gorilla', name: 'ゴリラ・ゴリラ・ゴリラ', cost: 8, type: 'FOLLOWER',
         attack: 4, health: 4,
         description: '手札で働く：自分のフォロワーが場から離れた時、このカードのコストを-1する。\nファンファーレ：相手のフォロワー1体に4ダメージ。コンボ 3：さらに、相手のランダムなフォロワー1体に3ダメージ。',
-        imageUrl: '/cards/gorilla.png',
-        evolvedImageUrl: '/cards/gorilla_2.png',
+        imageUrl: '/cards/gorilla.webp',
+        evolvedImageUrl: '/cards/gorilla_2.webp',
         attackEffectType: 'IMPACT',
         handEffect: {
             trigger: 'ON_ALLY_LEAVE_BOARD',
@@ -1152,7 +1152,7 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 's_animal_paradise', name: 'アニマル・パラダイス', cost: 10, type: 'SPELL',
         description: '自分の手札が最大枚数になるまでドローする。自分の手札のすべてのカードのコストを-1する。ただし、この効果でコストは0にはならない。自分のPPを7回復。',
-        imageUrl: '/cards/animal_paradise.png',
+        imageUrl: '/cards/animal_paradise.webp',
         attackEffectType: 'SLASH',
         triggers: [{
             trigger: 'FANFARE',
@@ -1167,7 +1167,7 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 's_leaving_early', name: '早退します', cost: 1, type: 'SPELL',
         description: '自分のフォロワー1体を選び、手札に戻す。相手のランダムなフォロワー1体に2ダメージ。',
-        imageUrl: '/cards/leaving_early.png',
+        imageUrl: '/cards/leaving_early.webp',
         attackEffectType: 'SLASH',
         triggers: [{
             trigger: 'FANFARE',
@@ -1181,7 +1181,7 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 's_hamuchan_gather', name: '集まれハムチャン', cost: 1, type: 'SPELL',
         description: '「ハムチャン」2体を手札に加える。',
-        imageUrl: '/cards/hamuchan_gather.png',
+        imageUrl: '/cards/hamuchan_gather.webp',
         attackEffectType: 'SLASH',
         relatedCards: ['TOKEN_HAMUCHAN'],
         triggers: [{
@@ -1198,8 +1198,8 @@ export const MOCK_CARDS: Card[] = [
         attack: 4, health: 4,
         description: '[守護][オーラ]\nファンファーレ：「ハムチャン」2体を手札に加える。相手のランダムなフォロワー2体を「ハムチャン」に変化させる。\n超進化時：自分のリーダーは、「自分のハムチャンが場に出た時、それは疾走を得る」を持つ。「ハムチャン」を2体場に出す。',
         passiveAbilities: ['WARD', 'AURA'],
-        imageUrl: '/cards/tsubumaru_human.png',
-        evolvedImageUrl: '/cards/tsubumaru_human_2.png',
+        imageUrl: '/cards/tsubumaru_human.webp',
+        evolvedImageUrl: '/cards/tsubumaru_human_2.webp',
         attackEffectType: 'SLASH',
         relatedCards: ['TOKEN_HAMUCHAN'],
         triggers: [
