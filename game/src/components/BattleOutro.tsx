@@ -18,7 +18,11 @@ interface BattleOutroProps {
     scale?: number; // スケールファクター
     boardLeft?: number; // 盤面の左端（px）。勝敗の文字は左のカード情報の欄を除いた盤面の真ん中に出す
     resultText?: string; // 勝敗の文字を差し替える（観戦では「○○の勝利」）
+    lastWordMs?: number; // 敗者の最後のセリフの長さ。zoom で言い始め、言い終わってから爆発する
 }
+
+/** 言い終わってから爆発するまでの間 */
+const LAST_WORD_REST_MS = 250;
 
 interface Particle {
     id: number;
@@ -39,9 +43,12 @@ export const BattleOutro: React.FC<BattleOutroProps> = ({
     onShakeIntensityChange,
     scale = 1,
     boardLeft = 0,
-    resultText
+    resultText,
+    lastWordMs = 0
 }) => {
     const [phase, setPhase] = useState<OutroPhase>('start');
+    // セリフが爆発までの 1.4 秒に収まらない分だけ、ズームと白くなる時間を延ばす
+    const [hold] = useState(() => (lastWordMs > 0 ? Math.max(0, lastWordMs + LAST_WORD_REST_MS - 1400) : 0));
     const [loserPosition, setLoserPosition] = useState<{ x: number; y: number; size: number } | null>(null);
     const [particles, setParticles] = useState<Particle[]>([]);
 
@@ -66,8 +73,8 @@ export const BattleOutro: React.FC<BattleOutroProps> = ({
     useEffect(() => {
         const timings: { [key in OutroPhase]?: number } = {
             'start': 200,
-            'zoom': 600,
-            'white-fade': 800,
+            'zoom': 600 + hold * 0.5,
+            'white-fade': 800 + hold * 0.5,
             'explode': 1200,  // 振動の時間を考慮して少し長く
             'result-text': 1800,
             'fade-out': 600,

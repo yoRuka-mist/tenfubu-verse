@@ -40,7 +40,7 @@ export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
         category: 'FEATURE',
         version: 'Ver 2.14',
         title: '副題「今、暁へ」とボイスを追加しました',
-        summary: 'ゲーム開始時のセリフと、Yのリーダーが攻撃を受けた時の声を追加しました。',
+        summary: 'ゲーム開始時のセリフと、Yのリーダーの声を追加しました。',
         sections: [
             {
                 heading: 'タイトル画面',
@@ -52,7 +52,7 @@ export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
             {
                 heading: 'リーダーの声',
                 items: [
-                    'Yのリーダーが攻撃を受けると、声を出すようになりました。ほかのリーダーの声は、これから順に追加します。',
+                    'Yのリーダーに、試合開始・攻撃を受けた時・負けた時・勝利画面・スタンプの声を付けました。ほかのリーダーの声は、これから順に追加します。',
                     '設定と対戦中のメニューで、ボイスのオン・オフと音量を変えられます。',
                 ],
             },

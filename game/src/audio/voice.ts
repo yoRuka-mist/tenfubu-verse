@@ -1,6 +1,6 @@
 // ボイス（リーダーの声）。鳴らす仕組みは効果音と同じ（se.ts）。音は public/se/voice/
-import type { AudioSettings, ClassType } from '../core/types';
-import { playSe, preloadSe } from './se';
+import type { AudioSettings, ClassType, StampId } from '../core/types';
+import { playSe, preloadSe, seDurationMs } from './se';
 
 /** ゲーム開始のセリフ「てんふぶバース　今、暁へ」 */
 export const TITLE_VOICE = 'voice/title_call';
@@ -10,6 +10,28 @@ export const TITLE_VOICE = 'voice/title_call';
  */
 export const HIT_VOICES: Partial<Record<ClassType, readonly string[]>> = {
     YORUKA: ['voice/yoruka_hit_1', 'voice/yoruka_hit_2', 'voice/yoruka_hit_3', 'voice/yoruka_hit_4', 'voice/yoruka_hit_5', 'voice/yoruka_hit_6'],
+};
+
+/** start: 決闘開始の表示と同時 ／ lose: 体力が 0 になって爆発するまで ／ win: 勝利画面 */
+export type LeaderLine = 'start' | 'lose' | 'win';
+
+interface LeaderLines {
+    lines: Record<LeaderLine, string>;
+    /** 勝利画面に出すセリフの文字 */
+    winText: string;
+    stamps: Record<StampId, string>;
+}
+
+/** 決まった場面のセリフとスタンプの声。被弾の声と同じく、書いていないクラスは鳴らさない */
+export const LEADER_LINES: Partial<Record<ClassType, LeaderLines>> = {
+    YORUKA: {
+        lines: { start: 'voice/yoruka_start', lose: 'voice/yoruka_lose', win: 'voice/yoruka_win' },
+        winText: '鬼々怪々、力こそパワー。',
+        stamps: {
+            1: 'voice/yoruka_stamp_1', 2: 'voice/yoruka_stamp_2', 3: 'voice/yoruka_stamp_3', 4: 'voice/yoruka_stamp_4',
+            5: 'voice/yoruka_stamp_5', 6: 'voice/yoruka_stamp_6', 7: 'voice/yoruka_stamp_7', 8: 'voice/yoruka_stamp_8',
+        },
+    },
 };
 
 /** 続けて当たっても声が重ならないよう、同じ人の声はこれだけ空ける */
@@ -42,6 +64,32 @@ export function playHitVoice(who: string, cls: ClassType | undefined, settings: 
     playVoice(name, settings);
 }
 
-export function preloadHitVoices(classes: readonly (ClassType | undefined)[]): void {
-    for (const cls of new Set(classes)) if (cls && HIT_VOICES[cls]) preloadSe(HIT_VOICES[cls]!);
+const audible = (settings: VoiceSettings) => settings.voiceEnabled !== false && settings.voice > 0;
+
+export function playLeaderLine(cls: ClassType | undefined, line: LeaderLine, settings: VoiceSettings): void {
+    const name = cls && LEADER_LINES[cls]?.lines[line];
+    if (name) playVoice(name, settings, 1.3);
+}
+
+/** セリフを言い終わるまでの長さ（ミリ秒）。声が無い・切ってある時は 0 */
+export function leaderLineMs(cls: ClassType | undefined, line: LeaderLine, settings: VoiceSettings): number {
+    const name = cls && LEADER_LINES[cls]?.lines[line];
+    return name && audible(settings) ? seDurationMs(name) : 0;
+}
+
+/** スタンプの声。鳴らしたら true（呼ぶ側はスタンプの効果音を控えめにする） */
+export function playStampVoice(cls: ClassType, stampId: StampId, settings: VoiceSettings): boolean {
+    const name = LEADER_LINES[cls]?.stamps[stampId];
+    if (!name || !audible(settings)) return false;
+    playVoice(name, settings, 1.3);
+    return true;
+}
+
+/** 対戦する 2 人の声を先に読んでおく */
+export function preloadLeaderVoices(classes: readonly (ClassType | undefined)[]): void {
+    for (const cls of new Set(classes)) {
+        if (!cls) continue;
+        const own = LEADER_LINES[cls];
+        preloadSe([...(HIT_VOICES[cls] ?? []), ...(own ? [...Object.values(own.lines), ...Object.values(own.stamps)] : [])]);
+    }
 }
