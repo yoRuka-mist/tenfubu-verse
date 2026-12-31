@@ -28,7 +28,7 @@ const CREDITS: readonly { heading: string; texts: readonly string[]; line?: stri
     },
     {
         heading: 'AI の利用',
-        texts: ['イラストやプログラムなどの制作に、生成 AI を利用しています。'],
+        texts: ['イラストやプログラムなどの制作に、生成 AI を利用しています。', 'リーダーの動きは、MiniMax H3（動画生成 AI）で作成しました。'],
     },
     {
         heading: 'BGM',

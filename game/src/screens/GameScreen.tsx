@@ -20,6 +20,7 @@ import { BattleIntro } from '../components/BattleIntro';
 import { BattleOutro, OutroPhase } from '../components/BattleOutro';
 import { TurnTimer } from '../components/TurnTimer';
 import { LeaderEffectMarks } from '../components/LeaderEffectMarks';
+import { LeaderIdleVideo } from '../components/LeaderIdleVideo';
 import { CostBadge, HudFlameIcon, HudSkullIcon, LeaderFrame, LeaderHpBadge, StatBadge, statNumDy } from '../components/GorgeousBadges';
 import { useGameNetwork } from '../network/hooks';
 import { P2PAdapter } from '../network/P2PAdapter';
@@ -10745,6 +10746,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             : opponentHasHamuchanStorm ? 'leaderHamuchanStormPulse 2s ease-in-out infinite' : 'none',
                                         ...oppOutroStyle,
                                     }}>
+                                        <LeaderIdleVideo cls={opponent.class} offset />
                                         {/* Cyan overlay for LEADER_DAMAGE_CAP or leaderDamageShield effect */}
                                         {opponentHasCyanEffect && (
                                             <div style={{
@@ -11850,6 +11852,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             ? { width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top', pointerEvents: 'none' }
                                             : { width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }
                                         } />
+                                        <LeaderIdleVideo cls={player.class} />
                                         {/* Cyan overlay for LEADER_DAMAGE_CAP or leaderDamageShield effect */}
                                         {playerHasCyanEffect && (
                                             <div style={{
