@@ -88,24 +88,25 @@ const HomeCard: React.FC<{ cardId: string }> = ({ cardId }) => {
     const front = assetUrl(cardImage(card));
     const back = card.type === 'FOLLOWER' && card.evolvedImageUrl ? assetUrl(resolveCardArt(card.evolvedImageUrl)) : front;
     return (
-        <div className="v-homecard v-rise" style={{ animationDelay: '.03s' }}>
-            <div ref={spinRef} className={`spin${dragging ? ' drag' : ''}`}
-                onPointerDown={event => {
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    Object.assign(state.current, { dragging: true, velocity: 0, lastX: event.clientX, lastT: performance.now() });
-                    setDragging(true);
-                }}
-                onPointerMove={event => {
-                    const s = state.current;
-                    if (!s.dragging) return;
-                    const now = performance.now();
-                    const dx = event.clientX - s.lastX;
-                    s.angle += dx * 0.5;
-                    if (now > s.lastT) s.velocity = dx * 0.5 / (now - s.lastT);
-                    s.lastX = event.clientX; s.lastT = now;
-                }}
-                onPointerUp={() => { Object.assign(state.current, { dragging: false, idleSince: performance.now() }); setDragging(false); }}
-                onPointerCancel={() => { Object.assign(state.current, { dragging: false, idleSince: performance.now() }); setDragging(false); }}>
+        // つかむ判定は回るカードではなく、動かない外枠で受ける（真横を向いて細く見える時もつかめる）
+        <div className={`v-homecard v-rise${dragging ? ' drag' : ''}`} style={{ animationDelay: '.03s' }}
+            onPointerDown={event => {
+                event.currentTarget.setPointerCapture(event.pointerId);
+                Object.assign(state.current, { dragging: true, velocity: 0, lastX: event.clientX, lastT: performance.now() });
+                setDragging(true);
+            }}
+            onPointerMove={event => {
+                const s = state.current;
+                if (!s.dragging) return;
+                const now = performance.now();
+                const dx = event.clientX - s.lastX;
+                s.angle += dx * 0.5;
+                if (now > s.lastT) s.velocity = dx * 0.5 / (now - s.lastT);
+                s.lastX = event.clientX; s.lastT = now;
+            }}
+            onPointerUp={() => { Object.assign(state.current, { dragging: false, idleSince: performance.now() }); setDragging(false); }}
+            onPointerCancel={() => { Object.assign(state.current, { dragging: false, idleSince: performance.now() }); setDragging(false); }}>
+            <div ref={spinRef} className="spin">
                 <div className="side" style={{ backgroundImage: `url(${front})` }} />
                 <div className="side back" style={{ backgroundImage: `url(${back})` }} />
             </div>

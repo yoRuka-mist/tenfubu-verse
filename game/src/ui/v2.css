@@ -208,7 +208,6 @@ dialog.v-notice-dialog.v-leave::backdrop { opacity: 0; transition: opacity .18s 
 @keyframes v-leave { to { opacity: 0; scale: .97; } }
 @keyframes v-sheen { 0% { transform: translateX(-160%) skewX(-20deg); } 42%, 100% { transform: translateX(380%) skewX(-20deg); } }
 .v-sheen::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.28) 50%, transparent); animation: v-sheen 3.6s ease-in-out infinite; pointer-events: none; }
-@keyframes v-breathe { 0%, 100% { translate: 0 0; } 50% { translate: 0 -.25rem; } }
 @keyframes v-spin { to { rotate: 360deg; } }
 @keyframes v-pop { 0% { scale: 1; } 40% { scale: 1.32; } 100% { scale: 1; } }
 
@@ -236,9 +235,10 @@ dialog.v-notice-dialog.v-leave::backdrop { opacity: 0; transition: opacity .18s 
 .v-topright { position: absolute; right: 1.5rem; top: 1.5rem; display: flex; gap: .7rem; align-items: center; z-index: 2; }
 
 /* 飾りのカード: 画面の左を大きく使う。回って手前に来た辺がプレイヤー名・下のメニューに掛からないよう、遠近は浅め */
-.v-homecard { position: absolute; left: 6rem; top: 7rem; width: 28.6rem; height: 40rem; perspective: 110rem; z-index: 1; }
-.v-homecard .spin { position: absolute; inset: 0; transform-style: preserve-3d; cursor: grab; }
-.v-homecard .spin.drag { cursor: grabbing; }
+.v-homecard { position: absolute; left: 6rem; top: 7rem; width: 28.6rem; height: 40rem; perspective: 110rem; z-index: 1; cursor: grab; }
+.v-homecard.drag { cursor: grabbing; }
+/* 回る面は判定を持たない（つかむのは動かない外枠） */
+.v-homecard .spin { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; }
 .v-homecard .side { position: absolute; inset: 0; border-radius: 1.3rem; backface-visibility: hidden; background: #2d3748 center/cover no-repeat; border: .22rem solid #d9b25a; box-shadow: 0 1rem 3rem rgba(0,0,0,.6); }
 .v-homecard .side.back { transform: rotateY(180deg); border-color: #b794f4; }
 
@@ -247,7 +247,7 @@ dialog.v-notice-dialog.v-leave::backdrop { opacity: 0; transition: opacity .18s 
     grid-template-areas: "cap cap" "leader info" "leader btn"; }
 .v-deckplate .cap { grid-area: cap; display: flex; align-items: center; gap: .5rem; font-size: .85rem; color: var(--gold); }
 .v-deckplate .cap::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, #e8c877, transparent); }
-.v-deckplate .leader { grid-area: leader; align-self: stretch; aspect-ratio: 1; border-radius: .5rem; border: .12rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); background-size: 190%; background-position: 50% 8%; box-shadow: 0 0 .8rem color-mix(in srgb, var(--cc) 55%, transparent); animation: v-breathe 5s ease-in-out infinite; }
+.v-deckplate .leader { grid-area: leader; align-self: stretch; aspect-ratio: 1; border-radius: .5rem; border: .12rem solid color-mix(in srgb, var(--cc) 60%, #fff1c2); background-size: 190%; background-position: 50% 8%; box-shadow: 0 0 .8rem color-mix(in srgb, var(--cc) 55%, transparent); }
 .v-deckplate .info { grid-area: info; min-width: 0; }
 .v-deckplate .row { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
 .v-deckplate .cls { font-size: .75rem; color: color-mix(in srgb, var(--cc) 55%, #fff); display: flex; align-items: center; gap: .35rem; white-space: nowrap; }
