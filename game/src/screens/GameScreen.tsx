@@ -59,7 +59,7 @@ const azyaLeaderImg = getAssetUrl('/leaders/azya_leader.png');
 const senkaLeaderImg = getAssetUrl('/leaders/senka_leader.png');
 const yorukaLeaderImg = getAssetUrl('/leaders/yoRuka_leader.png');
 const tsubumaruLeaderImg = getAssetUrl('/leaders/tsubumaru_leader.png');
-const geneiLeaderImg = getAssetUrl('/cards/genei/leader_soushippu.png'); // 幻影の陣（双疾風）
+const geneiLeaderImg = getAssetUrl('/cards/genei/leader_soushippu.webp'); // 幻影の陣（双疾風）
 
 // Sleeve Images (Card Back)
 const azyaSleeve = getAssetUrl('/sleeves/azya_sleeve.png');
@@ -1950,7 +1950,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                         <div style={{
                             width: Math.max(200 * scale, 80),
                             height: Math.max(280 * scale, 112),
-                            backgroundImage: `url(${getAssetUrl(resolveCardArt(selectedCardInfo.imageUrl || `/cards/${selectedCardInfo.id}.png`))})`,
+                            backgroundImage: `url(${getAssetUrl(resolveCardArt(selectedCardInfo.imageUrl || `/cards/${selectedCardInfo.id}.webp`))})`,
                             backgroundSize: 'cover',
                             backgroundPosition: 'center',
                             borderRadius: Math.max(12 * scale, 4),

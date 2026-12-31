@@ -23,7 +23,7 @@ export const CLASS_INFO: Record<ClassType, ClassInfo> = {
     YORUKA: { name: 'Y', color: '#9a5fe0', leader: assetUrl('/leaders/yoRuka_leader.png'), face: { eye: 0.333, chin: 0.460 } },
     TSUBUMARU: { name: 'つぶまる', color: '#3fb56e', leader: assetUrl('/leaders/tsubumaru_leader.png'), face: { eye: 0.289, chin: 0.420 } },
     // 幻影の陣: リーダーは双疾風（今は仮の絵）
-    GENEI: { name: '幻影の陣', color: '#2ab3b8', leader: assetUrl('/cards/genei/leader_soushippu.png'), face: { eye: 0.256, chin: 0.365 } },
+    GENEI: { name: '幻影の陣', color: '#2ab3b8', leader: assetUrl('/cards/genei/leader_soushippu.webp'), face: { eye: 0.256, chin: 0.365 } },
 };
 
 /**

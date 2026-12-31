@@ -341,8 +341,8 @@ try {
         const card = getCardDefinition('c_' + id);
         assert.equal(card.name, name);
         assert.equal(card.attackEffectType, fx);
-        assert.equal(card.imageUrl, '/cards/genei/' + id + '.png');
-        assert.equal(card.evolvedImageUrl, '/cards/genei/' + id + '_2.png');
+        assert.equal(card.imageUrl, '/cards/genei/' + id + '.webp');
+        assert.equal(card.evolvedImageUrl, '/cards/genei/' + id + '_2.webp');
     }
     h = handCard('c_tsukasa');
     s = play(setup({ hand: [h], pp: 3 }), h.instanceId);

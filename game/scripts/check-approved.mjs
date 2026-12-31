@@ -42,11 +42,11 @@ try {
         for (const cls of ['SENKA','AJA','YORUKA','TSUBUMARU','GENEI'])
             assert.equal(isCardAllowedInClass(key,cls), cls === (i < 3 ? 'SENKA' : i < 6 ? 'AJA' : i < 8 ? 'YORUKA' : 'TSUBUMARU'));
     });
-    assert.equal(getCardDefinition('s_dream_ember').imageUrl, '/cards/dream_ember.png', '夢の残り火は専用絵に差し替え');
+    assert.equal(getCardDefinition('s_dream_ember').imageUrl, '/cards/dream_ember.webp', '夢の残り火は専用絵に差し替え');
     assert.equal(getCardDefinition('s_michizure_onibi').cost, 2);
     assert.equal(getCardDefinition('s_michizure_onibi').type, 'SPELL');
     assert.equal(getCardDefinition('s_michizure_onibi').attackEffectType, 'FIRE');
-    assert.equal(getCardDefinition('s_michizure_onibi').imageUrl, '/cards/michizure_onibi.png');
+    assert.equal(getCardDefinition('s_michizure_onibi').imageUrl, '/cards/michizure_onibi.webp');
     assert.ok(getCardDefinition('s_michizure_onibi').description.includes('その後、自分の墓地を1増やす。'), '鬼火の説明文に墓地+1を含む');
     assert.ok(!MOCK_CARDS.some(c => c.id.startsWith('x1_') || ['挟み撃ち','いけっ、ハムチャン！','身を切る一閃'].includes(c.name)));
     assert.equal(getDeckLimit('s_knuckle_four','SENKA'),1);
@@ -501,8 +501,8 @@ try {
         assert.equal(hkDef.attack, 2);
         assert.equal(hkDef.health, 3);
         assert.deepEqual(hkDef.passiveAbilities, ['RUSH']);
-        assert.equal(hkDef.imageUrl, '/cards/hamuking.png');
-        assert.equal(hkDef.evolvedImageUrl, '/cards/hamuking_2.png');
+        assert.equal(hkDef.imageUrl, '/cards/hamuking.webp');
+        assert.equal(hkDef.evolvedImageUrl, '/cards/hamuking_2.webp');
         assert.deepEqual(hkDef.relatedCards, ['TOKEN_HAMUCHAN']);
         assert.equal(getDeckLimit('c_hamu_king', 'TSUBUMARU'), 3);
         assert.ok(hkDef.description.startsWith('[突進]\nファンファーレ：自分のリーダーは、'), '突進→リーダー効果の記載順');

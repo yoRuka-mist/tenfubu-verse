@@ -171,7 +171,7 @@ const int = (value: unknown, max = MAX_NUMBER) => typeof value === 'number' && N
     ? Math.min(max, Math.max(0, Math.trunc(value))) : 0;
 const text = (value: unknown) => typeof value === 'string' ? value.slice(0, MAX_TEXT) : '';
 
-// Only app-internal paths ("/cards/x.png") pass; "//host", "http:" and backslashes are dropped.
+// Only app-internal paths ("/cards/x.webp") pass; "//host", "http:" and backslashes are dropped.
 export function safeImagePath(value: unknown): string | undefined {
     if (typeof value !== 'string' || value.length > 200 || value[0] !== '/' || value[1] === '/') return undefined;
     return [...value].some(ch => ch === String.fromCharCode(92) || ch === ':' || ch <= ' ') ? undefined : value;

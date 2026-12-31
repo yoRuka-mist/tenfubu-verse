@@ -14,7 +14,7 @@ const LEADER_IMG: Record<ClassType, string> = {
     AJA: getAssetUrl('/leaders/azya_leader.png'),
     YORUKA: getAssetUrl('/leaders/yoRuka_leader.png'),
     TSUBUMARU: getAssetUrl('/leaders/tsubumaru_leader.png'),
-    GENEI: getAssetUrl('/cards/genei/leader_soushippu.png')
+    GENEI: getAssetUrl('/cards/genei/leader_soushippu.webp')
 };
 
 const CLASS_COLOR: Record<ClassType, string> = {
