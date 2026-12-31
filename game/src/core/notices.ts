@@ -35,6 +35,23 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-31-leader-motion-v2-21',
+        date: '2026/12/31',
+        category: 'PATCH',
+        version: 'Ver 2.21',
+        title: '対戦画面の表示が止まる問題への対応',
+        summary: 'Windows の Chrome で、対戦中に画面の表示だけが止まることがある問題に対応しました。',
+        sections: [
+            {
+                heading: '対戦画面',
+                items: [
+                    'リーダーの動きの表示方法を変更しました。見た目と動きは変わりません。',
+                    'まだ画面が止まることがあれば、お知らせください。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2026-12-31-customize-v2-2',
         date: '2026/12/31',
         category: 'FEATURE',
