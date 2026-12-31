@@ -51,7 +51,9 @@ export const DeckSelectPanel: React.FC<{
     onPicked: () => void; // 「セット」で使うデッキが変わった
     onEdit: (target: BuilderTarget) => void;
     onClose?: () => void;
-}> = ({ mode, activeClass, cls, onClassChange, version, playerId, playerName = 'ゲスト', onPicked, onEdit, onClose }) => {
+    /** ゲストの時だけ: アカウント登録を開く */
+    onRegister?: () => void;
+}> = ({ mode, activeClass, cls, onClassChange, version, playerId, playerName = 'ゲスト', onPicked, onEdit, onClose, onRegister }) => {
     useCardArtVersion(); // 拡張の絵が読めないと分かったら元の絵で描き直す
     const info = CLASS_INFO[cls];
 
@@ -181,6 +183,12 @@ export const DeckSelectPanel: React.FC<{
                                 </button>
                             )}
                         </div>
+                        {onRegister && saved.length > 0 && (
+                            <div className="v-guestsave">
+                                <Icon name="info" /><span>ゲストのデッキは、このブラウザの中だけに保存されます</span>
+                                <button type="button" className="v-btn" onClick={onRegister}>アカウント登録</button>
+                            </div>
+                        )}
                     </div>
             </div>}
         </section>

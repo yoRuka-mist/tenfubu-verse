@@ -35,6 +35,28 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2027-01-01-deck-account-v2-26',
+        date: '2027/01/01',
+        category: 'FEATURE',
+        version: 'Ver 2.26',
+        title: 'デッキをアカウントに保存',
+        summary: 'アカウント登録すると、デッキもアカウントに保存されるようになりました。',
+        sections: [
+            {
+                heading: 'デッキの保存',
+                items: [
+                    'ログインしていると、作ったデッキ・使うデッキ・スリーブがアカウントにも自動で保存されます。別の端末でログインしても、同じデッキが使えます。',
+                    'この端末に今あるデッキも、ログインした時に自動でアカウントに追加されます。',
+                    'ゲストのデッキとコインは、ブラウザのデータを消すと元に戻せません。設定の「アカウント登録」がおすすめです。',
+                ],
+            },
+            {
+                heading: 'コインの引き継ぎ',
+                items: ['ゲストで貯めたコインと買った物が、ログインしたアカウントに引き継がれるようになりました。前にログインして見えなくなった分も、同じブラウザに残っていれば移されます。'],
+            },
+        ],
+    },
+    {
         id: '2027-01-01-senka-skill-v2-25',
         date: '2027/01/01',
         category: 'PATCH',

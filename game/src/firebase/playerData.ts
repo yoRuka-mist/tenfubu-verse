@@ -2,6 +2,7 @@ import { database } from './config';
 import { ref, get, set, update, runTransaction, push, onValue, query, limitToLast, type Database, type DatabaseReference } from 'firebase/database';
 import { ClassType } from '../core/types';
 import {
+    absorbGuestCosmetics,
     applyPendingRewards,
     buyFrame,
     changeLook as applyLookChange,
@@ -32,8 +33,8 @@ export const getOrCreatePlayerData = async (
 
     if (snapshot.exists()) {
         const data = snapshot.val() as PlayerData;
-        // userIdがない場合は追加（マイグレーション用）
-        if (!data.userId) {
+        // userIdがない場合は追加（マイグレーション用）。ゲストから登録した時も、登録した ID に直す
+        if (!data.userId || (data.userId === 'anonymous' && userId !== 'anonymous')) {
             await update(playerRef, { userId });
             data.userId = userId;
         }
@@ -517,7 +518,41 @@ export const createFirebaseCosmeticsApi = (db: Database, options?: FirebaseCosme
         }
     };
 
+    const absorbGuest = async (
+        playerId: string,
+        guest: LeaderCosmeticsData,
+        carryId: string
+    ): Promise<{ ok: true; data: LeaderCosmeticsData } | { ok: false }> => {
+        try {
+            let alreadyDone = false;
+            const result = await primeAndRunTransaction(
+                playerId,
+                ref(db, cosmeticsDbPath(playerId)),
+                (currentData) => {
+                    const absorbed = absorbGuestCosmetics(normalizeCosmetics(currentData), guest, carryId);
+                    alreadyDone = !absorbed.changed;
+                    return absorbed.changed ? absorbed.data : undefined;
+                },
+                (lateRes) => {
+                    if (lateRes.snapshot.exists()) lateCommitHandler?.(playerId, normalizeCosmetics(lateRes.snapshot.val()));
+                }
+            );
+            if (!result.committed && !alreadyDone) return { ok: false };
+            return { ok: true, data: normalizeCosmetics(result.snapshot.val()) };
+        } catch (error) {
+            console.warn('[Cosmetics] Failed to move guest coins to the account:', error);
+            return { ok: false };
+        }
+    };
+
+    const isRegistered = async (playerId: string): Promise<boolean> => {
+        const snapshot = await withTimeout(get(ref(db, `players/${playerId}/userId`)), timeoutMs, () => new Error('timed out'));
+        return snapshot.exists() && snapshot.val() !== 'anonymous';
+    };
+
     return {
+        absorbGuest,
+        isRegistered,
         fetchCosmetics,
         buyAndEquip,
         equip,
@@ -535,6 +570,8 @@ export const buyAndEquipFrameInFirebase = defaultCosmeticsApi.buyAndEquip;
 export const equipFrameInFirebase = defaultCosmeticsApi.equip;
 export const changeLookInFirebase = defaultCosmeticsApi.changeLook;
 export const applyRewardsInFirebase = defaultCosmeticsApi.applyRewards;
+export const absorbGuestInFirebase = defaultCosmeticsApi.absorbGuest;
+export const isRegisteredInFirebase = defaultCosmeticsApi.isRegistered;
 
 // ===== 対戦履歴（Match History）=====
 

@@ -3,7 +3,8 @@ import type { AIDifficulty, AudioSettings, ClassType } from '../core/types';
 import { MOCK_CARDS } from '../core/engine';
 import { DECK_SIZE } from '../core/cardPool';
 import { getActiveClass, takeInvalidActiveDecks } from '../core/deckStorage';
-import { loadLocalCosmetics, subscribeCosmetics, syncCosmeticsWithFirebase } from '../core/leaderFrameStorage';
+import { loadLocalCosmetics, onGuestCoinsMoved, subscribeCosmetics, syncCosmeticsWithFirebase, takeMovedCoins } from '../core/leaderFrameStorage';
+import { deckCloud } from '../firebase/deckData';
 import { getAllClassRatings } from '../firebase/playerData';
 import { getRankFromRating, RANK_DISPLAY_NAMES, type ClassRating } from '../firebase/rating';
 import { parseBattleInvite } from '../network/peerConfig';
@@ -181,6 +182,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         if (fallbacks.length === 1) setDeckNotice({ text: `「${fallbacks[0].name}」は要修正のため既定デッキにしました`, key: Date.now() });
         else if (fallbacks.length > 1) setDeckNotice({ text: `${fallbacks.length} 個のデッキが要修正のため既定デッキにしました`, key: Date.now() });
     }, [fallbacks]);
+    // アカウントのデッキを取り込んだ・別のタブで変えた時に読み直す
+    useEffect(() => deckCloud.subscribeDecks(() => setDeckVersion(version => version + 1)), []);
+    useEffect(() => {
+        const tell = () => {
+            const moved = takeMovedCoins();
+            if (moved > 0) setDeckNotice({ text: `ゲストのコイン ${moved.toLocaleString()} 枚をアカウントに移しました`, key: Date.now() });
+        };
+        tell();
+        return onGuestCoinsMoved(tell);
+    }, []);
     const activeClass = useMemo(() => getActiveClass(), [deckVersion]);
     const [browseClass, setBrowseClass] = useState<ClassType>(activeClass); // デッキを選ぶ板で開いているクラス
     const deck = useMemo(() => activeDeckInfo(activeClass), [activeClass, deckVersion]);
@@ -384,7 +395,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </>}
 
                 {tab === 'deck' && (
-                    <DeckSelectPanel mode="tab" activeClass={activeClass} cls={browseClass} onClassChange={setBrowseClass} version={deckVersion} playerId={playerId} playerName={playerLabel} onPicked={deckPicked} onEdit={setBuilder} />
+                    <DeckSelectPanel mode="tab" activeClass={activeClass} cls={browseClass} onClassChange={setBrowseClass} version={deckVersion} playerId={playerId} playerName={playerLabel} onPicked={deckPicked} onEdit={setBuilder}
+                        onRegister={isAnonymous ? onNavigateToRegister : undefined} />
                 )}
                 {tab === 'ranking' && (
                     <RankingPanel playerId={playerId} playerName={currentPlayerName} activeClass={activeClass} classRatings={classRatings} onPlayerNameUpdate={onPlayerNameUpdate} />

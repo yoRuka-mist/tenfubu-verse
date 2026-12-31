@@ -129,7 +129,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onRegisterSucces
                     fontSize: 48 * scale,
                     fontWeight: 'bold',
                     color: '#fff',
-                    marginBottom: 40 * scale,
+                    marginBottom: 20 * scale,
                     textShadow: '0 4px 8px rgba(0,0,0,0.5)'
                 }}>
                     アカウント登録
@@ -142,7 +142,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onRegisterSucces
                         width: 400 * scale,
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: 20 * scale
+                        gap: 13 * scale
                     }}
                 >
                     {/* ユーザーID */}
@@ -300,7 +300,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onRegisterSucces
                     <div style={{
                         display: 'flex',
                         gap: 16 * scale,
-                        marginTop: 20 * scale
+                        marginTop: 8 * scale
                     }}>
                         <button
                             onClick={onBack}
@@ -348,7 +348,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onRegisterSucces
 
                     {/* 説明 */}
                     <div style={{
-                        marginTop: 20 * scale,
+                        marginTop: 8 * scale,
                         padding: `${12 * scale}px ${16 * scale}px`,
                         borderRadius: 8 * scale,
                         background: 'rgba(74, 158, 255, 0.1)',
@@ -359,7 +359,8 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onRegisterSucces
                         lineHeight: 1.6
                     }}>
                         ユーザーIDとパスワードを登録すると、<br />
-                        別の端末からデータを引き継げます
+                        別の端末からデータを引き継げます<br />
+                        パスワードは再発行できません。控えておいてください
                     </div>
                 </form>
             </div>

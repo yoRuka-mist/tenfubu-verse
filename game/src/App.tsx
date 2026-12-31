@@ -12,7 +12,9 @@ import { TournamentScreen } from './screens/TournamentScreen';
 import { TournamentHub } from './network/TournamentHub';
 import { TournamentClient } from './network/TournamentClient';
 import { RESULT_SHOW_MS, type TournamentSession, type TournamentSize, type TournamentView } from './network/tournament';
-import { signInAnonymousUser, onAuthStateChange, logOut } from './firebase/auth';
+import { signInAnonymousUser, onAuthStateChange, logOut, getCurrentUser } from './firebase/auth';
+import { deckCloud } from './firebase/deckData';
+import { moveGuestCoinsTo } from './core/leaderFrameStorage';
 import { getOrCreatePlayerData } from './firebase/playerData';
 import { setActiveClass } from './core/deckStorage';
 
@@ -92,6 +94,12 @@ const useIsPortrait = () => {
     return isPortrait;
 };
 
+
+/** 登録済みのアカウントなら、デッキとゲストのコインをアカウントに合わせる（ゲストは null） */
+const startAccountSync = (uid: string | null): void => {
+    void deckCloud.setUser(uid);
+    if (uid) void moveGuestCoinsTo(uid);
+};
 
 function App() {
     const [currentScreen, setCurrentScreen] = useState<Screen>('TITLE');
@@ -187,6 +195,7 @@ function App() {
                 setIsAnonymous(user.isAnonymous);
                 setUserEmail(user.email);
                 setUserId(extractUserId(user.email));
+                startAccountSync(user.isAnonymous ? null : user.uid);
 
                 const extractedUserId = extractUserId(user.email);
                 console.log('📝 State updated:', {
@@ -217,6 +226,7 @@ function App() {
                 }
             } else {
                 // 未認証になった直後に旧 UID が残らないよう先にクリアしてから匿名認証を実行
+                startAccountSync(null);
                 setPlayerId(null);
                 setIsAnonymous(true);
                 setUserEmail(null);
@@ -539,6 +549,18 @@ function App() {
     }, []);
 
     const handleRegisterSuccess = useCallback(() => {
+        // ゲストのまま登録した時は uid が変わらず、認証の知らせが来ないので、ここで登録済みに切り替える
+        const user = getCurrentUser();
+        if (user && !user.isAnonymous) {
+            const id = extractUserId(user.email);
+            setPlayerId(user.uid);
+            setIsAnonymous(false);
+            setUserEmail(user.email);
+            setUserId(id);
+            startAccountSync(user.uid);
+            void getOrCreatePlayerData(user.uid, id || 'anonymous', localStorage.getItem('playerName') || 'プレイヤー')
+                .catch(error => console.error('Failed to update player data:', error));
+        }
         // 登録成功 → 設定画面またはタイトル画面に戻る
         setCurrentScreen('TITLE');
     }, []);

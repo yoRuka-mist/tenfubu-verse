@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import type { AudioSettings } from '../core/types';
 import { Icon } from '../ui/Icon';
 import { SupportButton } from '../ui/SupportButton';
 import { CreditsModal } from './CreditsModal';
+import type { DeckCloudStatus } from '../core/deckCloud';
+import { deckCloud } from '../firebase/deckData';
 
 const Gauge: React.FC<{ value: number; disabled: boolean; label: string; onChange: (value: number) => void }> = ({ value, disabled, label, onChange }) => (
     <div className="v-gauge">
@@ -17,6 +19,13 @@ const Switch: React.FC<{ on: boolean; label: string; onChange: (on: boolean) => 
     <button type="button" role="switch" aria-checked={on} aria-label={label} className={`v-switch${on ? ' on' : ''}`} onClick={() => onChange(!on)} />
 );
 
+const DECK_STATUS_TEXT: Readonly<Record<DeckCloudStatus, string>> = {
+    off: '',
+    syncing: 'デッキを保存しています…',
+    saved: 'デッキはアカウントに保存済みです',
+    error: 'デッキをアカウントに保存できませんでした（この端末には残っています）',
+};
+
 /** 設定のタブ: 音・配信モード・アカウント・クレジット */
 export const SettingsPanel: React.FC<{
     audioSettings: AudioSettings;
@@ -29,6 +38,7 @@ export const SettingsPanel: React.FC<{
     timerEnabled: boolean;
     onTimerEnabledChange?: (enabled: boolean) => void;
 }> = ({ audioSettings, onAudioSettingsChange, isAnonymous, userId, onNavigateToRegister, onNavigateToLogin, onLogout, timerEnabled, onTimerEnabledChange }) => {
+    const deckStatus = useSyncExternalStore(deckCloud.subscribeStatus, deckCloud.getStatus);
     const [confirmLogout, setConfirmLogout] = useState(false);
     const [showCredits, setShowCredits] = useState(false);
     return (
@@ -74,12 +84,13 @@ export const SettingsPanel: React.FC<{
                             <button type="button" className="v-btn vivid" style={{ '--c': '#3b8eea' } as React.CSSProperties} onClick={onNavigateToRegister}>アカウント登録</button>
                             <button type="button" className="v-btn" style={{ '--c': '#9ca3af' } as React.CSSProperties} onClick={onNavigateToLogin}>ログイン</button>
                         </div>
-                        <p className="fine">登録するとランクマッチで遊べて、別の端末でも続きから遊べます</p>
+                        <p className="fine">登録すると、デッキとコインが消えにくくなり、別の端末でも続きから遊べます。ランクマッチにも参加できます</p>
                     </> : <>
                         <div className="v-acct"><span className="dot on" />ログイン中<b>{userId || '不明'}</b></div>
                         <div className="v-rowbtns">
                             <button type="button" className="v-btn" style={{ '--c': '#d2374d' } as React.CSSProperties} onClick={() => setConfirmLogout(true)}>ログアウト</button>
                         </div>
+                        <p className={`fine${deckStatus === 'error' ? ' warn' : ''}`} role="status">{DECK_STATUS_TEXT[deckStatus]}</p>
                     </>}
                     <SupportButton streamingMode={audioSettings.streamingMode} className="in-settings" />
                 </section>

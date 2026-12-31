@@ -265,7 +265,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, onBack
                         textAlign: 'center',
                         lineHeight: 1.6
                     }}>
-                        ⚠ ログインすると、登録済みアカウントのデータに切り替わります
+                        ゲストで貯めたコインと作ったデッキは、ログインしたアカウントに引き継がれます
                     </div>
                 </form>
             </div>

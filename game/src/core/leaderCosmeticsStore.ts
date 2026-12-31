@@ -30,6 +30,8 @@ export const COSMETICS_STORAGE_PREFIX = 'tenfubu.leaderCosmetics.v1.';
 export const PENDING_REWARDS_STORAGE_PREFIX = 'tenfubu.leaderPendingRewards.v1.';
 export const PENDING_REWARD_ITEM_PREFIX = 'tenfubu.leaderPendingItem.v1.';
 export const LOCAL_GUEST_UID = '__local__';
+/** この端末でログインした事のある、登録済みアカウントの uid の一覧（ゲストの分と間違えて移さないため） */
+export const KNOWN_ACCOUNTS_KEY = 'tenfubu.knownAccounts.v1';
 
 export interface StorageLike {
     getItem(key: string): string | null;
@@ -66,6 +68,10 @@ export interface CosmeticsRemoteApi {
     equip(playerId: string, cls: ClassType, frameId: LeaderFrameId): Promise<RemoteEquipResult>;
     changeLook(playerId: string, slot: LookSlot, id: string, buy: boolean): Promise<RemoteChangeLookResult>;
     applyRewards(playerId: string, rewards: readonly PendingCoinReward[]): Promise<RemoteApplyRewardsResult>;
+    /** ゲストの分をアカウントに足す（carryId ごとに 1 回だけ。もう足してあれば今のデータを返して ok） */
+    absorbGuest(playerId: string, guest: LeaderCosmeticsData, carryId: string): Promise<{ ok: true; data: LeaderCosmeticsData } | { ok: false }>;
+    /** この端末に残っていた uid が、登録済みのアカウントか（ゲストなら false） */
+    isRegistered(playerId: string): Promise<boolean>;
 }
 
 export type PurchaseAndEquipResult =
@@ -779,6 +785,87 @@ export const createCosmeticsStore = (deps: {
         });
     };
 
+    const readKnownAccounts = (): string[] => {
+        const raw = readRawStorage(KNOWN_ACCOUNTS_KEY);
+        try {
+            const list = raw.ok && raw.value ? JSON.parse(raw.value) as unknown : [];
+            return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : [];
+        } catch {
+            return [];
+        }
+    };
+    const rememberAccount = (uid: string): void => {
+        const known = readKnownAccounts();
+        if (!known.includes(uid)) writeRawStorage(KNOWN_ACCOUNTS_KEY, JSON.stringify([...known, uid]));
+    };
+    /** この端末に保存が残っている uid */
+    const listStoredUids = (): string[] => {
+        const storage = deps.getStorage();
+        if (!supportsPerItemStorage(storage)) return [];
+        const uids = new Set<string>();
+        for (let i = 0; i < storage.length; i += 1) {
+            const key = storage.key(i) ?? '';
+            if (key.startsWith(COSMETICS_STORAGE_PREFIX)) uids.add(key.slice(COSMETICS_STORAGE_PREFIX.length));
+            else if (key.startsWith(PENDING_REWARDS_STORAGE_PREFIX)) uids.add(key.slice(PENDING_REWARDS_STORAGE_PREFIX.length));
+            else if (key.startsWith(PENDING_REWARD_ITEM_PREFIX)) {
+                const rest = key.slice(PENDING_REWARD_ITEM_PREFIX.length);
+                if (rest.lastIndexOf('.') > 0) uids.add(rest.slice(0, rest.lastIndexOf('.')));
+            }
+        }
+        return [...uids];
+    };
+    const forgetStored = (uid: string): void => {
+        const storage = deps.getStorage();
+        if (!supportsPerItemStorage(storage)) return;
+        const keys = [cosmeticsStorageKey(uid), pendingRewardsStorageKey(uid)];
+        for (let i = 0; i < storage.length; i += 1) {
+            const key = storage.key(i);
+            if (key?.startsWith(`${PENDING_REWARD_ITEM_PREFIX}${uid}.`)) keys.push(key);
+        }
+        keys.forEach(removeRawStorage);
+        memorySnapshotByUid.delete(uid);
+        memoryPendingByUid.delete(uid);
+        snapshotDirtyByUid.delete(uid);
+        pendingDirtyByUid.delete(uid);
+        clearedPendingIdsByUid.delete(uid);
+    };
+
+    /**
+     * 登録済みのアカウントでログインした時、この端末にゲストで貯めてあったコイン・買った物をアカウントに移す。
+     * ゲストの保存は、アカウントに足せたと確かめてから消す（失敗したら残り、次の機会にまた移す）。移したコインの枚数を返す
+     */
+    const absorbGuests = async (playerId: string): Promise<number> => {
+        const uid = scopeCosmeticsUid(playerId);
+        if (uid === LOCAL_GUEST_UID) return 0;
+        rememberAccount(uid);
+        let moved = 0;
+        for (const source of listStoredUids()) {
+            if (source === uid || readKnownAccounts().includes(source)) continue;
+            const guest = getDisplayCosmetics(source);
+            if (guest.coins <= 0 && guest.ownedFrames.length <= 1 && !guest.items?.length && !guest.look) continue;
+            if (source !== LOCAL_GUEST_UID) {
+                try {
+                    if (await deps.remote.isRegistered(source)) { rememberAccount(source); continue; }
+                } catch {
+                    continue;
+                }
+            }
+            // 通信できない時のゲスト（__local__）は同じ名前で何度も貯まるので、時刻まで含めて見分ける
+            const carryId = source === LOCAL_GUEST_UID ? `carry_local_${guest.updatedAt}` : `carry_${source}`;
+            const done = await enqueueMutation(uid, async () => {
+                const rawBefore = readRawStorage(cosmeticsStorageKey(uid));
+                const res = await deps.remote.absorbGuest(uid, guest, carryId);
+                if (!res.ok) return false;
+                forgetStored(source);
+                await commitRemoteSnapshot(uid, res.data, rawBefore, bumpMutationEpoch(uid));
+                return true;
+            });
+            if (!done) break;
+            moved += guest.coins;
+        }
+        return moved;
+    };
+
     const handleLateCommit = async (
         playerId: string,
         data: LeaderCosmeticsData,
@@ -849,6 +936,7 @@ export const createCosmeticsStore = (deps: {
         changeLook,
         awardMatchCoins,
         queueLocalMatchReward,
+        absorbGuests,
         handleLateCommit,
         handleExternalStorageUpdate,
     };

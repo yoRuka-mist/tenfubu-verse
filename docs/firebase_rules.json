@@ -1,0 +1,31 @@
+{
+  "rules": {
+    "players": {
+      ".read": true,
+      "$playerId": {
+        ".write": "auth != null && auth.uid == $playerId"
+      }
+    },
+    "matchmaking": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+    "matches": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+    "userCosmetics": {
+      "$playerId": {
+        ".read": "auth != null && auth.uid == $playerId",
+        ".write": "auth != null && auth.uid == $playerId"
+      }
+    },
+    "userDecks": {
+      "$playerId": {
+        ".read": "auth != null && auth.uid == $playerId",
+        ".write": "auth != null && auth.uid == $playerId",
+        ".validate": "newData.child('v').isNumber() && newData.child('json').isString() && newData.child('json').val().length < 300000"
+      }
+    }
+  }
+}

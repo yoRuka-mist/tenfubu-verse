@@ -1,10 +1,12 @@
 // リーダー枠・コインの localStorage＋Firebase シングルトン結線
 import {
+    absorbGuestInFirebase,
     applyRewardsInFirebase,
     buyAndEquipFrameInFirebase,
     changeLookInFirebase,
     equipFrameInFirebase,
     getPlayerCosmetics,
+    isRegisteredInFirebase,
     setLateCosmeticsCommitHandler,
 } from '../firebase/playerData';
 import {
@@ -36,6 +38,8 @@ const store = createCosmeticsStore({
         equip: equipFrameInFirebase,
         changeLook: changeLookInFirebase,
         applyRewards: applyRewardsInFirebase,
+        absorbGuest: absorbGuestInFirebase,
+        isRegistered: isRegisteredInFirebase,
     },
 });
 
@@ -71,3 +75,25 @@ export const {
     awardMatchCoins,
     queueLocalMatchReward,
 } = store;
+
+// ===== ゲストで貯めたコインを、ログインしたアカウントへ移す =====
+let movedCoins = 0;
+const movedListeners = new Set<() => void>();
+
+/** ログインした時・開いた時に呼ぶ（移す物が無ければ何もしない） */
+export const moveGuestCoinsTo = async (uid: string): Promise<void> => {
+    const moved = await store.absorbGuests(uid);
+    if (moved <= 0) return;
+    movedCoins += moved;
+    movedListeners.forEach(listener => listener());
+};
+/** 移したコインの枚数（知らせるのは 1 回だけなので、読んだら 0 に戻る） */
+export const takeMovedCoins = (): number => {
+    const moved = movedCoins;
+    movedCoins = 0;
+    return moved;
+};
+export const onGuestCoinsMoved = (listener: () => void): (() => void) => {
+    movedListeners.add(listener);
+    return () => { movedListeners.delete(listener); };
+};

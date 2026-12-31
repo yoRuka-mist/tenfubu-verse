@@ -691,7 +691,9 @@ dialog.v-frame-dialog::backdrop {
 .v-acct b { color: #8fc1ff; margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 .v-setbox .v-rowbtns .v-btn { height: 3.2rem; }
 .v2 .v-credits-btn { --c: #c9a24d; height: 2.6rem; padding: 0 1.4rem; font-size: 1rem; }
-.v-setbox .fine { font-size: .78rem; color: var(--dim); font-weight: 500; margin: 0; }
+.v-setbox .fine { font-size: .78rem; color: var(--dim); font-weight: 500; margin: 0; } .v-setbox .fine.warn { color: #ffb27a; }
+.v-guestsave { display: flex; align-items: center; justify-content: center; gap: .7rem; margin-top: 1.2rem; font-size: .9rem; color: #cfc6b4; }
+.v-guestsave svg { width: 1.1rem; height: 1.1rem; flex: none; opacity: .8; } .v-guestsave .v-btn { flex: none; height: 2.4rem; padding: 0 1.1rem; font-size: .9rem; --c: #3b8eea; }
 
 /* ---------- デッキの中身を見る（画面全体） ---------- */
 .v-deckview { display: flex; flex-direction: column; }
@@ -872,6 +874,7 @@ dialog.v-frame-dialog::backdrop {
     .v-gauge b { font-size: 1.3rem; } .v-gauge input[type="range"] { height: 1.3rem; }
     .v-gauge input[type="range"]::-webkit-slider-thumb { width: 2.2rem; height: 2.2rem; }
     .v-switch { width: 5.4rem; height: 2.8rem; border-radius: 1.4rem; } .v-switch::after { width: 2.2rem; height: 2.2rem; } .v-switch.on::after { left: 2.8rem; }
+    .v-guestsave { font-size: 1.15rem; } .v-guestsave .v-btn { height: 3.6rem; font-size: 1.15rem; }
     .v-acct { font-size: 1.2rem; } .v-setbox .fine { font-size: 1rem; } .v-setbox .v-rowbtns .v-btn { height: 4.2rem; }
     .v-setcol { gap: .7rem; } .v2 .v-credits-btn { height: 3.8rem; padding: 0 1.8rem; font-size: 1.2rem; }
 }

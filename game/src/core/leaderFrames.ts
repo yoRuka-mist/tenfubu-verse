@@ -374,6 +374,36 @@ export const applyMatchCoinReward = (
     return { applied: true, duplicate: false, data: next };
 };
 
+/**
+ * ゲストで貯めたコインと買った物を、ログインしたアカウントに足す。carryId ごとに 1 回だけ（付与済みの印に残す）。
+ * 付けている物は、アカウント側でまだ何も選んでいない所だけ引き継ぐ
+ */
+export const absorbGuestCosmetics = (
+    data: LeaderCosmeticsData,
+    guestData: LeaderCosmeticsData,
+    carryId: string,
+    now: number = Date.now()
+): { changed: boolean; data: LeaderCosmeticsData } => {
+    const current = normalizeCosmetics(data);
+    const guest = normalizeCosmetics(guestData);
+    const id = normalizeMatchId(carryId);
+    if (!id || hasOwn(current.rewardedMatches, id)) return { changed: false, data: current };
+    return {
+        changed: true,
+        data: normalizeCosmetics({
+            coins: Math.min(MAX_COINS, current.coins + guest.coins),
+            ownedFrames: [...current.ownedFrames, ...guest.ownedFrames],
+            equippedByClass: { ...guest.equippedByClass, ...current.equippedByClass },
+            items: [...(current.items ?? []), ...(guest.items ?? [])],
+            look: { ...guest.look, ...current.look },
+            updatedAt: Math.max(current.updatedAt + 1, normalizeSafeNonNegInt(now)),
+            rewardedMatches: { ...current.rewardedMatches, [id]: true },
+        }),
+    };
+};
+
+const hasOwn = (map: Record<string, true> | undefined, id: string): boolean => !!map && Object.prototype.hasOwnProperty.call(map, id);
+
 export interface ApplyPendingRewardsResult {
     changed: boolean;
     appliedIds: string[];

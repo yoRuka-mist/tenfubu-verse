@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { ClassType } from '../core/types';
 import { takeInvalidActiveDecks } from '../core/deckStorage';
+import { deckCloud } from '../firebase/deckData';
 import { CLASS_INFO, isPhoneLayout } from '../ui/classInfo';
 import { DeckBuilderScreen } from './DeckBuilderScreen';
 import { DeckSelectPanel, type BuilderTarget } from './DeckSelectPanel';
@@ -37,6 +38,8 @@ export const ResultDeckPicker: React.FC<{
             clearTimeout(leaveTimer.current);
         };
     }, []);
+
+    useEffect(() => deckCloud.subscribeDecks(() => setVersion(value => value + 1)), []);
 
     // 少し薄れてから消す（ホームの板と同じ長さ）
     const close = () => {
