@@ -35,6 +35,20 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-31-frame-center-v2-23',
+        date: '2026/12/31',
+        category: 'PATCH',
+        version: 'Ver 2.23',
+        title: 'リーダー枠の位置の修正',
+        summary: 'リーダー枠の輪と飾りが、少し横にずれて見えるのを直しました。',
+        sections: [
+            {
+                heading: '見た目の修正',
+                items: ['リーダー枠 4 種類すべてで、輪と上下の飾りが画面の真ん中の線にそろうようにしました。'],
+            },
+        ],
+    },
+    {
         id: '2026-12-31-meteor-fist-v2-22',
         date: '2026/12/31',
         category: 'PATCH',
