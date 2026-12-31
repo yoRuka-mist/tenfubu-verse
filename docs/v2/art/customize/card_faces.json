@@ -1,0 +1,359 @@
+{
+ "/cards/senka.webp": {
+  "name": "盞華",
+  "cx": 0.395,
+  "cy": 0.3428,
+  "r": 0.1074,
+  "px": 220
+ },
+ "/cards/ruiyu.webp": {
+  "name": "ルイ・ユー",
+  "cx": 0.6514,
+  "cy": 0.2629,
+  "r": 0.0825,
+  "px": 169
+ },
+ "/cards/y.webp": {
+  "name": "Y",
+  "cx": 0.311,
+  "cy": 0.487,
+  "r": 0.1263,
+  "px": 259
+ },
+ "/cards/tsubumaru.webp": {
+  "name": "つぶまる",
+  "cx": 0.473,
+  "cy": 0.4324,
+  "r": 0.1858,
+  "px": 381
+ },
+ "/cards/barura.webp": {
+  "name": "バルラ",
+  "cx": 0.4493,
+  "cy": 0.2534,
+  "r": 0.1419,
+  "px": 291
+ },
+ "/cards/chatora.webp": {
+  "name": "茶トラ猫の日向ぼっこ",
+  "cx": 0.2804,
+  "cy": 0.5265,
+  "r": 0.1081,
+  "px": 609
+ },
+ "/cards/sabatora.webp": {
+  "name": "サバトラ猫の散歩",
+  "cx": 0.4257,
+  "cy": 0.5892,
+  "r": 0.0946,
+  "px": 478
+ },
+ "/cards/kijitora.webp": {
+  "name": "キジトラ猫のごはん",
+  "cx": 0.3784,
+  "cy": 0.5327,
+  "r": 0.1149,
+  "px": 647
+ },
+ "/cards/yunagi.webp": {
+  "name": "ゆうなぎ",
+  "cx": 0.4346,
+  "cy": 0.2312,
+  "r": 0.1186,
+  "px": 243
+ },
+ "/cards/nayuta.webp": {
+  "name": "なゆた",
+  "cx": 0.5439,
+  "cy": 0.2373,
+  "r": 0.1152,
+  "px": 236
+ },
+ "/cards/azya.webp": {
+  "name": "あじゃ",
+  "cx": 0.4459,
+  "cy": 0.2297,
+  "r": 0.1081,
+  "px": 221
+ },
+ "/cards/yuki.webp": {
+  "name": "ユキ",
+  "cx": 0.6411,
+  "cy": 0.3079,
+  "r": 0.147,
+  "px": 301
+ },
+ "/cards/white_tsubaki.webp": {
+  "name": "白ツバキ",
+  "cx": 0.5068,
+  "cy": 0.1757,
+  "r": 0.0946,
+  "px": 194
+ },
+ "/cards/shieko.webp": {
+  "name": "しゑこ",
+  "cx": 0.7162,
+  "cy": 0.2534,
+  "r": 0.1149,
+  "px": 235
+ },
+ "/cards/urara.webp": {
+  "name": "ウララ",
+  "cx": 0.6426,
+  "cy": 0.2495,
+  "r": 0.165,
+  "px": 338
+ },
+ "/cards/kasuga.webp": {
+  "name": "かすが",
+  "cx": 0.4561,
+  "cy": 0.3446,
+  "r": 0.1149,
+  "px": 235
+ },
+ "/cards/sia.webp": {
+  "name": "しあ",
+  "cx": 0.3784,
+  "cy": 0.2306,
+  "r": 0.1487,
+  "px": 304
+ },
+ "/cards/bucchi.webp": {
+  "name": "ぶっちー",
+  "cx": 0.3547,
+  "cy": 0.277,
+  "r": 0.1216,
+  "px": 249
+ },
+ "/cards/valkyrie.webp": {
+  "name": "ヴァルキリー",
+  "cx": 0.4746,
+  "cy": 0.2901,
+  "r": 0.0997,
+  "px": 102
+ },
+ "/cards/manary.webp": {
+  "name": "まなりー",
+  "cx": 0.2852,
+  "cy": 0.2469,
+  "r": 0.1031,
+  "px": 211
+ },
+ "/cards/potechi.webp": {
+  "name": "ぽてち",
+  "cx": 0.5044,
+  "cy": 0.422,
+  "r": 0.1349,
+  "px": 276
+ },
+ "/cards/Mono.webp": {
+  "name": "Mono",
+  "cx": 0.2534,
+  "cy": 0.1419,
+  "r": 0.0946,
+  "px": 194
+ },
+ "/cards/sara.webp": {
+  "name": "sara",
+  "cx": 0.646,
+  "cy": 0.254,
+  "r": 0.092,
+  "px": 188
+ },
+ "/cards/blue_tsubaki.webp": {
+  "name": "青ツバキ",
+  "cx": 0.6993,
+  "cy": 0.277,
+  "r": 0.1081,
+  "px": 221
+ },
+ "/cards/amandava.webp": {
+  "name": "amandava",
+  "cx": 0.5903,
+  "cy": 0.2743,
+  "r": 0.0799,
+  "px": 164
+ },
+ "/cards/alice.webp": {
+  "name": "ありす",
+  "cx": 0.6006,
+  "cy": 0.2636,
+  "r": 0.1581,
+  "px": 324
+ },
+ "/cards/yuri.webp": {
+  "name": "ユウリ",
+  "cx": 0.4326,
+  "cy": 0.3805,
+  "r": 0.0773,
+  "px": 158
+ },
+ "/cards/suihyoryu.webp": {
+  "name": "水氷龍",
+  "cx": 0.5,
+  "cy": 0.2973,
+  "r": 0.1216,
+  "px": 249
+ },
+ "/cards/cyoriena.webp": {
+  "name": "cyoriena",
+  "cx": 0.6445,
+  "cy": 0.312,
+  "r": 0.1358,
+  "px": 278
+ },
+ "/cards/yoRuka.webp": {
+  "name": "yoRuka",
+  "cx": 0.3896,
+  "cy": 0.3251,
+  "r": 0.1444,
+  "px": 296
+ },
+ "/cards/haruka.webp": {
+  "name": "遙",
+  "cx": 0.5236,
+  "cy": 0.2432,
+  "r": 0.1351,
+  "px": 277
+ },
+ "/cards/setsuna.webp": {
+  "name": "刹那",
+  "cx": 0.348,
+  "cy": 0.3784,
+  "r": 0.1149,
+  "px": 235
+ },
+ "/cards/yuka.webp": {
+  "name": "悠霞",
+  "cx": 0.6318,
+  "cy": 0.277,
+  "r": 0.1216,
+  "px": 249
+ },
+ "/cards/hamuchan.webp": {
+  "name": "ハムチャン",
+  "cx": 0.5811,
+  "cy": 0.4561,
+  "r": 0.152,
+  "px": 311
+ },
+ "/cards/tsubumaru_truth.webp": {
+  "name": "つぶまる(真の姿)",
+  "cx": 0.5068,
+  "cy": 0.2196,
+  "r": 0.1351,
+  "px": 277
+ },
+ "/cards/dog.webp": {
+  "name": "犬",
+  "cx": 0.625,
+  "cy": 0.4054,
+  "r": 0.1622,
+  "px": 332
+ },
+ "/cards/elephant.webp": {
+  "name": "エレガントエレファント",
+  "cx": 0.5405,
+  "cy": 0.2703,
+  "r": 0.2095,
+  "px": 429
+ },
+ "/cards/ikirin.webp": {
+  "name": "イキリン",
+  "cx": 0.5574,
+  "cy": 0.1351,
+  "r": 0.1149,
+  "px": 235
+ },
+ "/cards/panda.webp": {
+  "name": "パンダ",
+  "cx": 0.5236,
+  "cy": 0.3547,
+  "r": 0.1554,
+  "px": 318
+ },
+ "/cards/irakuma.webp": {
+  "name": "イラックマ",
+  "cx": 0.5135,
+  "cy": 0.3277,
+  "r": 0.1554,
+  "px": 318
+ },
+ "/cards/tsulion.webp": {
+  "name": "ツライオン",
+  "cx": 0.6588,
+  "cy": 0.3547,
+  "r": 0.1622,
+  "px": 332
+ },
+ "/cards/gorilla.webp": {
+  "name": "ゴリラ・ゴリラ・ゴリラ",
+  "cx": 0.3547,
+  "cy": 0.2703,
+  "r": 0.1284,
+  "px": 263
+ },
+ "/cards/tsubumaru_human.webp": {
+  "name": "つぶまる（人の姿）",
+  "cx": 0.519,
+  "cy": 0.1749,
+  "r": 0.1057,
+  "px": 216
+ },
+ "/cards/genei/soushippu.webp": {
+  "name": "双疾風",
+  "cx": 0.2196,
+  "cy": 0.2196,
+  "r": 0.1689,
+  "px": 346
+ },
+ "/cards/genei/masasan.webp": {
+  "name": "まささん",
+  "cx": 0.5642,
+  "cy": 0.1689,
+  "r": 0.1149,
+  "px": 235
+ },
+ "/cards/genei/yuri_nt.webp": {
+  "name": "ユウリ-NT",
+  "cx": 0.3677,
+  "cy": 0.2232,
+  "r": 0.1143,
+  "px": 234
+ },
+ "/cards/genei/jinrai.webp": {
+  "name": "迅雷",
+  "cx": 0.541,
+  "cy": 0.2676,
+  "r": 0.1719,
+  "px": 352
+ },
+ "/cards/genei/tsukasa.webp": {
+  "name": "ツカサ",
+  "cx": 0.5112,
+  "cy": 0.2546,
+  "r": 0.1538,
+  "px": 315
+ },
+ "/cards/tenmuho_senka.webp": {
+  "name": "〈てんむほ〉盞華",
+  "cx": 0.4834,
+  "cy": 0.4288,
+  "r": 0.1856,
+  "px": 380
+ },
+ "/cards/god_aja.webp": {
+  "name": "〈ゴッド〉あじゃ",
+  "cx": 0.4951,
+  "cy": 0.1619,
+  "r": 0.1461,
+  "px": 299
+ },
+ "/cards/hamuking.webp": {
+  "name": "ハムキング",
+  "cx": 0.4899,
+  "cy": 0.3041,
+  "r": 0.1486,
+  "px": 304
+ }
+}
