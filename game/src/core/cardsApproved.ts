@@ -53,11 +53,11 @@ export function cpuEvolveChoice(card: Card, useSep: boolean, enemy: Player): num
 export const APPROVED_CARDS: Card[] = [
     {
         id: 'c_tenmuho_senka', name: '〈てんむほ〉盞華', character: '盞華', baseCardId: 'c_senka_knuckler',
-        cost: 6, type: 'FOLLOWER', attack: 3, health: 2, attackEffectType: 'IMPACT',
+        cost: 6, type: 'FOLLOWER', attack: 1, health: 2, attackEffectType: 'IMPACT',
         imageUrl: '/cards/tenmuho_senka.webp', evolvedImageUrl: '/cards/tenmuho_senka_2.webp',
-        description: '[突進]\nファンファーレ：「しゑこ」1体を自分の場に出す。「メテオフィスト」1枚を手札に加える。\n連携 2：このフォロワーを+2/+2する。\n連携 3：さらに、このフォロワーを+2/+2する。\n進化時：「ユキ」1体を自分の場に出す。\n超進化時：このフォロワー以外の自分のフォロワー1体を選び、[疾走]を付与する。「白ツバキ」1体を自分の場に出す。このフォロワー以外の自分のフォロワーすべてを+1/+1する。',
-        passiveAbilities: ['RUSH'], relatedCards: [...team, 's_meteor_fist'],
-        rally: [{ allies: 2, attack: 2, health: 2 }, { allies: 3, attack: 2, health: 2 }],
+        description: '[突進] [ダブル]\nファンファーレ：「しゑこ」1体を自分の場に出す。「メテオフィスト」1枚を手札に加える。\n連携 2：このフォロワーを+1/+2する。\n連携 3：さらに、このフォロワーを+1/+2する。\n進化時：「ユキ」1体を自分の場に出す。\n超進化時：このフォロワー以外の自分のフォロワー1体を選び、[疾走]を付与する。「白ツバキ」1体を自分の場に出す。このフォロワー以外の自分のフォロワーすべてを+1/+1する。',
+        passiveAbilities: ['RUSH', 'DOUBLE_ATTACK'], relatedCards: [...team, 's_meteor_fist'],
+        rally: [{ allies: 2, attack: 1, health: 2 }, { allies: 3, attack: 1, health: 2 }],
         triggers: [
             { trigger: 'FANFARE', effects: [summon('c_shieko'), { type: 'GENERATE_CARD', targetCardId: 's_meteor_fist' }] },
             { trigger: 'EVOLVE', effects: [summon('c_yuki')] },

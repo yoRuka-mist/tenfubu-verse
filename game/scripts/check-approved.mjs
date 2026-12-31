@@ -95,7 +95,7 @@ try {
     s = play(s,'s_knuckle_four',{choice:2});
     assert.equal(s.players.p1.hp,12); assert.equal(s.players.p1.pp,0);
     assert.deepEqual(s.players.p1.board.map(c=>c.defId), ['c_tenmuho_senka','c_shieko']);
-    assert.deepEqual(stats(s.players.p1.board[0]),[3,2,2], '空盤面なので〈てんむほ〉盞華は連携2未達');
+    assert.deepEqual(stats(s.players.p1.board[0]),[1,2,2], '空盤面なので〈てんむほ〉盞華は連携2未達');
     assert.deepEqual(stats(s.players.p1.board[1]),[2,1,1], 'しゑこ');
     assert.equal(s.players.p1.hand.length, 1, 'メテオフィストを1枚手札に加える');
     assert.equal(s.players.p1.hand[0].defId, 's_meteor_fist');
@@ -159,7 +159,7 @@ try {
     }
     s.players.p1.board.length=1;
     s = play(s,'s_joint_training');
-    assert.deepEqual(stats(s.players.p1.board[0]),[7,6,6]);
+    assert.deepEqual(stats(s.players.p1.board[0]),[3,6,6]);
     assert.ok(!s.players.p1.board[0].passiveAbilities.includes('WARD'), '既存の味方には守護を付けない');
     assert.deepEqual(stats(s.players.p1.board[1]),[3,3,3], 'ユキは +0/+1');
     assert.ok(s.players.p1.board[1].passiveAbilities.includes('WARD'), 'ユキは守護を得る');
@@ -183,18 +183,18 @@ try {
     assert.equal(s.players.p1.hand.length, 1, 'ファンファーレでメテオフィストを 1 枚加える');
     assert.equal(s.players.p1.hand[0].defId, 's_meteor_fist', '生成カードは defId を保持');
     assert.ok(s.players.p1.board[0].canAttack);
-    assert.deepEqual(stats(s.players.p1.board[0]),[3,2,2], '他味方 1 体なので連携 2 未達');
+    assert.deepEqual(stats(s.players.p1.board[0]),[1,2,2], '他味方 1 体なので連携 2 未達');
     assert.deepEqual(stats(s.players.p1.board[1]),[2,1,1], 'ファンファーレのしゑこ');
     const normal = evolve(s,false);
     assert.deepEqual(normal.players.p1.board.map(c=>c.defId),['c_tenmuho_senka','c_shieko','c_yuki'], '進化時: ユキ');
-    assert.deepEqual(stats(normal.players.p1.board[0]),[7,6,6], '進化+2/+2 と連携2(+2/+2)');
+    assert.deepEqual(stats(normal.players.p1.board[0]),[4,6,6], '進化+2/+2 と連携2(+1/+2)');
     assert.deepEqual(stats(normal.players.p1.board[1]),[2,1,1], '進化時はしゑこをバフしない');
     assert.deepEqual(stats(normal.players.p1.board[2]),[3,2,2], '進化時はユキをバフしない');
     assert.equal(normal.players.p1.hand.length, 1, '進化時では追加生成しない');
     const shiekoId = s.players.p1.board[1].instanceId;
     const sup = evolve(s,true,{ targetId: shiekoId });
     assert.deepEqual(sup.players.p1.board.map(c=>c.defId),['c_tenmuho_senka','c_shieko','c_yuki','c_white_tsubaki'], '超進化時: 進化時(ユキ)+白ツバキ');
-    assert.deepEqual(stats(sup.players.p1.board[0]),[10,9,9], '超進化+3/+3 と連携2・3(+4/+4)');
+    assert.deepEqual(stats(sup.players.p1.board[0]),[6,9,9], '超進化+3/+3 と連携2・3(+2/+4)');
     assert.ok(sup.players.p1.board[1].passiveAbilities.includes('STORM'), '選んだしゑこが疾走を得る');
     assert.equal(sup.players.p1.board[1].canAttack, true, '疾走で即攻撃可');
     assert.deepEqual(stats(sup.players.p1.board[1]),[3,2,2], '超進化時: しゑこに +1/+1');
@@ -211,19 +211,32 @@ try {
         assert.equal(rejectedSelf.players.p1.sep, 1, 'SEP を消費しない');
         const supSolo = evolve(solo, true);
         assert.deepEqual(supSolo.players.p1.board.map(c => c.defId), ['c_tenmuho_senka', 'c_yuki', 'c_white_tsubaki']);
-        assert.deepEqual(stats(supSolo.players.p1.board[0]), [8, 7, 7], '単騎超進化: +3/+3 と連携2(+2/+2)');
+        assert.deepEqual(stats(supSolo.players.p1.board[0]), [5, 7, 7], '単騎超進化: +3/+3 と連携2(+1/+2)');
         assert.deepEqual(stats(supSolo.players.p1.board[1]), [4, 3, 3]);
         assert.deepEqual(stats(supSolo.players.p1.board[2]), [5, 4, 4]);
     }
     s = play(s,'s_joint_training');
-    assert.deepEqual(stats(s.players.p1.board[0]),[7,6,6]);
+    assert.deepEqual(stats(s.players.p1.board[0]),[3,6,6]);
     const senkaRally = (s.statFxEvents ?? []).filter(e => e.reason === 'RALLY' && e.targetInstanceId === s.players.p1.board[0].instanceId);
-    assert.ok(senkaRally.some(e => e.atkDelta === 4 && e.hpDelta === 4) || senkaRally.reduce((a, e) => a + e.atkDelta, 0) === 4, '連携で RALLY イベントが出る');
+    assert.ok(senkaRally.some(e => e.atkDelta === 2 && e.hpDelta === 4) || senkaRally.reduce((a, e) => a + e.atkDelta, 0) === 2, '連携で RALLY イベントが出る');
     s = setup(); s.players.p1.board=[unit(),unit(),unit()];
     s = play(s,'c_tenmuho_senka');
     assert.equal(s.players.p1.board.length, 5, '味方3体＋盞華＋しゑこで5体');
-    assert.deepEqual(stats(s.players.p1.board[3]),[7,6,6]);
-    assert.ok((s.statFxEvents ?? []).some(e => e.reason === 'RALLY' && e.targetInstanceId === s.players.p1.board[3].instanceId && e.atkDelta === 4 && e.hpDelta === 4), '登場時連携2・3は +4/+4 で記録');
+    assert.deepEqual(stats(s.players.p1.board[3]),[3,6,6]);
+    assert.ok((s.statFxEvents ?? []).some(e => e.reason === 'RALLY' && e.targetInstanceId === s.players.p1.board[3].instanceId && e.atkDelta === 2 && e.hpDelta === 4), '登場時連携2・3は +2/+4 で記録');
+    {
+        // [突進][ダブル]: 出したターンに、フォロワーへだけ 2 回攻撃できる
+        assert.deepEqual([...getCardDefinition('c_tenmuho_senka').passiveAbilities].sort(), ['DOUBLE_ATTACK','RUSH']);
+        let d = structuredClone(s);
+        const wall = () => ({ ...unit(), currentAttack: 0, currentHealth: 9, maxHealth: 9 });
+        d.players.p2.board = [wall()];
+        const foeHp = d.players.p2.hp;
+        const atk = leader => { d = drain(gameReducer(d, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: 3, targetIndex: leader ? -1 : 0, targetIsLeader: leader } })); };
+        atk(true); assert.equal(d.players.p2.hp, foeHp, '出したターンはリーダーを攻撃できない');
+        atk(false); assert.equal(d.players.p2.board[0].currentHealth, 6, '1 回目の攻撃');
+        atk(false); assert.equal(d.players.p2.board[0].currentHealth, 3, '[ダブル] で 2 回目の攻撃');
+        atk(false); assert.equal(d.players.p2.board[0].currentHealth, 3, '3 回目は攻撃できない');
+    }
     s = play(s,'s_joint_training');
     assert.equal(s.players.p1.board.length,5);
     for (const n of [4,5]) {
