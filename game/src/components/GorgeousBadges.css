@@ -134,8 +134,13 @@
     filter: drop-shadow(0 0 10px rgba(99, 179, 237, 0.55)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
 }
 
+.g-leader-frame.is-enemy {
+    filter: drop-shadow(0 0 10px rgba(245, 101, 101, 0.6)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
+}
+
+/* 狙っている時は、いつもの赤より明るく */
 .g-leader-frame.is-targetable {
-    filter: drop-shadow(0 0 14px rgba(245, 101, 101, 0.88)) drop-shadow(0 0 26px rgba(245, 101, 101, 0.45));
+    filter: brightness(1.18) drop-shadow(0 0 14px rgba(255, 96, 96, 1)) drop-shadow(0 0 30px rgba(255, 80, 80, 0.75));
 }
 
 .g-leader-frame.is-aura-cyan {

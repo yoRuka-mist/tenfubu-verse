@@ -260,6 +260,8 @@ export interface LeaderFrameProps {
     leaderSizePx: number;
     frameId?: LeaderFrameId;
     isMyActiveTurn?: boolean;
+    /** 相手のリーダーか（いつも赤く光らせる） */
+    isEnemy?: boolean;
     isTargetable?: boolean;
     isHovered?: boolean;
     auraColor?: 'cyan' | 'green' | null;
@@ -270,6 +272,7 @@ export const LeaderFrame: React.FC<LeaderFrameProps> = ({
     leaderSizePx,
     frameId = 'n',
     isMyActiveTurn = false,
+    isEnemy = false,
     isTargetable = false,
     isHovered = false,
     auraColor = null,
@@ -286,7 +289,9 @@ export const LeaderFrame: React.FC<LeaderFrameProps> = ({
                 ? ' is-aura-green'
                 : isMyActiveTurn
                     ? ' is-my-turn'
-                    : '';
+                    : isEnemy
+                        ? ' is-enemy'
+                        : '';
 
     return (
         <img

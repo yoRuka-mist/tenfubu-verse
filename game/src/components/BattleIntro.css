@@ -12,7 +12,6 @@
     position: absolute;
     inset: 0;
     background: linear-gradient(130deg, var(--night), var(--color));
-    transition: transform 1s cubic-bezier(.18,.9,.17,1);
 }
 .duel-mine {
     --color: #14669a; --night: #040d28; --sun: #6af4ff; --accent: #acf5ff;
@@ -25,6 +24,13 @@
     clip-path: polygon(58% 0, 100% 0, 100% 100%, 42% 100%);
 }
 .duel-scene:not(.duel-enter) .duel-side { transform: translateX(var(--offset)); }
+/* 両側から加速してぶつかる（0.3 秒）。ぶつかった後は跳ね返りだけ残す */
+.duel-enter .duel-side { animation: duel-slam .46s both; }
+@keyframes duel-slam { 0% { transform: translateX(var(--offset)); animation-timing-function: cubic-bezier(.6,.02,.95,.5); } 65% { transform: none; animation-timing-function: ease-out; } 78% { transform: translateX(calc(var(--offset) * .012)); } 100% { transform: none; } }
+.duel-side { transition: filter .25s ease-out; }
+.duel-second { filter: brightness(.55) saturate(.7); }
+.duel-first::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at var(--center) 40%, #fff7d0, var(--sun) 30%, transparent 70%); mix-blend-mode: screen; animation: duel-burst .7s ease-out .1s both; }
+@keyframes duel-burst { 0% { opacity: 0; } 12% { opacity: .62; } 100% { opacity: .14; } }
 .duel-view {
     position: absolute; left: var(--center); top: 0; width: 68%; height: 100%;
     transform: translateX(-50%); overflow: hidden;
@@ -48,7 +54,11 @@
     position: absolute; top: 40%; left: 50%; height: calc(var(--size) * min(1vh, .76vw));
     max-width: none; width: auto; transform-origin: center calc(-1 * var(--eyes));
     filter: drop-shadow(0 0 1.6vmin var(--sun));
+    animation: duel-punch .75s cubic-bezier(.12,.85,.2,1) .28s both, duel-drift 6s linear .9s;
 }
+/* 寄りから一気に引き、その後もゆっくり寄り続けて止めない */
+@keyframes duel-punch { from { scale: 1.42; } to { scale: 1; } }
+@keyframes duel-drift { to { scale: 1.06; } }
 .duel-portrait[data-leader="AJA"]       { --size: 95;  --eyes: -32.5%; }
 .duel-portrait[data-leader="SENKA"]     { --size: 109; --eyes: -35%; }
 .duel-portrait[data-leader="YORUKA"]    { --size: 100; --eyes: -33.6%; }
@@ -59,8 +69,8 @@
                 radial-gradient(ellipse at 50% 38%, transparent 38%, var(--night) 87%);
 }
 .duel-name {
-    position: absolute; top: 69%; width: 54%; left: 23%; text-align: center;
-    animation: duel-rise .55s cubic-bezier(.2,.8,.2,1) both;
+    position: absolute; top: 70.5%; width: 54%; left: 23%; text-align: center;
+    animation: duel-name .34s cubic-bezier(.1,.9,.2,1) both;
     text-shadow: 0 2px 6px #000, 0 0 2vmin var(--color);
 }
 .duel-clan {
@@ -77,44 +87,78 @@
     font-size: min(4.6vw, 7.5vh); line-height: 1.45; letter-spacing: .045em;
 }
 .duel-name small { display: block; font: bold clamp(11px, 2.7vmin, 36px) Georgia, serif; letter-spacing: .1em; }
+/* 先攻・後攻の印。先攻は大きく、顔の下に叩きつける */
 .duel-seal {
-    position: absolute; top: 8%; writing-mode: vertical-rl;
-    font: bold clamp(18px, 6vmin, 94px)/1 var(--font-tamanegi,serif); letter-spacing: .12em;
-    background: linear-gradient(135deg, #b03120, #631514); padding: .5em .2em .36em;
-    color: #fff7da; box-shadow: 0 0 0 2px #7a1518, 0 6px 14px #0006, inset 0 0 0 2px #f7db9f;
-    transform: rotate(-6deg); animation: duel-stamp .32s ease-out;
+    position: absolute; left: 50%; top: 61%; z-index: 2; translate: -50% -50%; white-space: nowrap;
+    font: bold 8vmin/1 var(--font-tamanegi,serif); letter-spacing: .1em; color: #cfc8bd; opacity: .9;
+    padding: .28em .9em .3em 1em; background: linear-gradient(90deg, transparent, #0b0a14e6 18% 82%, transparent);
+    animation: duel-stamp .3s .22s both;
 }
-.duel-mine .duel-seal { left: 18%; }
-.duel-rival .duel-seal { right: 18%; transform: rotate(6deg); }
+.duel-seal.lead { top: 60%; font-size: 13.5vmin; color: #fff7da; opacity: 1; animation: duel-stamp-lead .36s both;
+    background: linear-gradient(90deg, transparent, #7c1310f2 16%, #b5281d 50%, #7c1310f2 84%, transparent); }
+.duel-seal.lead::before { content: ''; position: absolute; inset: .06em 0; border-block: .045em solid; border-image: linear-gradient(90deg, transparent, #ffd17e 25%, #fff9d3, #ffd17e 75%, transparent) 1; }
+.duel-seal.lead span { display: block; text-shadow: 0 .05em 0 #5b120c, 0 0 .3em #ff9d3c; }
 .duel-cut {
     position: absolute; inset: 0; z-index: 1;
     background: linear-gradient(#c5803a,#fff5cd 35%,white,#fff2b0 65%,#b77d41);
     clip-path: polygon(57.86% 0,58.14% 0,42.14% 100%,41.86% 100%);
-    animation: duel-cut .38s .55s both;
+    animation: duel-cut .12s .3s both;
 }
-.duel-center {
-    position: absolute; inset: 0; display: grid; place-items: center; z-index: 2;
-    animation: duel-impact 1.18s both;
+/* ぶつかった瞬間の、境目を走る光 */
+.duel-clash { position: absolute; inset: 0; z-index: 2; opacity: 0; mix-blend-mode: screen; pointer-events: none;
+    background: linear-gradient(105.7deg, transparent 38%, #ff9d3c55 44%, #fff 49.2% 50.8%, #7fdcff55 56%, transparent 62%); animation: duel-clash .5s ease-out .3s; }
+@keyframes duel-clash { 0% { opacity: 1; transform: scaleX(.6); } 30% { opacity: 1; } 100% { opacity: 0; transform: scaleX(2.2); } }
+
+/* VS: 文字そのものを叩きつける。回さない */
+.duel-vs, .duel-toss { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.duel-vs > *, .duel-toss > * { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
+.duel-vs .mark { width: min(34vw, 52vh); aspect-ratio: 1; animation: duel-vs .62s both; }
+.duel-vs .mark img { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1vmin 1.6vmin #000c); }
+/* 0.15 秒で落ちて当たり、0.08 秒止め、少し戻る */
+@keyframes duel-vs { 0% { opacity: 0; transform: scale(4.6) rotate(-9deg); animation-timing-function: cubic-bezier(.7,0,1,.6); } 6% { opacity: 1; } 24% { transform: scale(.9); } 37% { transform: scale(.9); animation-timing-function: cubic-bezier(.2,.9,.3,1); } 60% { transform: scale(1.07); } 100% { transform: none; } }
+.duel-vs .shine { position: absolute; inset: 0; mask-size: 100% 100%; -webkit-mask-size: 100% 100%; mix-blend-mode: screen;
+    background: linear-gradient(110deg, transparent 42%, #fffbe0 50%, transparent 58%) 160% 0 / 260% 100% no-repeat; animation: duel-shine .55s ease-in-out .42s both; }
+@keyframes duel-shine { to { background-position: -70% 0; } }
+.duel-vs .rays { width: 150vmax; height: 150vmax; border-radius: 50%; opacity: 0;
+    background: repeating-conic-gradient(from 4deg, #ffe9b0 0 1.4deg, transparent 2deg 7deg, #ffb35a 8deg 8.6deg, transparent 9deg 17deg);
+    mask: radial-gradient(circle, transparent 9%, #000 22%, transparent 62%); -webkit-mask: radial-gradient(circle, transparent 9%, #000 22%, transparent 62%); animation: duel-rays .5s ease-out .15s; }
+@keyframes duel-rays { 0% { opacity: .95; transform: scale(.35); } 100% { opacity: 0; transform: scale(1.15); } }
+.duel-vs .ring, .duel-toss .ring { width: 60vmin; height: 60vmin; border-radius: 50%; opacity: 0;
+    background: radial-gradient(circle, transparent 56%, #ffd98a 62%, #fff 66%, #ff9a3c88 69%, transparent 71%); animation: duel-ring .55s cubic-bezier(.1,.7,.3,1) .15s; }
+@keyframes duel-ring { 0% { opacity: 1; transform: scale(.3); } 100% { opacity: 0; transform: scale(2.6); } }
+.duel-flash { position: absolute; inset: 0; z-index: 4; background: #fff; opacity: 0; pointer-events: none; animation: duel-flash .3s linear .14s; }
+@keyframes duel-flash { 0%, 18% { opacity: .85; } 19%, 34% { opacity: 0; } 35% { opacity: .35; } 100% { opacity: 0; } }
+.duel-vs.leave .mark { animation: duel-vs-out .2s cubic-bezier(.5,0,1,.6) both; }
+.duel-vs.leave > i, .duel-vs.leave .shine { display: none; }
+@keyframes duel-vs-out { to { opacity: 0; transform: scale(.35); } }
+
+/* コイントス: 弾く → 頂点で一瞬浮く → 加速して落ちる → 小さく弾む */
+.duel-toss { perspective: 110vh; }
+.duel-toss .arc { animation: duel-arc .86s both; transform-style: preserve-3d; }
+@keyframes duel-arc {
+    0% { opacity: 0; transform: translateY(6vh) scale(.55); animation-timing-function: cubic-bezier(.12,.75,.35,1); }
+    7% { opacity: 1; }
+    40% { transform: translateY(-31vh) scale(1.18); animation-timing-function: linear; }
+    47% { transform: translateY(-31vh) scale(1.18); animation-timing-function: cubic-bezier(.6,0,.95,.55); }
+    81.4% { transform: none; animation-timing-function: ease-out; }
+    90% { transform: translateY(-2.6vh); animation-timing-function: ease-in; }
+    100% { transform: none; }
 }
-.duel-coin {
-    position: relative; display: grid; place-items: center;
-    width: min(19vw, 28vh); aspect-ratio: 1; border-radius: 50%;
-    border: .4vmin solid #ffedbf;
-    background: radial-gradient(circle, #261932 10%, #0c0b1d 63%, #d79e52 64%, #32202a 66%);
-    box-shadow: 0 0 0 .45vmin #87461f, 0 0 0 .6vmin #f8db87, 0 0 4vmin #ffb044a8;
-}
-.duel-coin::before {
-    content: ""; position: absolute; inset: -12%;
-    background: repeating-conic-gradient(#ffda90 0 5deg, transparent 5deg 6deg, #ba773d 6deg 11deg, transparent 11deg 15deg);
-    mask: radial-gradient(circle, transparent 62%, black 63% 67%, transparent 68%);
-    animation: duel-orbit 20s linear infinite;
-}
-.duel-coin span {
-    padding: 0 .18em; font: italic bold min(11.5vw, 17vh)/1.25 Georgia, serif; letter-spacing: -.09em;
-    background: linear-gradient(#ba773d 10%, #fffbd2 36%, #ffdc86 50%, #b46426 52%, #ffdd86 78%);
-    background-clip: text; color: transparent; filter: drop-shadow(0 .4vmin .1vmin #4b1b0c);
-}
-.duel-toss { animation: duel-toss 1.5s ease-in-out; }
+.duel-toss .coin { position: relative; width: 25vh; height: 25vh; transform-style: preserve-3d; animation: duel-spin .7s cubic-bezier(.2,.45,.75,.8) both; }
+@keyframes duel-spin { from { transform: rotateX(-2520deg) rotateZ(-24deg); } to { transform: rotateX(0) rotateZ(0); } }
+.duel-toss .coin > * { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; }
+.duel-toss .coin > i { background: #7d4f18; box-shadow: inset 0 0 0 .5vh #d9a548; }
+.duel-toss .front { transform: translateZ(.62vh); }
+.duel-toss .back { transform: rotateX(180deg) translateZ(.62vh); }
+.duel-toss .front, .duel-toss .back { backface-visibility: hidden; }
+.duel-toss .ring { width: 34vmin; height: 34vmin; animation-delay: .7s; animation-duration: .4s; }
+/* 結果: コインが先攻の側へ飛んで、印になる */
+.duel-toss.to-mine .arc, .duel-toss.to-rival .arc { animation: duel-give .16s cubic-bezier(.6,0,1,.6) both; }
+.duel-toss.to-mine .coin, .duel-toss.to-rival .coin, .duel-toss.to-mine .ring, .duel-toss.to-rival .ring { animation: none; }
+.to-mine { --give: -25vw; } .to-rival { --give: 25vw; }
+@keyframes duel-give { 80% { opacity: 1; } to { opacity: 0; transform: translate(var(--give), -14vh) scale(.5); } }
+@keyframes duel-shake-hard { 0%,100% { transform: none; } 8% { transform: translate(-14px,9px); } 20% { transform: translate(12px,-9px); } 34% { transform: translate(-8px,-6px); } 50% { transform: translate(6px,5px); } 68% { transform: translate(-3px,2px); } 84% { transform: translate(2px,-1px); } }
+@keyframes duel-shake-soft { 0%,100% { transform: none; } 12% { transform: translate(0,7px); } 32% { transform: translate(0,-4px); } 56% { transform: translate(0,2px); } }
 .duel-start { position: fixed; z-index: 9999; display: grid; place-items: center; animation: duel-call 1.5s both; }
 .duel-start::before {
     inset: 36% 0; opacity: 1;
@@ -126,12 +170,11 @@
     position: relative; font: 400 min(10vw, 15vh)/1 var(--font-tamanegi, serif);
     letter-spacing: .12em; text-shadow: 0 .5vmin #7b3b16, 0 0 2vmin #ec9c2c;
 }
-@keyframes duel-rise { from { opacity: 0; transform: translateY(60%); } }
+@keyframes duel-name { from { opacity: 0; transform: translateX(calc(var(--offset) * .9)) skewX(-24deg); } }
+.duel-rival .duel-name { animation-delay: .09s; }
 @keyframes duel-cut { from { opacity: 0; transform: translate(16%,-100%); } }
-@keyframes duel-stamp { from { opacity: 0; scale: 1.8; } }
-@keyframes duel-impact { 0% {opacity:0;transform:scale(2.5)} 68% {opacity:1;transform:scale(.92)} 82% {transform:scale(1.06)} 100% {transform:scale(1)} }
-@keyframes duel-orbit { to { transform: rotate(360deg); } }
-@keyframes duel-toss { 0% {transform:rotateY(0)} 45% {transform:translateY(-16vh) rotateY(540deg)} 100% {transform:rotateY(1080deg)} }
+@keyframes duel-stamp { from { opacity: 0; scale: 1.5; } }
+@keyframes duel-stamp-lead { 0% { opacity: 0; scale: 3.4; animation-timing-function: cubic-bezier(.7,0,1,.6); } 36% { opacity: 1; scale: .92; } 52% { scale: .92; } 74% { scale: 1.05; } 100% { scale: 1; } }
 @keyframes duel-call { 0% {opacity:0;transform:scale(1.5)} 17%,75% {opacity:1;transform:scale(1)} 100% {opacity:0;transform:scale(1.06)} }
 .duel-kasumi {
     position: absolute; left: 13.2353%; top: 0; width: 73.5294%; height: 100%; overflow: visible;
@@ -152,14 +195,8 @@
     background-size: 4vmin .35vmin, 4vmin .35vmin, 4vmin .35vmin, 4vmin .35vmin,
         .35vmin 4vmin, .35vmin 4vmin, .35vmin 4vmin, .35vmin 4vmin;
 }
-.duel-coin::after {
-    content: ''; position: absolute; inset: -10%; opacity: .95;
-    background: linear-gradient(135deg, #bf7d37, #fff1a4 42%, #dc9740 67%, #ffe0a1);
-    clip-path: polygon(50% 0, 54% 7%, 50% 12%, 46% 7%, 50% 0, 100% 50%, 93% 54%, 88% 50%, 93% 46%, 100% 50%, 50% 100%, 46% 93%, 50% 88%, 54% 93%, 50% 100%, 0 50%, 7% 46%, 12% 50%, 7% 54%, 0 50%, 50% 0);
-    mask: radial-gradient(circle, transparent 53.5%, #000 54%);
-}
 .duel-light .duel-portrait { filter: none; }
-.duel-light .duel-coin::before { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-    .duel-scene *, .duel-coin::before, .duel-start { animation: none; transition: none; }
+    .duel-scene *, .duel-scene *::before, .duel-scene *::after, .duel-start { animation: none; transition: none; }
+    .duel-first::after { opacity: 0; }
 }

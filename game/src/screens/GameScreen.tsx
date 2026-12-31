@@ -5546,8 +5546,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     useEffect(() => {
         if (!showBattleIntro) return;
-        // 保険: 正常は約 10.5 秒。重い端末で正常な演出を切らないよう約 2 倍
-        const timeout = setTimeout(handleBattleIntroComplete, 20_000);
+        // 保険: 正常は約 6.6 秒。重い端末で正常な演出を切らないよう約 2 倍
+        const timeout = setTimeout(handleBattleIntroComplete, 14_000);
         return () => clearTimeout(timeout);
     }, [showBattleIntro, handleBattleIntroComplete]);
 
@@ -10271,10 +10271,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     isFirstPlayer={isFirstPlayer}
                     onComplete={handleBattleIntroComplete}
                     scale={scale}
-                    onVsImpact={() => playSE('vs.mp3', 0.7)}
-                    onCoinToss={() => playSE('coin.mp3', 0.7)}
-                    onImpact={() => playSE('gan.mp3', 0.7)}
-                    onOrbLand={() => playSE('gan.mp3', 0.8)}
+                    onSe={playSE}
                     onFadeInBoard={() => setBoardFadeIn(true)}
                     isMobile={isMobile}
                     isRankedMatch={gameMode === 'RANKED_MATCH'}
@@ -10805,7 +10802,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             ? '0 0 20px rgba(103, 232, 249, 0.4), 0 0 40px rgba(103, 232, 249, 0.2)'
                                             : opponentHasHamuchanStorm
                                             ? '0 0 20px rgba(72, 187, 120, 0.4), 0 0 40px rgba(72, 187, 120, 0.2)'
-                                            : '0 0 20px rgba(0,0,0,0.5)',
+                                            : '0 0 20px rgba(229, 62, 62, 0.45)',
                                         transition: 'box-shadow 0.3s, filter 0.5s, opacity 0.5s',
                                         animation: opponentHasCyanEffect ? 'leaderDamageCapPulse 2s ease-in-out infinite'
                                             : opponentHasHamuchanStorm ? 'leaderHamuchanStormPulse 2s ease-in-out infinite' : 'none',
@@ -10840,6 +10837,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     <LeaderFrame
                                         leaderSizePx={LEADER_SIZE * scale}
                                         frameId={resolvedOpponentFrame}
+                                        isEnemy
                                         isTargetable={oppTargetable}
                                         isHovered={oppHovered}
                                         auraColor={oppAuraColor}

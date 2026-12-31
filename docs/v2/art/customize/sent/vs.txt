@@ -1,0 +1,8 @@
+Use your built-in image generation tool to create exactly ONE image using the attached image(s) as reference.
+
+The two letters "VS" as a finished title emblem for the versus screen of a Japanese samurai fantasy card game. Huge, aggressive, slanted brush-calligraphy letterforms, V and S overlapping slightly and reading clearly as "VS", forged from polished gold with bevelled edges, bright ivory highlights on the upper edges and deep crimson-brown shadow sides, a thin dark outline all around. One sharp diagonal katana slash of white-gold light cuts behind the letters from the upper right to the lower left, extending a little past them. A few ink-brush splashes in dark crimson behind. NO circle, NO disc, NO frame, NO plate, NO coin. Same gold material as the two supplied parts. Only these two letters, no other text. Clean smooth painting, no grain, no noise. Square image, the emblem fills about 85 percent of the width, nothing cut off. Transparent background.
+
+
+Generate it with a genuinely transparent background: use the image generation tool's native alpha (transparent background option), with no background color and no fake checkerboard pattern.
+
+After generating, copy the ORIGINAL generated image file byte-for-byte (do not resize, crop, recolor or edit it in any way) to raw/vs.attempt1.50464.png and print its pixel size. Use ONLY the exact file path returned by your own image generation call in this session; never search for, pick or copy any other image file (other sessions may be generating images at the same time). Do not create or modify any other files.

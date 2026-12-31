@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { ClassType, Player } from '../core/types';
 import { usePerformanceMode } from '../hooks/usePerformanceMode';
 import './BattleIntro.css';
@@ -57,8 +57,9 @@ function Kasumi({ mine }: { mine: boolean }) {
 function DuelPortrait({ player, rank, mine, phase, first, zoom, opacity }: {
     player: Player; rank?: RankType; mine: boolean; phase: number; first: boolean; zoom: number; opacity: number;
 }) {
+    const side = mine ? 'duel-side duel-mine' : 'duel-side duel-rival';
     return (
-        <section className={mine ? 'duel-side duel-mine' : 'duel-side duel-rival'}>
+        <section className={side + (phase === 5 ? (first ? ' duel-first' : ' duel-second') : '')}>
             <div className="duel-view">
                 <div className="duel-sun" />
                 <svg className="duel-ridges" viewBox="0 0 600 400" preserveAspectRatio="none" aria-hidden="true">
@@ -75,11 +76,14 @@ function DuelPortrait({ player, rank, mine, phase, first, zoom, opacity }: {
                     <strong title={player.name}>{player.name}</strong>
                     {rank && <small style={{ color: getRankColor(rank) }}>{RANK_DISPLAY_NAMES[rank]}</small>}
                 </div>}
-                {phase === 5 && <div className="duel-seal">{first ? '先攻' : '後攻'}</div>}
+                {phase === 5 && <div className={'duel-seal' + (first ? ' lead' : '')}><span>{first ? '先攻' : '後攻'}</span></div>}
             </div>
         </section>
     );
 }
+
+const VS_IMG = getAssetUrl('/ui/vs.webp');
+const COIN_IMG = getAssetUrl('/ui/tenfubu_coin.png');
 
 // GameScreenと同じ定数を使用
 const LEADER_SIZE = 240;
@@ -103,10 +107,7 @@ interface BattleIntroProps {
     isFirstPlayer: boolean; // 先攻かどうか（GameScreen側で決定）
     onComplete: () => void; // 演出完了時のコールバック
     scale?: number; // スケールファクター
-    onVsImpact?: () => void; // VS着地時のSE再生コールバック
-    onCoinToss?: () => void; // コイントス時のSE再生コールバック
-    onImpact?: () => void; // 衝撃音（リーダー衝突/ネームプレート表示）のSE再生コールバック
-    onOrbLand?: () => void; // 光の玉着地時のSE再生コールバック
+    onSe?: (file: string, volume: number) => void; // 演出に合わせて鳴らす音
     onFadeInBoard?: () => void; // 盤面フェードイン開始のコールバック
     isMobile?: boolean; // モバイルかどうか
     isRankedMatch?: boolean; // ランクマッチかどうか
@@ -127,16 +128,31 @@ type AnimationPhase =
     | 'leader-appear'     // リーダー再生成
     | 'complete';         // 完了
 
+// 各場面の長さ（ミリ秒）。動きは BattleIntro.css。溜め→一瞬→止め の順で、止まって見える時間を残さない
+const PHASE_MS: Record<Exclude<AnimationPhase, 'complete'>, number> = {
+    'fade-in': 80,
+    'leaders-enter': 620,   // 両側から加速して 0.3 秒でぶつかる
+    'nameplate': 560,
+    'vs-display': 1050,     // 0.15 秒で叩きつけ → 一瞬止める → 余韻
+    'coin-toss': 860,       // 弾く → 0.7 秒で着地
+    'turn-order': 1050,
+    'leader-to-orb': 420,
+    'orb-pause': 280,
+    'orb-fly': 560,
+    'leader-appear': 450,
+};
+const SLAM_MS = 300;
+const VS_HIT_MS = 150;
+const COIN_LAND_MS = 700;
+const SEAL_HIT_MS = 130;
+
 export const BattleIntro: React.FC<BattleIntroProps> = ({
     myPlayer,
     opponentPlayer,
     isFirstPlayer,
     onComplete,
     scale = 1,
-    onVsImpact,
-    onCoinToss,
-    onImpact,
-    onOrbLand,
+    onSe,
     onFadeInBoard,
     isMobile = false,
     isRankedMatch = false,
@@ -144,7 +160,7 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
     opponentRank
 }) => {
     const [phase, setPhase] = useState<AnimationPhase>('fade-in');
-    const [shakeScreen, setShakeScreen] = useState(false);
+    const [shakeScreen, setShakeScreen] = useState<'hard' | 'soft' | null>(null);
 
     // パフォーマンスモード（4K等の高解像度時は軽量モード）
     const { isLightMode } = usePerformanceMode();
@@ -156,6 +172,7 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
     const [orbOpacity, setOrbOpacity] = useState(0); // 光の玉の透明度
     const [backgroundOpacity, setBackgroundOpacity] = useState(1); // 背景（斜め分割等）の透明度
     const [orbPosition, setOrbPosition] = useState({ myX: 0, myY: 0, opX: 0, opY: 0 }); // 光の玉の位置
+    const [orbTrail, setOrbTrail] = useState<{ myX: number; myY: number; opX: number; opY: number }[]>([]); // 光の玉の尾
     const [finalLeaderScale, setFinalLeaderScale] = useState(0); // 最終リーダー画像のスケール
     const [finalLeaderOpacity, setFinalLeaderOpacity] = useState(0); // 最終リーダー画像の透明度
     const [landingParticles, setLandingParticles] = useState<{ id: number; x: number; y: number; angle: number; dist: number; size: number; delay: number; color: string }[]>([]); // 着地パーティクル
@@ -212,18 +229,7 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
 
     // 演出フェーズ管理
     useEffect(() => {
-        const timings: Record<string, number> = {
-            'fade-in': 500,
-            'leaders-enter': 1200,
-            'nameplate': 800,
-            'vs-display': 1500,
-            'coin-toss': 1500,
-            'turn-order': 1000,
-            'leader-to-orb': 800,
-            'orb-pause': 1000,
-            'orb-fly': 900, // 1.5倍に延長
-            'leader-appear': 600,
-        };
+        const timings = PHASE_MS;
 
         if (phase === 'complete') {
             // 盤面のフェードインを開始（リーダー枠のリーダーは表示し続ける）
@@ -254,66 +260,54 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
             if (next) {
                 setPhase(next);
             }
-        }, timings[phase] || 1000);
+        }, timings[phase]);
 
         return () => clearTimeout(timer);
     }, [phase, onComplete, isFirstPlayer]);
 
-    // VS表示時の画面振動とSE再生
+    // 音と画面の揺れ。動きが当たる瞬間に合わせる
+    const onSeRef = useRef(onSe);
+    useEffect(() => { onSeRef.current = onSe; });
     useEffect(() => {
-        if (phase === 'vs-display') {
-            const timer = setTimeout(() => {
-                setShakeScreen(true);
-                onVsImpact?.();
-                setTimeout(() => setShakeScreen(false), 300);
-            }, 800);
-            return () => clearTimeout(timer);
-        }
-    }, [phase, onVsImpact]);
-
-    // コイントス時のSE再生
-    useEffect(() => {
-        if (phase === 'coin-toss') {
-            onCoinToss?.();
-        }
-    }, [phase, onCoinToss]);
-
-    // リーダー衝突時のSE再生（leaders-enterフェーズの終わり頃）
-    useEffect(() => {
+        const timers: number[] = [];
+        const at = (ms: number, run: () => void) => { timers.push(window.setTimeout(run, ms)); };
+        const se = (file: string, volume: number) => onSeRef.current?.(file, volume);
+        const shake = (power: 'hard' | 'soft') => { setShakeScreen(power); timers.push(window.setTimeout(() => setShakeScreen(null), 340)); };
         if (phase === 'leaders-enter') {
-            const timer = setTimeout(() => {
-                onImpact?.();
-            }, 1000);
-            return () => clearTimeout(timer);
+            se('fon.mp3', 0.5);
+            at(SLAM_MS, () => { se('gan.mp3', 0.75); shake('hard'); });
+        } else if (phase === 'nameplate') {
+            se('syakin.mp3', 0.35);
+        } else if (phase === 'vs-display') {
+            at(VS_HIT_MS, () => { se('vs.mp3', 0.8); shake('hard'); });
+        } else if (phase === 'coin-toss') {
+            se('coin.mp3', 0.9);
+            at(COIN_LAND_MS, () => { se('kin.mp3', 0.45); shake('soft'); });
+        } else if (phase === 'turn-order') {
+            at(SEAL_HIT_MS, () => { se('gan.mp3', 0.7); shake('soft'); });
         }
-    }, [phase, onImpact]);
-
-    // ネームプレート表示時のSE再生
-    useEffect(() => {
-        if (phase === 'nameplate') {
-            onImpact?.();
-        }
-    }, [phase, onImpact]);
+        return () => timers.forEach(clearTimeout);
+    }, [phase]);
 
     // リーダー→光の玉への変化アニメーション
     useEffect(() => {
         if (phase === 'leader-to-orb') {
-            const duration = 800;
+            const duration = PHASE_MS['leader-to-orb'];
             const startTime = Date.now();
             let animationId: number;
 
             const animate = () => {
                 const elapsed = Date.now() - startTime;
                 const progress = Math.min(elapsed / duration, 1);
-                const eased = 1 - Math.pow(1 - progress, 3); // ease-out
+                const eased = progress * progress * progress; // 吸い込まれるように、だんだん速く
 
                 // リーダー画像を縮小・透明化
-                setLeaderScale(1 - eased * 0.7); // 1 → 0.3
-                setLeaderOpacity(1 - eased); // 1 → 0
+                setLeaderScale(1 - eased * 0.92); // 1 → 0.08
+                setLeaderOpacity(1 - eased * eased); // 1 → 0
 
                 // 光の玉を出現・拡大
-                setOrbScale(eased * 1.5); // 0 → 1.5
-                setOrbOpacity(Math.min(eased * 1.5, 1)); // 0 → 1
+                setOrbScale(eased * 1.15);
+                setOrbOpacity(Math.min(progress * 1.4, 1)); // 0 → 1
 
                 if (progress < 1) {
                     animationId = requestAnimationFrame(animate);
@@ -331,7 +325,7 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
     // 光の玉停滞中の背景フェードアウト
     useEffect(() => {
         if (phase === 'orb-pause') {
-            const duration = 800;
+            const duration = PHASE_MS['orb-pause'];
             const startTime = Date.now();
             let animationId: number;
 
@@ -356,7 +350,7 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
     // 光の玉の弧を描く移動
     useEffect(() => {
         if (phase === 'orb-fly') {
-            const duration = 900; // 1.5倍に延長
+            const duration = PHASE_MS['orb-fly'];
             const startTime = Date.now();
             let animationId: number;
 
@@ -394,7 +388,8 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
                 setOrbPosition({ myX, myY, opX, opY });
 
                 // 光の玉を徐々に縮小
-                setOrbScale(1.5 - eased * 1.0); // 1.5 → 0.5
+                setOrbScale(1.15 - eased * 0.45);
+                setOrbTrail(list => [{ myX, myY, opX, opY }, ...list].slice(0, 7));
 
                 if (progress < 1) {
                     animationId = requestAnimationFrame(animate);
@@ -410,16 +405,17 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
     // リーダー再生成アニメーション
     useEffect(() => {
         if (phase === 'leader-appear') {
-            const duration = 600;
+            const duration = PHASE_MS['leader-appear'];
+            setOrbTrail([]);
             const startTime = Date.now();
             let animationId: number;
 
             // 着地SE
-            onOrbLand?.();
+            onSeRef.current?.('gan.mp3', 0.8);
 
             // 画面振動
-            setShakeScreen(true);
-            setTimeout(() => setShakeScreen(false), 300);
+            setShakeScreen('soft');
+            const shakeTimer = setTimeout(() => setShakeScreen(null), 340);
 
             // パーティクル生成（自分リーダー: 青系、相手リーダー: 赤系）
             const playerX = leaderTargetPositions.player.x;
@@ -473,7 +469,7 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
                 setOrbOpacity(1 - eased); // 1 → 0
 
                 // リーダー画像を出現
-                setFinalLeaderScale(eased); // 0 → 1
+                setFinalLeaderScale(1 + 0.35 * (1 - eased)); // 少し大きく現れて、枠に収まる
                 setFinalLeaderOpacity(eased); // 0 → 1
 
                 if (progress < 1) {
@@ -486,9 +482,10 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
             return () => {
                 cancelAnimationFrame(animationId);
                 clearTimeout(clearTimer);
+                clearTimeout(shakeTimer);
             };
         }
-    }, [phase, onOrbLand, leaderTargetPositions]);
+    }, [phase, leaderTargetPositions]);
 
     const phaseIndex = [
         'fade-in', 'leaders-enter', 'nameplate', 'vs-display', 'coin-toss', 'turn-order',
@@ -508,7 +505,7 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
                 alignItems: 'center',
                 justifyContent: 'center',
                 overflow: phaseIndex >= 6 ? 'visible' : 'hidden', // 光の玉フェーズ以降はoverflow:visibleでグローが切れないように
-                animation: shakeScreen ? 'screenShake 0.3s ease-in-out' : undefined,
+                animation: shakeScreen ? `duel-shake-${shakeScreen} .34s linear` : undefined,
                 pointerEvents: phaseIndex >= 9 ? 'none' : 'auto', // leader-appear以降はクリック透過
             }}
         >
@@ -519,7 +516,7 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
                     inset: 0,
                     background: 'black',
                     opacity: phase === 'fade-in' ? 1 : 0,
-                    transition: 'opacity 0.5s ease-out',
+                    transition: 'opacity 0.12s ease-out',
                     pointerEvents: 'none',
                     zIndex: 10000,
                 }}
@@ -532,14 +529,23 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
                         phase={phaseIndex} zoom={leaderScale} opacity={leaderOpacity} />
                     <DuelPortrait player={opponentPlayer} mine={false} first={!isFirstPlayer} rank={isRankedMatch ? opponentRank : undefined}
                         phase={phaseIndex} zoom={leaderScale} opacity={leaderOpacity} />
-                    {phaseIndex >= 1 && <div className="duel-cut" />}
-                    {phaseIndex >= 3 && phaseIndex <= 5 && (
-                        <div className="duel-center">
-                            <div className={'duel-coin' + (phase === 'coin-toss' ? ' duel-toss' : '')}>
-                                <span>VS</span>
-                            </div>
+                    {phaseIndex >= 1 && <><div className="duel-cut" /><div className="duel-clash" /></>}
+                    {(phaseIndex === 3 || phaseIndex === 4) && (
+                        <div className={'duel-vs' + (phaseIndex === 4 ? ' leave' : '')}>
+                            <i className="rays" /><i className="ring" />
+                            <div className="mark"><img src={VS_IMG} alt="VS" /><i className="shine" style={{ maskImage: `url(${VS_IMG})`, WebkitMaskImage: `url(${VS_IMG})` }} /></div>
                         </div>
                     )}
+                    {(phaseIndex === 4 || phaseIndex === 5) && (
+                        <div className={'duel-toss' + (phaseIndex === 5 ? (isFirstPlayer ? ' to-mine' : ' to-rival') : '')}>
+                            <i className="ring" />
+                            <div className="arc"><div className="coin">
+                                {[-3, -2, -1, 0, 1, 2, 3].map(z => <i key={z} style={{ transform: `translateZ(${z * 0.16}vh)` }} />)}
+                                <img className="front" src={COIN_IMG} alt="" /><img className="back" src={COIN_IMG} alt="" />
+                            </div></div>
+                        </div>
+                    )}
+                    {phaseIndex === 3 && <div className="duel-flash" />}
                 </div>
             )}
 
@@ -547,6 +553,13 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
             {/* boxShadowの代わりにradial-gradientでグローを表現（clipPathの影響を受けない） */}
             {phaseIndex >= 6 && phaseIndex <= 9 && (
                 <>
+                    {orbTrail.slice(1).flatMap((point, index) => (['my', 'op'] as const).map(who => (
+                        <div key={who + index} style={{
+                            position: 'fixed', left: point[`${who}X`], top: point[`${who}Y`], width: 190 * scale, height: 190 * scale, borderRadius: '50%', pointerEvents: 'none', zIndex: 499,
+                            transform: `translate(-50%, -50%) scale(${1 - index * 0.13})`, opacity: 0.55 - index * 0.08,
+                            background: `radial-gradient(circle, rgba(255,255,255,.95), ${who === 'my' ? 'rgba(80,160,255,.6)' : 'rgba(255,100,80,.6)'} 35%, transparent 68%)`,
+                        }} />
+                    )))}
                     {/* 自分の光の玉 - グローをradial-gradientで表現 */}
                     <div
                         style={{
@@ -678,19 +691,6 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
             ))}
 
             <style>{`
-                @keyframes screenShake {
-                    0%, 100% { transform: translate(0, 0); }
-                    10% { transform: translate(-10px, -10px); }
-                    20% { transform: translate(10px, 10px); }
-                    30% { transform: translate(-10px, 10px); }
-                    40% { transform: translate(10px, -10px); }
-                    50% { transform: translate(-10px, -10px); }
-                    60% { transform: translate(10px, 10px); }
-                    70% { transform: translate(-10px, 10px); }
-                    80% { transform: translate(10px, -10px); }
-                    90% { transform: translate(-10px, 0); }
-                }
-
                 @keyframes landingParticleBurst {
                     0% {
                         transform: translate(-50%, -50%) rotate(var(--particle-angle)) translateX(0);
