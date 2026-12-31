@@ -20,7 +20,7 @@ import { BattleIntro } from '../components/BattleIntro';
 import { BattleOutro, OutroPhase } from '../components/BattleOutro';
 import { TurnTimer } from '../components/TurnTimer';
 import { LeaderEffectMarks } from '../components/LeaderEffectMarks';
-import { LeaderIdleVideo } from '../components/LeaderIdleVideo';
+import { LeaderIdleVideo, playLeaderHit } from '../components/LeaderIdleVideo';
 import { CostBadge, HudFlameIcon, HudSkullIcon, LeaderFrame, LeaderHpBadge, StatBadge, statNumDy } from '../components/GorgeousBadges';
 import { useGameNetwork } from '../network/hooks';
 import { P2PAdapter } from '../network/P2PAdapter';
@@ -5180,6 +5180,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             hpOrb: frame?.querySelector<HTMLElement>('[data-fx-hp]'),
             hpNumber: frame?.querySelector<HTMLElement>('[data-fx-hp-number]'),
         }, tier, scaleInfoRef.current.scale);
+        playLeaderHit(frame?.querySelector<HTMLElement>('[data-fx-face]'));
         sfx('hit_leader', (0.45 + 0.1 * tier) * (mineHit ? 1.25 : 1));
     };
     // リーダーの体力の表示を、当たりの瞬間まで前の値のままにする
