@@ -85,6 +85,15 @@ try {
         assert.equal(pickCpuTargets(s, 'p2', mf, 'PLAY', { best: true }).targetId, expected, `シールド貫通テスト allies=${allies}`);
     }
     {
+        const foe = { ...unit('c_mono', 'e1'), currentAttack: 3, currentHealth: 4, maxHealth: 4 };
+        const mf = { ...getCardDefinition('s_meteor_fist'), defId: 's_meteor_fist', id: 'p2_mf', instanceId: 'cpu_mf' };
+        for (const [leaderHp, expected] of [[2, 'OPPONENT_LEADER'], [3, 'e1']]) {
+            const s = setup([foe], Array.from({ length: 3 }, (_, i) => unit('c_mono', `a${i}`)));
+            s.players.p1.hp = leaderHp;
+            assert.equal(pickCpuTargets(s, 'p2', mf, 'PLAY', { best: true }).targetId, expected, `メテオフィスト連携3: リーダーの体力 ${leaderHp}`);
+        }
+    }
+    {
         const gUnit = { ...unit('c_masasan', 'g1', ['GUTS_ONCE']), currentAttack: 4, currentHealth: 4, maxHealth: 4 };
         const capUnit = { ...unit('c_masasan', 'cap1', ['DAMAGE_CAP']), currentAttack: 4, currentHealth: 4, maxHealth: 4 };
         const plainUnit = { ...unit('c_masasan', 'p1'), currentAttack: 4, currentHealth: 3, maxHealth: 3 };

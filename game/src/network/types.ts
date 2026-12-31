@@ -17,7 +17,8 @@ import type { MatchLook } from '../core/looks';
 // 11: 新カード 4 枚（ハリケーンセンダー等）・超進化時の選択（EVOLVE の choice）・双疾風/まささん/ユウリ-NT の効果追加・yoRuka のネクロマンス 7・ユウリ 3/4・ナックル・フォー①に4ダメージ・合同稽古に1ドロー
 // 12: リーダースキル（あじゃ・Y・つぶまる・幻影の陣。core/leaderSkills.ts）
 // 13: 対戦前の演出を短くした（古い版とは盤面が出る時刻がずれる）・バナー/アイコン/スリーブを送り合う（look）
-export const PROTOCOL_VERSION = 13;
+// 14: メテオフィストの連携 3 の追加ダメージを、フォロワー 3・リーダー 1 に変更
+export const PROTOCOL_VERSION = 14;
 
 // Protocol Types
 export type NetworkMessage =

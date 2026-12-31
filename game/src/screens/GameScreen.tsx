@@ -7422,7 +7422,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 for (const eff of trig.effects || []) {
                                     if (eff.type === 'DAMAGE' && eff.targetType === 'SELECT_ENEMY_OR_LEADER') {
                                         if (eff.conditions?.allyCount !== undefined && aiBoard.length < eff.conditions.allyCount) continue;
-                                        hits.push(eff.value || 0);
+                                        hits.push(eff.leaderValue ?? eff.value ?? 0);
                                     }
                                 }
                             }

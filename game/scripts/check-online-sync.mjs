@@ -38,7 +38,7 @@ try {
         spectatorView, SpectatorFxQueue,
     } = E;
 
-    assert.equal(PROTOCOL_VERSION, 13, 'PROTOCOL_VERSION must be 13');
+    assert.equal(PROTOCOL_VERSION, 14, 'PROTOCOL_VERSION must be 14');
 
     let seqId = 0;
     const wire = v => unpack(pack(v));
@@ -144,7 +144,7 @@ try {
         // 次の ACTION（生成メテオフィスト）が effectsBefore を運んで追いつく
         applyBoth(p, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: mf.instanceId, targetId: enemy.instanceId } });
         assert.deepEqual(getStateCheck(p.guest), getStateCheck(p.host), 'guest caught up via effectsBefore');
-        assert.equal(p.host.players.p2.board[0].currentHealth, 6, 'meteor fist rally 3 deals 1+1=2');
+        assert.equal(p.host.players.p2.board[0].currentHealth, 4, 'meteor fist rally 3 deals 1+3=4 to a follower');
         assert.ok(p.host.players.p1.board.find(c => c?.defId === 'c_shieko').passiveAbilities.includes('STORM'));
         assert.ok(p.host.players.p1.board.find(c => c?.defId === 'c_white_tsubaki'));
     }

@@ -93,7 +93,7 @@ export function pickMultiTargets(state: GameState, playerId: string, effect: Abi
         const score = (id: string) => {
             if (id === ENEMY_LEADER_TARGET_ID) {
                 const foe = state.players[playerId === 'p1' ? 'p2' : 'p1'];
-                if (canHitsKillLeader(foe, [value])) return 1000;
+                if (canHitsKillLeader(foe, [(effect.slots?.[i] ?? effect).leaderValue ?? value])) return 1000;
                 return foe.hp <= 6 ? 14 : 6;
             }
             const card = cardOf(id);
@@ -200,9 +200,10 @@ export function pickCpuTargets(
     const hits = activeDamageEffects.map(e =>
         e.graveyardOverride && myGraveyard >= e.graveyardOverride.min ? e.graveyardOverride.value : (e.value || 0)
     );
+    const leaderHits = activeDamageEffects.map((e, i) => e.leaderValue ?? hits[i]);
     const scoreId = (id: string) => {
         if (id === ENEMY_LEADER_TARGET_ID) {
-            if (hits.length > 0 && canHitsKillLeader(enemyPlayer, hits)) return 1000;
+            if (hits.length > 0 && canHitsKillLeader(enemyPlayer, leaderHits)) return 1000;
             return enemyPlayer.hp <= 6 ? 14 : 6;
         }
         const c = cardOf(id);

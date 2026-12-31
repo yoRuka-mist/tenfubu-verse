@@ -35,6 +35,22 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-31-meteor-fist-v2-22',
+        date: '2026/12/31',
+        category: 'PATCH',
+        version: 'Ver 2.22',
+        title: '「メテオフィスト」の調整',
+        summary: '「メテオフィスト」の連携 3 の追加ダメージを変更しました。対戦する前に、お互いにページを再読み込みしてください。',
+        sections: [
+            {
+                heading: 'カードの変更',
+                items: [
+                    'メテオフィスト：連携 3 の追加ダメージを「1」から「フォロワーなら 3、リーダーなら 1」に変更。最初の 1 ダメージはそのままです。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2026-12-31-leader-motion-v2-21',
         date: '2026/12/31',
         category: 'PATCH',

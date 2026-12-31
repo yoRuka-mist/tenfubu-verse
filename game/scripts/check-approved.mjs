@@ -269,7 +269,7 @@ try {
     s=play(s,'s_visitor',{targetId:s.players.p2.board[0].instanceId});
     assert.equal(s.players.p1.hp,13);assert.equal(s.players.p2.board[0].currentHealth,5);
 
-    // ===== メテオフィスト（s_meteor_fist）: 相手のフォロワーかリーダーを選び 1 ダメージ。連携 3 で追加 1 ダメージ =====
+    // ===== メテオフィスト（s_meteor_fist）: 相手のフォロワーかリーダーを選び 1 ダメージ。連携 3 で追加（フォロワー 3・リーダー 1） =====
     // 連携なし（味方 2 体）
     s = setup(); s.players.p1.board = [unit(), unit()];
     let foe = unit('c_masasan'); foe.currentHealth = 5; foe.maxHealth = 5;
@@ -280,19 +280,19 @@ try {
     s = setup(); s.players.p1.board = [unit(), unit()];
     s = play(s, 's_meteor_fist', { targetId: ENEMY_LEADER_TARGET_ID });
     assert.equal(s.players.p2.hp, 11, '連携なし: 相手リーダーに 1 ダメージ');
-    // 連携 3（味方 3 体）: 1+1 = 2 ダメージ
+    // 連携 3（味方 3 体）: フォロワーに 1+3 = 4 ダメージ
     s = setup(); s.players.p1.board = [unit(), unit(), unit()];
     foe = unit('c_masasan'); foe.currentHealth = 5; foe.maxHealth = 5;
     s.players.p2.board = [foe];
     s = play(s, 's_meteor_fist', { targetId: foe.instanceId });
-    assert.equal(s.players.p2.board[0].currentHealth, 3, '連携3: 1+1=2 ダメージ');
-    // バリア割り + 1 ダメージ
+    assert.equal(s.players.p2.board[0].currentHealth, 1, '連携3: フォロワーに 1+3=4 ダメージ');
+    // バリア割り + 3 ダメージ
     s = setup(); s.players.p1.board = [unit(), unit(), unit()];
-    foe = unit('c_yuki'); foe.hasBarrier = true; foe.passiveAbilities = ['BARRIER']; foe.currentHealth = 2; foe.maxHealth = 2;
+    foe = unit('c_yuki'); foe.hasBarrier = true; foe.passiveAbilities = ['BARRIER']; foe.currentHealth = 4; foe.maxHealth = 4;
     s.players.p2.board = [foe];
     s = play(s, 's_meteor_fist', { targetId: foe.instanceId });
     assert.equal(s.players.p2.board[0].hasBarrier, false, '1 発目でバリア破壊');
-    assert.equal(s.players.p2.board[0].currentHealth, 1, '2 発目で 1 ダメージ');
+    assert.equal(s.players.p2.board[0].currentHealth, 1, '2 発目で 3 ダメージ');
     // GUTS_ONCE 体力 1 の相手を 2 発目で倒す
     s = setup(); s.players.p1.board = [unit(), unit(), unit()];
     foe = unit('c_yuki'); foe.passiveAbilities = ['GUTS_ONCE']; foe.currentHealth = 1; foe.maxHealth = 2;
@@ -313,6 +313,9 @@ try {
     s = setup(); s.players.p1.board = [unit(), unit(), unit()]; s.players.p2.hp = 2;
     s = play(s, 's_meteor_fist', { targetId: ENEMY_LEADER_TARGET_ID });
     assert.equal(s.players.p2.hp, 0); assert.equal(s.winnerId, 'p1');
+    s = setup(); s.players.p1.board = [unit(), unit(), unit()]; s.players.p2.hp = 3;
+    s = play(s, 's_meteor_fist', { targetId: ENEMY_LEADER_TARGET_ID });
+    assert.equal(s.players.p2.hp, 1, '連携3でもリーダーへは 2 ダメージまで（フォロワー用の 3 は入らない）');
     // 無効な対象（undefined・味方・隠密・オーラ）は拒否される
     for (const bad of ['missing', 'ally', 'stealth', 'aura']) {
         s = setup();

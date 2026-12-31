@@ -2067,7 +2067,7 @@ function processSingleEffect(
         case 'DAMAGE': {
             const damage = effect.value || 0;
             if (effect.targetType === 'SELECT_ENEMY_OR_LEADER' && targetId === ENEMY_LEADER_TARGET_ID) {
-                dealLeaderDamage(newState, newState.players[opponentId], opponentId, damage, sourceCard.name,
+                dealLeaderDamage(newState, newState.players[opponentId], opponentId, effect.leaderValue ?? damage, sourceCard.name,
                     { doubler: sourceCard.type === 'FOLLOWER' ? newState.players[sourcePlayerId] : undefined, who: '相手リーダー' });
             } else if ((effect.targetType === 'SELECT_FOLLOWER' || effect.targetType === 'SELECT_ENEMY_OR_LEADER') && targetId) {
                 const targetInfo = getBoardCardById(targetId);
