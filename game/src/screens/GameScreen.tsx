@@ -8460,7 +8460,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // 観戦: 幕の下の手前の手札だけは押せる（開く・カード情報を見る）。ほかの所を押すと閉じる。対戦には何も送らない
     const canOpenOpponentHand = !!isSpectator && !!spectate?.handsVisible && !!opponent && opponent.hand.length > 0;
     // 右上の枠の下（つぶまるは枠が 2 段）
-    const opponentHandTop = (opponent?.class === 'TSUBUMARU' ? 90 : 54) * scale;
+    const opponentHandTop = (opponent?.class === 'TSUBUMARU' ? (isMobile ? 105 : 90) : 54) * scale;
     const handleSpectatorCurtainDown = (e: React.PointerEvent) => {
         const under = document.elementsFromPoint(e.clientX, e.clientY);
         // リーダースキルの印: 押すと説明を開け閉めする
