@@ -35,6 +35,38 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-31-leader-motion-and-deck-view-v2-1',
+        date: '2026/12/31',
+        category: 'FEATURE',
+        version: 'Ver 2.1',
+        title: 'リーダーが動くように＆デッキの中身を見る画面',
+        summary: '対戦画面のリーダー5人に待機の動きが付きました。デッキの中身を1画面で見られるようになり、対戦後も好きなデッキを選んで再戦できます。',
+        sections: [
+            {
+                heading: '対戦画面',
+                items: [
+                    '盞華・あじゃ・Y・つぶまる・双疾風が、まばたきや髪の揺れで動くようになりました。',
+                    '「勝利」「敗北」の文字を、対戦画面の真ん中に出すようにしました。',
+                    '対戦後に、クラスだけでなく使うデッキを選べるようになりました。',
+                ],
+            },
+            {
+                heading: 'デッキ・ホーム',
+                items: [
+                    'デッキの「セット」と「編集」の間のボタンから、入っているカードと枚数を1画面で見られるようになりました。',
+                    'クラスごとに違っていたリーダーの顔の大きさと位置をそろえました。',
+                    'ホームの回転するカードを、横を向いている時でもつかめるようにしました。',
+                ],
+            },
+            {
+                heading: 'クレジット',
+                items: [
+                    '起動画面に注意書きを出し、「設定」からクレジットを見られるようにしました。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2026-12-31-cpu-ai-and-ui-polish-v9',
         date: '2026/12/31',
         category: 'PATCH',

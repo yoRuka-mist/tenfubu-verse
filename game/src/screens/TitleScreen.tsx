@@ -9,7 +9,8 @@ const getAssetUrl = (path: string): string => {
 };
 
 // App Version
-const APP_VERSION = 'Ver 2.0β';
+// 細かい更新は 2.11 → 2.12、まとまった区切りは 2.1 → 2.2（公開のたびに上げて、お知らせ notices.ts にも同じ番号で書く）
+const APP_VERSION = 'Ver 2.1';
 
 // Base dimensions for scaling
 const BASE_WIDTH = 1280;
