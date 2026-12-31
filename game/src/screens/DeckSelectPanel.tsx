@@ -110,7 +110,7 @@ export const DeckSelectPanel: React.FC<{
                     </div>
                 )}
                 {mode === 'tab' && (
-                    <div className="v-coin-badge" aria-label={`所持コイン ${cosmetics.coins}`}>
+                    <div className="v-coin-badge" title="コインは対戦で集まります（オンライン: 勝ち 50・負け 20／CPU戦: 勝ち 25・負け 10）" aria-label={`所持コイン ${cosmetics.coins}`}>
                         <img className="v-coin-img" src={assetUrl('/ui/tenfubu_coin.png')} alt="" aria-hidden="true" draggable={false} />
                         <span>{cosmetics.coins.toLocaleString()}</span>
                     </div>
