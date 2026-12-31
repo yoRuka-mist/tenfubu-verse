@@ -35,6 +35,22 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-31-leader-loop-v2-11',
+        date: '2026/12/31',
+        category: 'PATCH',
+        version: 'Ver 2.11',
+        title: 'リーダーの動きをなめらかに',
+        summary: '対戦画面のリーダーの動きが、くり返しのたびに一瞬止まって見えるのを直しました。',
+        sections: [
+            {
+                heading: '対戦画面',
+                items: [
+                    'リーダー5人の待機の動きが、途切れずに続くようになりました。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2026-12-31-leader-motion-and-deck-view-v2-1',
         date: '2026/12/31',
         category: 'FEATURE',
