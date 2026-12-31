@@ -49,6 +49,10 @@ export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
                     '盞華：「クエイクハウリング」を手札に加える効果を、超進化時からファンファーレに移動。超進化時は「フリッカージャブ」「バックハンドスマッシュ」の 2 枚を加えます。',
                 ],
             },
+            {
+                heading: 'CPU 戦',
+                items: ['CPU が使う盞華のデッキを新しくしました。'],
+            },
         ],
     },
     {

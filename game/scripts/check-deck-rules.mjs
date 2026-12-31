@@ -355,7 +355,7 @@ try {
     // --- CPU 固定デッキ（全5クラス: 40枚・ルール合格・写し返却・種別内訳・initializeGame 反映） ---
     const CPU_EXPECTED = {
         AJA: { followers: 37, spells: 3, kinds: 18 },
-        SENKA: { followers: 26, spells: 14, kinds: 18 },
+        SENKA: { followers: 27, spells: 13, kinds: 16 },
         TSUBUMARU: { followers: 34, spells: 6, kinds: 16 },
         GENEI: { followers: 36, spells: 4, kinds: 17 },
         YORUKA: { followers: 32, spells: 8, kinds: 17 },
