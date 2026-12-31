@@ -35,6 +35,25 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2027-01-01-card-voices-v2-28',
+        date: '2027/01/01',
+        category: 'FEATURE',
+        version: 'Ver 2.28',
+        title: 'カードにボイスを追加',
+        summary: '「yoRuka」「Y」「道連れの鬼火」「ナイト・パレード」を使った時などに、セリフが流れるようになりました。',
+        sections: [
+            {
+                heading: 'ボイスが流れる場面',
+                items: [
+                    'yoRuka：手札から出した時、超進化した時。',
+                    'Y：手札から出した時、進化・超進化した時。',
+                    '道連れの鬼火、ナイト・パレード：使った時。',
+                    '大きさの調整とオン・オフは、設定の「ボイス」でできます。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2027-01-01-tsubumaru-human-v2-27',
         date: '2027/01/01',
         category: 'PATCH',

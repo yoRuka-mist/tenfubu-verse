@@ -42,7 +42,7 @@ import { createMatchRecordId, getClassRating, updateRatingAfterMatch, saveMatchR
 import { getCurrentUser } from '../firebase/auth';
 import { buildRoomMatchRecordParams } from '../core/matchAnalytics';
 import { BATTLE_SE, playSe, preloadSe } from '../audio/se';
-import { LEADER_LINES, leaderLineMs, playHitVoice, playLeaderLine, playStampVoice, preloadLeaderVoices } from '../audio/voice';
+import { CARD_VOICE_FILES, LEADER_LINES, leaderLineMs, playCardVoice, playHitVoice, playLeaderLine, playStampVoice, preloadLeaderVoices } from '../audio/voice';
 import { CardShatter, DamageNumber, DamageWhiteout, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
 import { AttackFxSprite, warmAttackFx } from '../components/AttackFxSprite';
 import { attackFxOf, fxDef, fxDurationMs, fxFromWire, wireFx, type AttackFxId } from '../fx/attackFx';
@@ -4057,7 +4057,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         if (se) sfx(se, voiced ? 0.25 : 0.6);
     }, [sfx]);
     // 対戦で使う音を先に読んで decode しておく（最初の 1 回が遅れない）
-    React.useEffect(() => { preloadSe(BATTLE_SE); }, []);
+    React.useEffect(() => { preloadSe([...BATTLE_SE, ...CARD_VOICE_FILES]); }, []);
     const ownClass = gameState.players[currentPlayerId]?.class;
     const rivalClass = gameState.players[opponentPlayerId]?.class;
     React.useEffect(() => { preloadLeaderVoices([ownClass, rivalClass]); }, [ownClass, rivalClass]);
@@ -6539,6 +6539,17 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             }
         }
     }, [playingCardAnim, audioSettings]);
+
+    // --- カードのセリフ（自分・相手・CPU・観戦のどれも、この 2 つの演出を通る） ---
+    useEffect(() => {
+        if (playingCardAnim) playCardVoice(playingCardAnim.card.id, 'play', audioSettingsRef.current, 150);
+    }, [playingCardAnim]);
+    const evolvePhase = evolveAnimation?.phase;
+    useEffect(() => {
+        // 裏返って進化した姿が見える所
+        const anim = evolveAnimationRef.current;
+        if (evolvePhase === 'FLIP' && anim) playCardVoice(anim.card.id, anim.useSep ? 'superEvolve' : 'evolve', audioSettingsRef.current, 300);
+    }, [evolvePhase]);
 
     // 描いた直後（位置を測るほかの effect より先）にそろえる
     React.useLayoutEffect(() => {

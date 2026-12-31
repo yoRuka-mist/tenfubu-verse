@@ -34,14 +34,28 @@ export const LEADER_LINES: Partial<Record<ClassType, LeaderLines>> = {
     },
 };
 
+/** play: 手札から使った時 ／ evolve・superEvolve: 進化した姿が見える時 */
+export type CardLine = 'play' | 'evolve' | 'superEvolve';
+
+/** カードごとのセリフ（カードの id で引く）。書いていないカード・場面は鳴らさない */
+export const CARD_VOICES: Readonly<Record<string, Partial<Record<CardLine, string>>>> = {
+    c_yoruka: { play: 'voice/card_yoruka_play', superEvolve: 'voice/card_yoruka_super_evolve' },
+    c_y: { play: 'voice/card_y_play', evolve: 'voice/card_y_evolve', superEvolve: 'voice/card_y_evolve' },
+    s_michizure_onibi: { play: 'voice/card_michizure_onibi' },
+    s_night_parade: { play: 'voice/card_night_parade' },
+};
+
+/** 先読み用。Y は共通のカードで、どのデッキからも出るので、クラスで分けずに全部読む */
+export const CARD_VOICE_FILES: readonly string[] = [...new Set(Object.values(CARD_VOICES).flatMap(lines => Object.values(lines)))];
+
 /** 続けて当たっても声が重ならないよう、同じ人の声はこれだけ空ける */
 export const HIT_VOICE_GAP_MS = 450;
 
 type VoiceSettings = Pick<AudioSettings, 'voice'> & { voiceEnabled?: boolean };
 
-export function playVoice(name: string, settings: VoiceSettings, volume = 1): void {
+export function playVoice(name: string, settings: VoiceSettings, volume = 1, delay = 0): void {
     if (settings.voiceEnabled === false) return;
-    playSe(name, settings.voice * volume);
+    playSe(name, settings.voice * volume, { delay });
 }
 
 /** 直前と同じ声を避けて 1 つ選ぶ */
@@ -83,6 +97,11 @@ export function playStampVoice(cls: ClassType, stampId: StampId, settings: Voice
     if (!name || !audible(settings)) return false;
     playVoice(name, settings, 1.3);
     return true;
+}
+
+export function playCardVoice(cardId: string | undefined, line: CardLine, settings: VoiceSettings, delay = 0): void {
+    const name = cardId && CARD_VOICES[cardId]?.[line];
+    if (name) playVoice(name, settings, 1.3, delay);
 }
 
 /** 対戦する 2 人の声を先に読んでおく */
