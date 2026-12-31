@@ -35,6 +35,17 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-31-lighter-cards-v2-15',
+        date: '2026/12/31',
+        category: 'PATCH',
+        version: 'Ver 2.15',
+        title: 'カードの絵の読み込みを軽くしました',
+        summary: 'カードの絵のファイルを軽くして、読み込みと通信量を減らしました。',
+        sections: [
+            { heading: '読み込み', items: ['カードの絵のファイルを約7分の1の大きさにしました。絵柄は変わりません。'] },
+        ],
+    },
+    {
         id: '2026-12-31-voice-and-subtitle-v2-14',
         date: '2026/12/31',
         category: 'FEATURE',
