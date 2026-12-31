@@ -35,6 +35,20 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2027-01-01-senka-skill-v2-25',
+        date: '2027/01/01',
+        category: 'PATCH',
+        version: 'Ver 2.25',
+        title: '盞華のリーダースキル',
+        summary: '準備中だった盞華のリーダースキルが決まりました。',
+        sections: [
+            {
+                heading: 'リーダースキル',
+                items: ['盞華：【パッシブ】強い。', 'あじゃのリーダースキルの紋章で、ハートに緑色がにじんでいたのを直しました。'],
+            },
+        ],
+    },
+    {
         id: '2027-01-01-senka-cards-v2-24',
         date: '2027/01/01',
         category: 'PATCH',

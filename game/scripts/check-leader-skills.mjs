@@ -87,7 +87,8 @@ try {
     // ほかのクラスが自傷すると、今までどおり倒れる
     s = play(setup('AJA', { hp: 2, cards: [hand('c_tsukasa', { cost: 0 })] })); assert.equal(s.winnerId, 'p2');
 
-    assert.equal(LEADER_SKILLS.SENKA.text, null, '盞華は検討中');
+    assert.equal(LEADER_SKILLS.SENKA.text, '強い。');
+    assert.equal(isLeaderSkillReady({ class: 'SENKA', hp: 1 }), false, '盞華は文だけで、働く条件は無い');
     assert.deepEqual([6, 7].map(hp => isLeaderSkillReady({ class: 'AJA', hp })), [true, false]);
     assert.deepEqual([5, 6].map(hp => isLeaderSkillReady({ class: 'GENEI', hp })), [true, false]);
 } finally { console.log = quiet; }

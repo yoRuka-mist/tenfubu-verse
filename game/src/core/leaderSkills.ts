@@ -9,7 +9,8 @@ export interface LeaderSkill {
 }
 
 export const LEADER_SKILLS: Readonly<Record<ClassType, LeaderSkill>> = {
-    SENKA: { kind: 'PASSIVE', text: null },
+    // 盞華は「強い。」という文だけで、処理は何も無い（2027-01-01 ユーザー決定。スキル無しでも勝率が 1 位のため）
+    SENKA: { kind: 'PASSIVE', text: '強い。' },
     AJA: { kind: 'PASSIVE', text: '自分のターン終了時、自分のリーダーの体力が7未満なら、1回復。' },
     YORUKA: { kind: 'PASSIVE', text: '自分のターン開始時、墓地+1。' },
     TSUBUMARU: { kind: 'PASSIVE', text: '手札の最大枚数+1。' },
