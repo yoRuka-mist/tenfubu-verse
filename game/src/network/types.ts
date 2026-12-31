@@ -14,7 +14,8 @@ import type { LeaderFrameId } from '../core/leaderFrames';
 // 9: 悠霞のスタッツを 1/6 → 1/5 に変更
 // 10: スペル「幻影の陣」に、相手のフォロワーすべてへの2ダメージを追加
 // 11: 新カード 4 枚（ハリケーンセンダー等）・超進化時の選択（EVOLVE の choice）・双疾風/まささん/ユウリ-NT の効果追加・yoRuka のネクロマンス 7・ユウリ 3/4・ナックル・フォー①に4ダメージ・合同稽古に1ドロー
-export const PROTOCOL_VERSION = 11;
+// 12: リーダースキル（あじゃ・Y・つぶまる・幻影の陣。core/leaderSkills.ts）
+export const PROTOCOL_VERSION = 12;
 
 // Protocol Types
 export type NetworkMessage =

@@ -2,6 +2,7 @@ import type { GameState, Player, Card, ClassType, BoardCard, GameAction, Ability
 import { CARD_POOL, cardClassesOf, RESTRICTED_CARDS, LIMITED_COPIES, CLASS_COPY_LIMITS, DECK_SIZE, MAX_COPIES, MAX_RESTRICTED_COPIES, RESTRICTED_COST } from './cardPool.ts';
 import { GENEI_CARDS } from './cardsGenei.ts';
 import { APPROVED_CARDS, KNUCKLE_FOUR } from './cardsApproved.ts';
+import { gainsGraveyardAtTurnStart, handLimitOf, healsAtTurnEnd, selfDamageAmount, survivesSelfDamage } from './leaderSkills.ts';
 
 export const INITIAL_HP = 20;
 export const MAX_BOARD_SIZE = 5;
@@ -1687,13 +1688,16 @@ function applyFollowerDamage(card: BoardCard, damage: number, logs: string[], de
 /**
  * リーダーにダメージを与える（効果・攻撃・リーダー効果のどれもここを通す）。順番:
  * 2倍（doubler = ダメージを与えるフォロワーの持ち主。相手のリーダーへの時だけ渡す）→ シールド → 上限（LEADER_DAMAGE_CAP のフォロワーで 1・リーダー効果で 3）
- * → 体力を減らす → 1度だけ耐える（guts_once）→ 決着。target は state.players の物か、ATTACK の写し（呼ぶ側の持っている物）
+ * → 体力を減らす → 自傷では倒れない（selfInflicted・リーダースキル）→ 1度だけ耐える（guts_once）→ 決着。
+ * selfInflicted は自分のカード・自分に付いた効果によるダメージ（自傷）。量はリーダースキルで先に減らし、0 になったら何も起きない（シールドも減らない）。target は state.players の物か、ATTACK の写し（呼ぶ側の持っている物）
  */
 function dealLeaderDamage(state: GameState, target: Player, targetPid: string, damage: number, sourceName: string,
-    options: { doubler?: Player; prefix?: string; who?: string } = {}): void {
+    options: { doubler?: Player; prefix?: string; who?: string; selfInflicted?: boolean } = {}): void {
     const prefix = options.prefix ?? '';
     const who = options.who ?? `${target.name} のリーダー`;
-    let amount = damage;
+    let amount = options.selfInflicted ? selfDamageAmount(target, damage) : damage;
+    if (options.selfInflicted && amount < damage) state.logs.push(`${target.name} のリーダースキルで自傷ダメージが ${amount} になった`);
+    if (options.selfInflicted && amount <= 0) return;
     if (options.doubler && options.doubler !== target && hasLeaderEffect(options.doubler, 'follower_face_double') && amount > 0) {
         amount *= 2;
         state.logs.push(`${prefix}${sourceName} のダメージはリーダー効果で2倍になった！（${amount}）`);
@@ -1710,6 +1714,10 @@ function dealLeaderDamage(state: GameState, target: Player, targetPid: string, d
     state.logs.push(actual < amount
         ? `${prefix}${sourceName} は ${who} に ${amount} ダメージを与えようとしたが、${actual}ダメージに軽減された`
         : `${prefix}${sourceName} は ${who} に ${actual} ダメージを与えました`);
+    if (options.selfInflicted && target.hp <= 0 && survivesSelfDamage(target)) {
+        target.hp = 1;
+        state.logs.push(`${target.name} のリーダーはリーダースキルで倒れない！`);
+    }
     if (actual > 0 && target.hp <= 0 && hasLeaderEffect(target, 'guts_once')) {
         target.hp = 1;
         target.leaderEffects = (target.leaderEffects ?? []).filter(effect => effect.id !== 'guts_once');
@@ -1877,6 +1885,16 @@ export function createPlayer(id: string, name: string, cls: ClassType, rng: () =
 }
 
 // decks: 各プレイヤーの使うデッキ（任意）。無い・決まりを満たさない時はクラスの既定デッキ
+// リーダースキルの効果の「出どころ」。カードではないので、名前だけの仮のカードにする
+const LEADER_SKILL_SOURCE: Card = { id: 'leader_skill', name: 'リーダースキル', cost: 0, type: 'SPELL', description: '' };
+
+/** ターン開始時のリーダースキル（Y: 墓地+1）。先攻の最初のターンも含む */
+function applyTurnStartSkill(player: Player, turnCount: number, logs: string[]): void {
+    if (!gainsGraveyardAtTurnStart(player)) return;
+    player.graveyard.push({ ...LEADER_SKILL_SOURCE, instanceId: `grave_skill_${player.id}_${turnCount}` } as BoardCard);
+    logs.push(`${player.name} のリーダースキル！ 墓地が 1 増加`);
+}
+
 export function initializeGame(p1Name: string, p1Class: ClassType, p2Name: string, p2Class: ClassType, seed?: number, p1GoingFirst: boolean = true, decks?: { p1?: DeckList; p2?: DeckList }): GameState {
     const rngSeed = seed || Math.floor(Math.random() * 1000000);
     const rng = createRNG(rngSeed);
@@ -1910,6 +1928,9 @@ export function initializeGame(p1Name: string, p1Class: ClassType, p2Name: strin
         p2.pp = 1;
     }
 
+    const logs = [`ターン 1 - ${firstPlayerName} のターン`];
+    applyTurnStartSkill(p1GoingFirst ? p1 : p2, 1, logs);
+
     return {
         phase: 'INIT',
         rngSeed: Math.floor(rng() * 1000000),
@@ -1918,7 +1939,7 @@ export function initializeGame(p1Name: string, p1Class: ClassType, p2Name: strin
         players: { p1, p2 },
         turnCount: 1,
         pendingEffects: [],
-        logs: [`ターン 1 - ${firstPlayerName} のターン`],
+        logs,
         winnerId: undefined
     };
 }
@@ -2075,7 +2096,7 @@ function processSingleEffect(
                     { doubler: sourceCard.type === 'FOLLOWER' ? newState.players[sourcePlayerId] : undefined, who: '相手リーダー' });
             } else if (effect.targetType === 'SELF') {
                 // 自分のリーダーへのダメージ（ユウリ-NT・まささん・ツカサ）
-                dealLeaderDamage(newState, newState.players[sourcePlayerId], sourcePlayerId, damage, sourceCard.name);
+                dealLeaderDamage(newState, newState.players[sourcePlayerId], sourcePlayerId, damage, sourceCard.name, { selfInflicted: true });
             }
             break;
         }
@@ -2144,7 +2165,7 @@ function processSingleEffect(
                     const c = player.deck.pop();
                     if (c) {
                         markSimRandom();
-                        if (player.hand.length < 9) {
+                        if (player.hand.length < handLimitOf(player)) {
                             player.hand.push(c);
                         } else {
                             player.graveyard.push(c);
@@ -2288,7 +2309,7 @@ function processSingleEffect(
                     defId: template.defId ?? template.id,
                     instanceId: uniqueInstanceId  // CRITICAL: Add instanceId
                 };
-                if (player.hand.length < 9) {
+                if (player.hand.length < handLimitOf(player)) {
                     player.hand.push(newCard);
                     newState.logs.push(`${player.name} は ${template.name} を手札に加えた`);
                 } else {
@@ -2874,7 +2895,7 @@ function processSingleEffect(
                 // 元の定義から組み直す（進化・強化・場で付いたタグや疾走は消える）
                 const resetCard = toReturnedHandCard(card);
 
-                if (opponent.hand.length < 9) {
+                if (opponent.hand.length < handLimitOf(opponent)) {
                     opponent.hand.push(resetCard);
                     newState.logs.push(`${card.name} は手札に戻された`);
                 } else {
@@ -2907,7 +2928,7 @@ function processSingleEffect(
                 // 元の定義から組み直す（進化・強化・場で付いたタグや疾走は消える）
                 const resetCard = toReturnedHandCard(card);
 
-                if (opponent.hand.length < 9) {
+                if (opponent.hand.length < handLimitOf(opponent)) {
                     opponent.hand.push(resetCard);
                     newState.logs.push(`${card.name} は手札に戻された`);
                 } else {
@@ -3175,7 +3196,7 @@ function processSingleEffect(
                     // BoardCard → Card として手札に戻す（元のカード定義を使用。付いたタグ・能力も元に戻る）
                     {
                         const returnedCard = toReturnedHandCard(card);
-                        if (player.hand.length < 9) {
+                        if (player.hand.length < handLimitOf(player)) {
                             player.hand.push(returnedCard);
                             newState.logs.push(`${card.name} は手札に戻された`);
                         } else {
@@ -3657,12 +3678,17 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             // リーダー効果「自分のターン終了時に1ダメージを受ける」（幻影の陣）。倒れたらターンを渡さずに終わる
             if (hasLeaderEffect(currentPlayer, 'end_turn_self_damage')) {
-                dealLeaderDamage(newState, currentPlayer, activePlayerId, 1, 'リーダー効果');
+                dealLeaderDamage(newState, currentPlayer, activePlayerId, 1, 'リーダー効果', { selfInflicted: true });
                 if (newState.winnerId) return newState;
             }
 
             // Trigger END_OF_TURN effects
             const newPendingEffects = [...(newState.pendingEffects || [])];
+            // リーダースキル（あじゃ）: ターン終了時の回復。回復の演出と「回復するたび」を動かすため、カードの効果と同じ列に積む
+            if (healsAtTurnEnd(currentPlayer)) {
+                newState.logs.push(`${currentPlayer.name} のリーダースキル！`);
+                newPendingEffects.push({ sourceCard: LEADER_SKILL_SOURCE, effect: { type: 'HEAL_LEADER', value: 1, targetType: 'SELF' }, sourcePlayerId: activePlayerId });
+            }
             currentPlayer.board.forEach(c => {
                 if (c && c.triggers) {
                     c.triggers.filter(t => t.trigger === 'END_OF_TURN').forEach(t => {
@@ -3715,7 +3741,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
             } else {
                 const drawnCard = nextPlayer.deck.pop();
                 if (drawnCard) {
-                    if (nextPlayer.hand.length < 9) {
+                    if (nextPlayer.hand.length < handLimitOf(nextPlayer)) {
                         nextPlayer.hand.push(drawnCard);
                     } else {
                         nextPlayer.graveyard.push(drawnCard);
@@ -3749,6 +3775,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
             }
 
             newState.logs.push(`ターン ${newState.turnCount} - ${nextPlayer.name} のターン`);
+            applyTurnStartSkill(nextPlayer, newState.turnCount, newState.logs);
             return newState;
         }
 

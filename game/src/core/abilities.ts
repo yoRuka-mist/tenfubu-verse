@@ -1,4 +1,5 @@
 
+import { handLimitOf } from './leaderSkills.ts';
 import { GameState, Player, BoardCard, AbilityEffect, Card, TriggerType } from './types';
 import { canPlayerEvolve, getCardDefinition } from './engine';
 
@@ -240,7 +241,7 @@ function processSingleEffect(
             };
 
             const p = { ...newState.players[playerId] };
-            if (p.hand.length < 9) {
+            if (p.hand.length < handLimitOf(p)) {
                 p.hand = [...p.hand, generatedCard];
                 newState.players = { ...newState.players, [playerId]: p };
             }
@@ -422,7 +423,7 @@ function processSingleEffect(
                     // Remove from board
                     oppP.board.splice(bIdx, 1);
                     // Add to hand (if not full? max hand 9)
-                    if (oppP.hand.length < 9) {
+                    if (oppP.hand.length < handLimitOf(oppP)) {
                         // Convert BoardCard back to Card (strip instance stats)
                         // For MVP just pushing BoardCard is fine, types compatibleish
                         oppP.hand.push(target);

@@ -1,6 +1,8 @@
 import React from 'react';
-import type { LeaderEffect } from '../core/types';
+import type { LeaderEffect, Player } from '../core/types';
 import { LEADER_EFFECT_TEXT } from '../core/engine';
+import { LEADER_SKILLS } from '../core/leaderSkills';
+import { LeaderSkillMark } from './LeaderSkillMark';
 
 // リーダーが持っている効果（Player.leaderEffects）を、リーダーの横に小さな印で並べる。説明文は印に重ねると出る。
 // 説明文は ID から引く（観戦の写しは ID だけ届く）。ハムチャンの疾走はリーダーの緑の光で見せているので、ここには出さない
@@ -12,12 +14,15 @@ const MARKS: Readonly<Record<string, { label: string; color: string }>> = {
     end_turn_self_damage: { label: '-1', color: '#805ad5' },
 };
 
-export const LeaderEffectMarks: React.FC<{ effects?: LeaderEffect[]; hamuchanSummonedCount?: number; scale: number; style?: React.CSSProperties }> = ({ effects, hamuchanSummonedCount = 0, scale, style }) => {
+/** skillOwner を渡すと、先頭にリーダースキルの印（押すと内容）を出す */
+export const LeaderEffectMarks: React.FC<{ skillOwner?: Pick<Player, 'class' | 'hp'>; popup?: 'above' | 'below'; effects?: LeaderEffect[]; hamuchanSummonedCount?: number; scale: number; style?: React.CSSProperties }> = ({ skillOwner, popup = 'above', effects, hamuchanSummonedCount = 0, scale, style }) => {
     const shown = (effects ?? []).filter(effect => MARKS[effect.id]);
-    if (shown.length === 0) return null;
+    const hasSkill = !!skillOwner && !!LEADER_SKILLS[skillOwner.class]?.text;
+    if (shown.length === 0 && !hasSkill) return null;
     const count = Math.max(0, Math.floor(hamuchanSummonedCount));
     return (
-        <div style={{ position: 'absolute', display: 'flex', gap: 4 * scale, zIndex: 11, ...style }}>
+        <div style={{ position: 'absolute', display: 'flex', alignItems: 'center', gap: 4 * scale, zIndex: 11, ...style }}>
+            {hasSkill && <LeaderSkillMark owner={skillOwner!} popup={popup} scale={scale} />}
             {shown.map(effect => {
                 const mark = MARKS[effect.id];
                 const isHamuKing = effect.id === 'hamuchan_atk_10';

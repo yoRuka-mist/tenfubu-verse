@@ -281,6 +281,12 @@ try {
     s = play(s, h.instanceId);
     assert.equal(s.winnerId, undefined, '自分の効果のダメージで 0 になっても耐える');
     assert.equal(s.players.p1.hp, 1);
+    assert.ok(effects(s).includes('guts_once'), '自傷はリーダースキルで残るので、耐えは使わない');
+    // リーダースキルの無いクラスで、耐えは 1 度だけ・2 回目は倒れる
+    s.players.p1.class = 'SENKA'; s.players.p1.hp = 2;
+    h = handCard('c_tsukasa'); s.players.p1.hand = [h];
+    s = play(s, h.instanceId);
+    assert.equal(s.winnerId, undefined); assert.equal(s.players.p1.hp, 1);
     assert.ok(!effects(s).includes('guts_once'), '1 度だけ');
     h = handCard('c_tsukasa'); s.players.p1.hand = [h];
     s = play(s, h.instanceId);
@@ -328,11 +334,11 @@ try {
     s = resolveAll(s);
     s = gameReducer(s, { type: 'END_TURN', playerId: 'p2' });
     assert.equal(s.players.p1.hp, 19, '相手のターン終了時には受けない');
-    // 体力 1 でターンを終えると負け（耐えがあれば耐える）
-    s = setup({ hp: 1 }); s.players.p1.leaderEffects = [{ id: 'end_turn_self_damage', description: '' }];
+    // 体力 1 でターンを終えると負け（耐えがあれば耐える）。幻影の陣はリーダースキルで倒れないので、ほかのクラスで見る
+    s = setup({ hp: 1 }); s.players.p1.class = 'SENKA'; s.players.p1.leaderEffects = [{ id: 'end_turn_self_damage', description: '' }];
     s = gameReducer(s, { type: 'END_TURN', playerId: 'p1' });
     assert.equal(s.winnerId, 'p2'); assert.equal(s.activePlayerId, 'p1', '倒れたらターンを渡さない');
-    s = setup({ hp: 1 }); s.players.p1.leaderEffects = [{ id: 'end_turn_self_damage', description: '' }, { id: 'guts_once', description: '' }];
+    s = setup({ hp: 1 }); s.players.p1.class = 'SENKA'; s.players.p1.leaderEffects = [{ id: 'end_turn_self_damage', description: '' }, { id: 'guts_once', description: '' }];
     s = gameReducer(s, { type: 'END_TURN', playerId: 'p1' });
     assert.equal(s.winnerId, undefined); assert.equal(s.players.p1.hp, 1);
 

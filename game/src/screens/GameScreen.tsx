@@ -20,6 +20,7 @@ import { BattleIntro } from '../components/BattleIntro';
 import { BattleOutro, OutroPhase } from '../components/BattleOutro';
 import { TurnTimer } from '../components/TurnTimer';
 import { LeaderEffectMarks } from '../components/LeaderEffectMarks';
+import { survivesSelfDamage } from '../core/leaderSkills';
 import { LeaderIdleVideo, playLeaderHit } from '../components/LeaderIdleVideo';
 import { CostBadge, HudFlameIcon, HudSkullIcon, LeaderFrame, LeaderHpBadge, StatBadge, statNumDy } from '../components/GorgeousBadges';
 import { useGameNetwork } from '../network/hooks';
@@ -676,7 +677,8 @@ const HelpModal = ({ onClose }: { onClose: () => void }) => {
                         <li>PPを消費してカードをプレイし、フォロワーを場に出したり、スペルを使用したりします</li>
                         <li>フォロワーは出したターンには攻撃できません（疾走・突進・進化・超進化を除く）</li>
                         <li>場に同時に出せるフォロワーは最大5体までです</li>
-                        <li>手札は最大9枚で、10枚目以降の手札は自動的に墓地へ送られます</li>
+                        <li>手札は最大9枚で、超えた分は自動的に墓地へ送られます（つぶまるはリーダースキルで最大10枚）</li>
+                        <li>リーダーは、クラスごとに「リーダースキル」を持っています。対戦中は、リーダーの横の丸い印を押すと内容を見られます</li>
                     </ul>
                 </section>
 
@@ -7288,7 +7290,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 // 耐え（guts_once）が無いのに、自分のダメージで倒れる手は打たない
                 const isSelfLethal = (card: any, triggers: string[], p: any): boolean => {
                     const damage = selfDamageOf(effectsOfTriggers(card, triggers), p);
-                    return damage > 0 && p.hp <= damage && !hasLeaderEffectAi(p, 'guts_once');
+                    return damage > 0 && p.hp <= damage && !survivesSelfDamage(p) && !hasLeaderEffectAi(p, 'guts_once');
                 };
                 // 幻影の陣の効果の点数（出す・進化の両方）。自分へのダメージは体力が少ないほど重く見る
                 const geneiEffectScore = (effects: any[], state: any): number => {
@@ -10836,7 +10838,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             }}
                         />
                         {/* リーダー効果の印（幻影の陣など）: 体力の反対側 */}
-                        <LeaderEffectMarks effects={opponent.leaderEffects} hamuchanSummonedCount={opponent.hamuchanSummonedCount} scale={scale}
+                        <LeaderEffectMarks skillOwner={opponent} popup="below" effects={opponent.leaderEffects} hamuchanSummonedCount={opponent.hamuchanSummonedCount} scale={scale}
                             style={{ bottom: 12 * scale, left: '50%', marginLeft: 115 * scale, opacity: leaderUiFadeIn ? 1 : 0 }} />
 
                         {/* Opponent EP - Circular Frame */}
@@ -11942,7 +11944,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             }}
                         />
                         {/* リーダー効果の印（幻影の陣など）: 体力の反対側 */}
-                        <LeaderEffectMarks effects={player.leaderEffects} hamuchanSummonedCount={player.hamuchanSummonedCount} scale={scale}
+                        <LeaderEffectMarks skillOwner={player} popup="above" effects={player.leaderEffects} hamuchanSummonedCount={player.hamuchanSummonedCount} scale={scale}
                             style={{ top: 12 * scale, left: '50%', marginLeft: 115 * scale, opacity: leaderUiFadeIn ? 1 : 0 }} />
 
                         {/* Player EP - Circular Frame */}

@@ -17,6 +17,7 @@ import {
     selectEffectsOf,
     slottedSelectEffectsOf,
 } from '../core/engine';
+import { selfDamageAmount, survivesSelfDamage } from '../core/leaderSkills';
 import { pickCpuTargets } from '../core/multiTarget';
 import type { AIDifficulty, BoardCard, Card, ClassType, GameAction, GameState, Player } from '../core/types';
 import { getOpponentAwarePolicy } from './opponentPolicy';
@@ -512,6 +513,8 @@ function leaderEffectValue(p: Player, effId: string, isSelf: boolean): number {
         return isSelf ? 7.5 : 6;
     }
     if (effId === 'end_turn_self_damage') {
+        if (selfDamageAmount(p, 1) <= 0) return -1; // 幻影の陣のリーダースキル: 体力 5 以下なら 0 ダメージ
+        if (survivesSelfDamage(p)) return -4;
         return p.hp <= 2 ? -24 : p.hp <= 6 ? -10 : -5;
     }
     return 3;
