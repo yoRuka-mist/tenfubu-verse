@@ -35,6 +35,34 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2026-12-31-leader-hit-v2-12',
+        date: '2026/12/31',
+        category: 'PATCH',
+        version: 'Ver 2.12',
+        title: 'リーダーの被弾の動き＆「幻影の陣」の強化',
+        summary: 'リーダーがダメージを受けた時に、のけぞるなどの反応をするようになりました。10コストのスペル「幻影の陣」は、相手のフォロワーすべてに2ダメージも与えます。',
+        sections: [
+            {
+                heading: '対戦画面',
+                items: [
+                    'ダメージを受けた時の動きを、リーダー5人それぞれに付けました。',
+                ],
+            },
+            {
+                heading: 'カードの変更',
+                items: [
+                    'スペル「幻影の陣」: 使った時に、先に相手のフォロワーすべてに2ダメージを与えるようになりました。',
+                ],
+            },
+            {
+                heading: 'オンライン対戦',
+                items: [
+                    '前の版を開いたままの相手とは対戦できません。2人ともページを再読み込みしてください。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2026-12-31-leader-loop-v2-11',
         date: '2026/12/31',
         category: 'PATCH',
