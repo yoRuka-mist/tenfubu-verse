@@ -46,6 +46,7 @@ export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
                 heading: '対戦画面',
                 items: [
                     'ダメージを受けた時の動きを、リーダー5人それぞれに付けました。',
+                    'あじゃ・つぶまる・Yがまばたきする時に、瞳が透けて見えるのを直しました。',
                 ],
             },
             {
