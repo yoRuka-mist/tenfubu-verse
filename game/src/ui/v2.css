@@ -553,7 +553,7 @@ dialog.v-frame-dialog::backdrop {
 .v-rw .lk { position: relative; width: .95rem; height: .95rem; color: #ffb3ba; flex: none; }
 .v-rw.flash::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,241,194,.55), transparent); animation: v-flash .4s ease-out forwards; pointer-events: none; }
 @keyframes v-flash { from { translate: -100% 0; opacity: 1; } to { translate: 100% 0; opacity: 0; } }
-.v-fly { position: fixed; z-index: 50; border-radius: .4rem; object-fit: cover; pointer-events: none; box-shadow: 0 0 1rem rgba(255,214,120,.8); }
+.v-fly { position: fixed; z-index: 6000; border-radius: .4rem; object-fit: cover; pointer-events: none; box-shadow: 0 0 1rem rgba(255,214,120,.8); }
 .v-hint { display: none; }
 .v-toast { position: absolute; left: 50%; top: 5.2rem; translate: -50% 0; z-index: 20; padding: .5rem 1.4rem; border-radius: 2rem; font-size: 1rem; background: rgba(10,8,14,.92); border: 1px solid var(--gold); color: #fff1c2; box-shadow: 0 .3rem 1rem rgba(0,0,0,.6); animation: v-toast 2.2s ease forwards; pointer-events: none; white-space: nowrap; }
 @keyframes v-toast { 0% { opacity: 0; translate: -50% -.6rem; } 10%, 80% { opacity: 1; translate: -50% 0; } 100% { opacity: 0; translate: -50% -.4rem; } }

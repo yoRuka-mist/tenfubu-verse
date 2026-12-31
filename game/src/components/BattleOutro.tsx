@@ -16,6 +16,7 @@ interface BattleOutroProps {
     onPhaseChange?: (phase: OutroPhase) => void; // フェーズ変更時のコールバック
     onShakeIntensityChange?: (intensity: number) => void; // 画面振動強度変更時のコールバック（0〜1）
     scale?: number; // スケールファクター
+    boardLeft?: number; // 盤面の左端（px）。勝敗の文字は左のカード情報の欄を除いた盤面の真ん中に出す
     resultText?: string; // 勝敗の文字を差し替える（観戦では「○○の勝利」）
 }
 
@@ -37,6 +38,7 @@ export const BattleOutro: React.FC<BattleOutroProps> = ({
     onPhaseChange,
     onShakeIntensityChange,
     scale = 1,
+    boardLeft = 0,
     resultText
 }) => {
     const [phase, setPhase] = useState<OutroPhase>('start');
@@ -235,22 +237,22 @@ export const BattleOutro: React.FC<BattleOutroProps> = ({
                 }</style>
             )}
 
-            {/* 勝利/敗北テキスト */}
+            {/* 勝利/敗北テキスト（「！」「...」は幅に数えず、漢字 2 文字を盤面の真ん中に置く） */}
             {phaseIndex >= 4 && phaseIndex < 6 && (
                 <div
                     style={{
                         position: 'absolute',
                         top: '50%',
-                        left: '50%',
+                        left: `calc(50% + ${boardLeft / 2}px)`,
                         transform: 'translate(-50%, -50%)',
                         animation: 'resultTextPop 0.8s cubic-bezier(0.34, 1.56, 0.64, 1)',
                     }}
                 >
                     <div
                         style={{
-                            // 差し替えの文は長いので、画面の幅に収まる大きさにする
-                            fontSize: resultText ? `min(${4.5 * scale}rem, ${Math.floor(170 / Math.max(4, resultText.length))}vw)` : `${7 * scale}rem`,
-                            whiteSpace: resultText ? 'nowrap' : undefined,
+                            // 差し替えの文は長いので、盤面の幅に収まる大きさにする（1 文字 = 1em＋字間 0.15em）
+                            fontSize: resultText ? `min(${4.5 * scale}rem, calc((100vw - ${boardLeft}px) * ${(0.94 / (resultText.length * 1.15)).toFixed(4)}))` : `${7 * scale}rem`,
+                            whiteSpace: 'nowrap',
                             fontWeight: 900,
                             fontFamily: 'Tamanegi, sans-serif',
                             color: isVictory ? '#ffd700' : '#718096',
@@ -258,9 +260,10 @@ export const BattleOutro: React.FC<BattleOutroProps> = ({
                                 ? `0 0 15px rgba(255,215,0,0.5), 0 0 30px rgba(255,215,0,0.3), 4px 4px 8px rgba(0,0,0,0.8)`
                                 : `0 0 10px rgba(113,128,150,0.4), 4px 4px 8px rgba(0,0,0,0.8)`,
                             letterSpacing: '0.15em',
+                            marginRight: '-0.15em', // 最後の文字の後ろの字間で左へ寄らないようにする
                         }}
                     >
-                        {resultText ?? (isVictory ? '勝利！' : '敗北...')}
+                        {resultText ?? (isVictory ? <>勝利<span style={{ position: 'absolute', marginLeft: '-0.2em' }}>！</span></> : <>敗北<span style={{ position: 'absolute', letterSpacing: '-0.12em' }}>...</span></>)}
                     </div>
                 </div>
             )}

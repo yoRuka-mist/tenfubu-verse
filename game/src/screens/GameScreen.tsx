@@ -6,6 +6,9 @@ import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, 
 import { tagLabel } from '../core/cardPool';
 import { allyEnemyDestroyTradeValue, canConfirmSelection, canHitsKillLeader, canSkipSelection, isSelectionFull, pickCpuTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
 import { getActiveDeck } from '../core/deckStorage';
+import { activeDeckInfo } from '../ui/deckUtil';
+import { CLASS_INFO } from '../ui/classInfo';
+import { ResultDeckPicker } from './ResultDeckPicker';
 import { getCpuDeck } from '../core/cpuDecks';
 import { calculateMatchCoinReward, getEquippedFrame, sanitizeFrameId, type LeaderCosmeticsData, type LeaderFrameId } from '../core/leaderFrames';
 import { awardMatchCoins, createMatchRewardId, loadLocalCosmetics, queueLocalMatchReward, subscribeCosmetics } from '../core/leaderFrameStorage';
@@ -1800,13 +1803,17 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
         }
     };
     const [timeLeft, setTimeLeft] = React.useState(30);
-    const [showClassChangeOverlay, setShowClassChangeOverlay] = React.useState(false);
-    // 選択中のクラス（初期値は現在のプレイヤークラス）
+    const [showDeckPicker, setShowDeckPicker] = React.useState(false);
+    // 次の対戦で使うクラス（初期値は現在のプレイヤークラス）。デッキはそのクラスの「使うデッキ」
     const [selectedRematchClass, setSelectedRematchClass] = React.useState<ClassType>(playerClass);
 
-    // For online: stop countdown when either player requests rematch or class change overlay is shown
+    const [deckVersion, setDeckVersion] = React.useState(0); // デッキを選ぶ・直すたびに増やして読み直す
+    const rematchDeck = React.useMemo(() => activeDeckInfo(selectedRematchClass), [selectedRematchClass, deckVersion]);
+    const rematchClassInfo = CLASS_INFO[selectedRematchClass];
+
+    // デッキを選んでいる・直している間は、途中でホームへ戻されないように数えるのを止める
     // 観戦: 自動で抜けない（ホストが再戦すれば次の試合が始まる）
-    const shouldStopCountdown = isSpectator || (isOnline ? (myRematchRequested || opponentRematchRequested) : (myRematchRequested || showClassChangeOverlay));
+    const shouldStopCountdown = isSpectator || showDeckPicker || myRematchRequested || (isOnline && opponentRematchRequested);
 
     React.useEffect(() => {
         if (shouldStopCountdown) return;
@@ -1822,12 +1829,6 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
         }, 1000);
         return () => clearInterval(timer);
     }, [onLeave, shouldStopCountdown]);
-
-    // クラス変更オーバーレイでクラスを選択
-    const handleClassChange = (deckType: ClassType) => {
-        setSelectedRematchClass(deckType);
-        setShowClassChangeOverlay(false);
-    };
 
     // 再マッチングボタンを押した時の処理
     const handleRematchStart = () => {
@@ -1894,21 +1895,6 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
             boxShadow: '0 4px 15px rgba(72, 187, 120, 0.4)'
         };
     };
-
-    // Deck selection button style - larger size (220px), with scale support
-    const getDeckButtonStyle = (deckType: ClassType, isHovered: boolean, buttonScale: number = 1) => ({
-        width: Math.max(220 * buttonScale, 70),
-        height: Math.max(220 * buttonScale, 70),
-        borderRadius: '50%',
-        border: selectedRematchClass === deckType ? '5px solid #f6e05e' : '4px solid rgba(255,255,255,0.4)',
-        background: deckType === 'AJA'
-            ? `url(${getLeaderImg(deckType)}) center top/cover`
-            : `url(${getLeaderImg(deckType)}) center/cover`,
-        cursor: 'pointer',
-        transform: isHovered ? 'scale(1.1)' : 'scale(1)',
-        transition: 'all 0.2s ease',
-        boxShadow: isHovered ? '0 0 30px rgba(246, 224, 94, 0.7)' : '0 6px 15px rgba(0,0,0,0.5)'
-    });
 
     return (
         <div style={{
@@ -2319,7 +2305,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
 
                 {/* yoRuka message - 隠し要素のため非表示 */}
 
-                {/* 再マッチング用UI: クラス表示 + クラス変更ボタン + 再マッチング/ホームへ戻る（観戦では出さない） */}
+                {/* 再マッチング用UI: 使うデッキ + デッキを変えるボタン + 再マッチング/ホームへ戻る（観戦では出さない） */}
                 {!isSpectator && <div style={{
                     display: 'flex',
                     flexDirection: 'column',
@@ -2329,45 +2315,49 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                     transform: phaseIndex >= 5 ? 'translateY(0)' : 'translateY(30px)',
                     transition: 'opacity 0.4s ease-out, transform 0.4s ease-out'
                 }}>
-                    {/* 選択中のクラス表示 + クラス変更ボタン */}
+                    {/* 使うデッキ + デッキを変えるボタン */}
                     {!myRematchRequested && !isTournament && (
                         <div style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: Math.max(12 * scale, 5),
+                            gap: Math.max(14 * scale, 6),
                             background: 'rgba(0, 0, 0, 0.5)',
                             padding: `${Math.max(10 * scale, 4)}px ${Math.max(16 * scale, 6)}px`,
                             borderRadius: Math.max(10 * scale, 4),
-                            border: '1px solid rgba(255, 255, 255, 0.2)'
+                            border: '1px solid rgba(255, 255, 255, 0.2)',
+                            maxWidth: '100%'
                         }}>
-                            <span style={{
-                                fontFamily: 'var(--font-tamanegi)',
-                                fontSize: `${Math.max(1.1 * scale, 0.55)}rem`,
-                                color: 'rgba(255, 255, 255, 0.7)'
-                            }}>
-                                使用クラス:
-                            </span>
-                            <span style={{
-                                fontFamily: 'var(--font-tamanegi)',
-                                fontSize: `${Math.max(1.3 * scale, 0.6)}rem`,
-                                fontWeight: 'bold',
-                                color: selectedRematchClass === 'SENKA' ? '#e74c3c'
-                                    : selectedRematchClass === 'AJA' ? '#3498db'
-                                    : selectedRematchClass === 'TSUBUMARU' ? '#48bb78'
-                                    : selectedRematchClass === 'GENEI' ? '#2ab3b8'
-                                    : '#9b59b6'
-                            }}>
-                                {selectedRematchClass === 'SENKA' ? 'せんか'
-                                    : selectedRematchClass === 'AJA' ? 'あじゃ'
-                                    : selectedRematchClass === 'TSUBUMARU' ? 'つぶまる'
-                                    : selectedRematchClass === 'GENEI' ? '幻影の陣'
-                                    : 'Y'}
-                            </span>
-                            <button
-                                onClick={() => setShowClassChangeOverlay(true)}
-                                style={{
-                                    padding: `${Math.max(6 * scale, 3)}px ${Math.max(12 * scale, 5)}px`,
+                            <div style={{
+                                width: Math.max(56 * scale, 28),
+                                height: Math.max(56 * scale, 28),
+                                flex: 'none',
+                                borderRadius: '50%',
+                                border: `2px solid ${rematchClassInfo.color}`,
+                                background: `url(${rematchClassInfo.leader}) ${selectedRematchClass === 'AJA' ? 'center top' : 'center'}/cover`
+                            }} />
+                            <div style={{ minWidth: 0, fontFamily: 'var(--font-tamanegi)', textAlign: 'left' }}>
+                                <div style={{
                                     fontSize: `${Math.max(0.9 * scale, 0.5)}rem`,
+                                    color: `color-mix(in srgb, ${rematchClassInfo.color} 55%, #fff)`
+                                }}>
+                                    {rematchClassInfo.name}
+                                </div>
+                                <div style={{
+                                    fontSize: `${Math.max(1.3 * scale, 0.65)}rem`,
+                                    color: 'white',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis'
+                                }}>
+                                    {rematchDeck.name}
+                                </div>
+                            </div>
+                            <button
+                                onClick={() => setShowDeckPicker(true)}
+                                style={{
+                                    flex: 'none',
+                                    padding: `${Math.max(8 * scale, 5)}px ${Math.max(14 * scale, 8)}px`,
+                                    fontSize: `${Math.max(0.9 * scale, 0.6)}rem`,
                                     fontWeight: 'bold',
                                     background: 'rgba(168, 85, 247, 0.3)',
                                     border: '1px solid rgba(168, 85, 247, 0.6)',
@@ -2385,7 +2375,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                                     e.currentTarget.style.borderColor = 'rgba(168, 85, 247, 0.6)';
                                 }}
                             >
-                                変更
+                                デッキを変える
                             </button>
                         </div>
                     )}
@@ -2422,135 +2412,17 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                     </div>
                 </div>}
 
-                {/* クラス変更オーバーレイ */}
-                {showClassChangeOverlay && (
-                    <div style={{
-                        position: 'fixed',
-                        inset: 0,
-                        background: 'rgba(0, 0, 0, 0.7)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        zIndex: 100,
-                        animation: 'fadeIn 0.2s ease-out'
-                    }}>
-                        <div style={{
-                            background: 'linear-gradient(135deg, rgba(30, 30, 50, 0.95) 0%, rgba(20, 20, 40, 0.95) 100%)',
-                            border: '2px solid rgba(168, 85, 247, 0.5)',
-                            borderRadius: Math.max(16 * scale, 6),
-                            padding: Math.max(32 * scale, 12),
-                            boxShadow: '0 10px 40px rgba(0, 0, 0, 0.6)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: Math.max(24 * scale, 8)
-                        }}>
-                            <div style={{
-                                fontFamily: 'var(--font-tamanegi)',
-                                fontSize: `${Math.max(1.8 * scale, 0.75)}rem`,
-                                color: 'white',
-                                textShadow: '0 2px 8px rgba(0, 0, 0, 0.6)'
-                            }}>
-                                クラスを選択
-                            </div>
-                            <div style={{
-                                display: 'flex',
-                                gap: Math.max(24 * scale, 8)
-                            }}>
-                                {/* せんか */}
-                                <DeckSelectButton
-                                    deckType="SENKA"
-                                    label="せんか"
-                                    onSelect={handleClassChange}
-                                    getStyle={getDeckButtonStyle}
-                                    scale={scale}
-                                />
-                                {/* あじゃ */}
-                                <DeckSelectButton
-                                    deckType="AJA"
-                                    label="あじゃ"
-                                    onSelect={handleClassChange}
-                                    getStyle={getDeckButtonStyle}
-                                    scale={scale}
-                                />
-                                {/* Y */}
-                                <DeckSelectButton
-                                    deckType="YORUKA"
-                                    label="Y"
-                                    onSelect={handleClassChange}
-                                    getStyle={getDeckButtonStyle}
-                                    scale={scale}
-                                />
-                                {/* つぶまる */}
-                                <DeckSelectButton
-                                    deckType="TSUBUMARU"
-                                    label="つぶまる"
-                                    onSelect={handleClassChange}
-                                    getStyle={getDeckButtonStyle}
-                                    scale={scale}
-                                />
-                                {/* 幻影の陣 */}
-                                <DeckSelectButton
-                                    deckType="GENEI"
-                                    label="幻影の陣"
-                                    onSelect={handleClassChange}
-                                    getStyle={getDeckButtonStyle}
-                                    scale={scale}
-                                />
-                            </div>
-                            <button
-                                onClick={() => setShowClassChangeOverlay(false)}
-                                style={{
-                                    padding: `${Math.max(10 * scale, 4)}px ${Math.max(36 * scale, 12)}px`,
-                                    fontSize: `${Math.max(1.1 * scale, 0.55)}rem`,
-                                    fontWeight: 'bold',
-                                    background: 'transparent',
-                                    border: '2px solid rgba(255, 255, 255, 0.3)',
-                                    color: 'white',
-                                    borderRadius: Math.max(10 * scale, 4),
-                                    cursor: 'pointer'
-                                }}
-                            >
-                                キャンセル
-                            </button>
-                        </div>
-                    </div>
-                )}
-
                 {/* yoRuka Image - 隠し要素のため非表示 */}
             </div>
-        </div>
-    );
-};
 
-// Deck selection button component
-interface DeckSelectButtonProps {
-    deckType: ClassType;
-    label: string;
-    onSelect: (deckType: ClassType) => void;
-    getStyle: (deckType: ClassType, isHovered: boolean, scale?: number) => React.CSSProperties;
-    scale?: number;
-}
-
-const DeckSelectButton = ({ deckType, label, onSelect, getStyle, scale = 1 }: DeckSelectButtonProps) => {
-    const [isHovered, setIsHovered] = React.useState(false);
-
-    return (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: Math.max(12 * scale, 4) }}>
-            <button
-                onClick={() => onSelect(deckType)}
-                onMouseEnter={() => setIsHovered(true)}
-                onMouseLeave={() => setIsHovered(false)}
-                style={getStyle(deckType, isHovered, scale)}
-            />
-            <span style={{
-                color: 'white',
-                fontFamily: 'var(--font-tamanegi)',
-                fontSize: `${Math.max(1.4 * scale, 0.6)}rem`,
-                textShadow: '0 2px 6px rgba(0,0,0,0.6)'
-            }}>
-                {label}
-            </span>
+            {showDeckPicker && (
+                <ResultDeckPicker
+                    activeClass={selectedRematchClass}
+                    onPicked={cls => { setSelectedRematchClass(cls); setDeckVersion(value => value + 1); }}
+                    onDecksChanged={() => setDeckVersion(value => value + 1)}
+                    onClose={() => setShowDeckPicker(false)}
+                />
+            )}
         </div>
     );
 };
@@ -13417,6 +13289,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         onPhaseChange={setOutroPhase}
                         onShakeIntensityChange={setOutroShakeIntensity}
                         scale={scale}
+                        boardLeft={(isMobile ? 280 : 340) * scale}
                     />
                 )}
 
