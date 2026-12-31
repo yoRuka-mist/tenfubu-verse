@@ -112,6 +112,11 @@ export function loadSe(name: string): Promise<AudioBuffer | null> {
     return task;
 }
 
+/** 読み終わっている音の長さ（ミリ秒）。まだ・無い時は 0 */
+export function seDurationMs(name: string): number {
+    return Math.round((buffers.get(seFile(name))?.duration ?? 0) * 1000);
+}
+
 /** 先読み（対戦の始まりにまとめて呼ぶ） */
 export function preloadSe(names: readonly string[]): void {
     for (const name of names) void loadSe(name);

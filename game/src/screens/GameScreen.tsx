@@ -41,6 +41,7 @@ import { createMatchRecordId, getClassRating, updateRatingAfterMatch, saveMatchR
 import { getCurrentUser } from '../firebase/auth';
 import { buildRoomMatchRecordParams } from '../core/matchAnalytics';
 import { BATTLE_SE, playSe, preloadSe } from '../audio/se';
+import { LEADER_LINES, leaderLineMs, playHitVoice, playLeaderLine, playStampVoice, preloadLeaderVoices } from '../audio/voice';
 import { CardShatter, DamageNumber, DamageWhiteout, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
 import { AttackFxSprite, warmAttackFx } from '../components/AttackFxSprite';
 import { attackFxOf, fxDef, fxDurationMs, fxFromWire, wireFx, type AttackFxId } from '../fx/attackFx';
@@ -2020,8 +2021,31 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                         backgroundRepeat: 'no-repeat',
                         opacity: phaseIndex >= 1 ? 0.9 : 0,
                         transform: phaseIndex >= 1 ? 'scale(1)' : 'scale(0.95)',
-                        transition: 'opacity 0.6s ease-out, transform 0.6s ease-out'
-                    }} />
+                        transition: 'opacity 0.6s ease-out, transform 0.6s ease-out',
+                        position: 'relative',
+                    }}>
+                        {/* 勝った時のセリフ。声（GameScreen の outroCompleted）に合わせて出す */}
+                        {isVictory && LEADER_LINES[playerClass] && (
+                            <div style={{
+                                position: 'absolute',
+                                left: '50%',
+                                bottom: '5%',
+                                transform: `translate(-50%, ${phaseIndex >= 2 ? 0 : 16}px)`,
+                                opacity: phaseIndex >= 2 ? 1 : 0,
+                                transition: 'opacity 0.45s ease-out, transform 0.45s cubic-bezier(0.2, 0.8, 0.3, 1)',
+                                padding: `${Math.max(12 * scale, 5)}px ${Math.max(46 * scale, 18)}px`,
+                                fontFamily: 'var(--font-tamanegi)',
+                                fontSize: `${Math.max(2.1 * scale, 0.95)}rem`,
+                                letterSpacing: '0.06em',
+                                whiteSpace: 'nowrap',
+                                color: '#fff',
+                                textShadow: '0 0 12px rgba(190, 120, 255, 0.95), 0 2px 4px rgba(0,0,0,0.9)',
+                                background: 'linear-gradient(90deg, transparent, rgba(34, 12, 58, 0.92) 16%, rgba(58, 20, 92, 0.94) 50%, rgba(34, 12, 58, 0.92) 84%, transparent)',
+                            }}>
+                                {LEADER_LINES[playerClass]!.winText}
+                            </div>
+                        )}
+                    </div>
                 )}
             </div>
 
@@ -4003,7 +4027,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     });
 
     const [audioSettings, setAudioSettings] = React.useState(() => {
-        const defaults = { bgm: 0.3, se: 0.5, voice: 0.5, bgmEnabled: true, seEnabled: true, streamingMode: false };
+        const defaults = { bgm: 0.3, se: 0.5, voice: 0.5, bgmEnabled: true, seEnabled: true, voiceEnabled: true, streamingMode: false };
         try {
             const saved = localStorage.getItem('audioSettings');
             if (saved) {
@@ -4030,8 +4054,17 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         playSe(file, settings.se * volume, options);
     }, []);
     const playSE = React.useCallback((file: string, volume: number = 0.5) => sfx(file, volume), [sfx]);
+    // スタンプの音。声があるリーダーは声を主役にして、効果音は控えめに
+    const playStampSound = React.useCallback((stampId: StampId, cls: ClassType) => {
+        const voiced = playStampVoice(cls, stampId, audioSettingsRef.current);
+        const se = getStampSE(stampId);
+        if (se) sfx(se, voiced ? 0.25 : 0.6);
+    }, [sfx]);
     // 対戦で使う音を先に読んで decode しておく（最初の 1 回が遅れない）
     React.useEffect(() => { preloadSe(BATTLE_SE); }, []);
+    const ownClass = gameState.players[currentPlayerId]?.class;
+    const rivalClass = gameState.players[opponentPlayerId]?.class;
+    React.useEffect(() => { preloadLeaderVoices([ownClass, rivalClass]); }, [ownClass, rivalClass]);
     // ボタンの音（メニュー・ヘルプ・PP+1 など）。画面のどのボタンでも鳴るよう、根元でまとめて拾う
     // ターン終了のボタンは専用の音があるので鳴らさない
     const handleButtonSe = React.useCallback((e: React.MouseEvent) => {
@@ -4056,6 +4089,27 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         setTimeout(() => { if (bgmRef.current === bgm) bgm.volume = level(); }, won ? 3800 : 4500);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [outroPhase]);
+
+    // リーダーのセリフ
+    // 決闘開始: 自分のリーダーが言う。自分のリーダーに声が無ければ相手
+    React.useEffect(() => {
+        if (showDuelStart) playLeaderLine(ownClass && LEADER_LINES[ownClass] ? ownClass : rivalClass, 'start', audioSettingsRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [showDuelStart]);
+    const loserClass = gameState.winnerId ? (gameState.winnerId === currentPlayerId ? rivalClass : ownClass) : undefined;
+    // 負けた側: 体力が 0 になってから爆発するまで
+    React.useEffect(() => {
+        if (outroPhase === 'zoom') playLeaderLine(loserClass, 'lose', audioSettingsRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [outroPhase]);
+    // 勝った側: 勝利画面の絵が出る頃
+    React.useEffect(() => {
+        const winner = gameState.winnerId;
+        if (!outroCompleted || !winner || !(isSpectator || winner === currentPlayerId)) return;
+        const timer = setTimeout(() => playLeaderLine(gameState.players[winner]?.class, 'win', audioSettingsRef.current), 600);
+        return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [outroCompleted]);
 
     // 爆散フェーズでSE再生
     React.useEffect(() => {
@@ -5194,6 +5248,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }, tier, scaleInfoRef.current.scale);
         playLeaderHit(frame?.querySelector<HTMLElement>('[data-fx-face]'));
         sfx('hit_leader', (0.45 + 0.1 * tier) * (mineHit ? 1.25 : 1));
+        // とどめの一撃は、うめき声ではなく負けた時のセリフにつなぐ
+        const victim = gameStateRef.current.players[pid];
+        if (victim && victim.hp > 0) playHitVoice(pid, victim.class, audioSettingsRef.current);
     };
     // リーダーの体力の表示を、当たりの瞬間まで前の値のままにする
     const leaderHpHoldRef = React.useRef<Record<string, { until: number, value: number }>>({});
@@ -6057,11 +6114,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     stampDisplayTimerRef.current = null;
                 }
 
-                // スタンプSEを再生
-                const stampSE = getStampSE(msg.stampId);
-                if (stampSE) {
-                    playSE(stampSE, 0.6);
-                }
+                playStampSound(msg.stampId, msg.playerClass || opponent?.class || 'SENKA');
 
                 const stamp: StampDisplay = {
                     stampId: msg.stampId,
@@ -6350,8 +6403,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             clearTimeout(stampDisplayTimerRef.current);
             stampDisplayTimerRef.current = null;
         }
-        const stampSE = getStampSE(stamp.stampId);
-        if (stampSE) playSE(stampSE, 0.6);
+        playStampSound(stamp.stampId, stamp.playerClass);
         const shown: StampDisplay = { stampId: stamp.stampId, playerId: stamp.playerId, playerClass: stamp.playerClass, timestamp: Date.now() };
         setDisplayedStamp(null);
         requestAnimationFrame(() => setDisplayedStamp(shown));
@@ -8702,11 +8754,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             timestamp: Date.now()
         };
 
-        // スタンプSEを再生
-        const stampSE = getStampSE(stampId);
-        if (stampSE) {
-            playSE(stampSE, 0.6);
-        }
+        playStampSound(stampId, currentPlayerClass);
 
         // 一度nullにしてから設定（アニメーションリセット用）
         setDisplayedStamp(null);
@@ -8726,7 +8774,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             setDisplayedStamp(prev => prev?.timestamp === stamp.timestamp ? null : prev);
             stampDisplayTimerRef.current = null;
         }, 3000);
-    }, [currentPlayerId, currentPlayerClass, opponentType, adapter, spectatorHub]);
+    }, [currentPlayerId, currentPlayerClass, opponentType, adapter, spectatorHub, playStampSound]);
 
     // リーダードラッグ開始（スタンプ選択UI表示）
     const handleLeaderMouseDown = useCallback((e: React.MouseEvent) => {
@@ -10536,9 +10584,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                                         {/* Voice Volume */}
                                         <div>
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', color: 'white', marginBottom: 4, fontSize: `${Math.max(0.8, 0.9 * scale)}rem` }}>
-                                                <span>ボイス</span>
-                                            </div>
+                                            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'white', marginBottom: 4, fontSize: `${Math.max(0.8, 0.9 * scale)}rem` }}>
+                                                ボイス
+                                                <input type="checkbox" checked={audioSettings.voiceEnabled} onChange={e => setAudioSettings((prev: any) => ({ ...prev, voiceEnabled: e.target.checked }))}
+                                                    style={{ width: 18, height: 18 }}
+                                                />
+                                            </label>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                                 <input type="range" min="0" max="1" step="0.01" value={audioSettings.voice}
                                                     onChange={e => setAudioSettings((prev: any) => ({ ...prev, voice: parseFloat(e.target.value) }))}
@@ -13266,6 +13317,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         onShakeIntensityChange={setOutroShakeIntensity}
                         scale={scale}
                         boardLeft={(isMobile ? 280 : 340) * scale}
+                        lastWordMs={leaderLineMs(loserClass, 'lose', audioSettings)}
                     />
                 )}
 

@@ -49,6 +49,12 @@ export const SettingsPanel: React.FC<{
                         <Gauge value={audioSettings.se} disabled={!audioSettings.seEnabled} label="効果音の大きさ" onChange={value => onAudioSettingsChange({ se: value })} />
                     </div>
                     <div className="v-setrow">
+                        <div className="ico"><Icon name="voice" /></div>
+                        <div className="lab">ボイス</div>
+                        <Switch on={audioSettings.voiceEnabled} label="ボイス" onChange={on => onAudioSettingsChange({ voiceEnabled: on })} />
+                        <Gauge value={audioSettings.voice} disabled={!audioSettings.voiceEnabled} label="ボイスの大きさ" onChange={value => onAudioSettingsChange({ voice: value })} />
+                    </div>
+                    <div className="v-setrow">
                         <div className="ico"><Icon name="cast" /></div>
                         <div className="lab">配信モード<small>権利の確認が入る曲を流さない</small></div>
                         <Switch on={audioSettings.streamingMode} label="配信モード" onChange={on => onAudioSettingsChange({ streamingMode: on })} />

@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { HomeScreen, type HomeScreenProps } from './HomeScreen';
+import { preloadSe } from '../audio/se';
+import { playVoice, TITLE_VOICE } from '../audio/voice';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
 const getAssetUrl = (path: string): string => {
@@ -10,7 +12,9 @@ const getAssetUrl = (path: string): string => {
 
 // App Version
 // 細かい更新は 2.11 → 2.12、まとまった区切りは 2.1 → 2.2（公開のたびに上げて、お知らせ notices.ts にも同じ番号で書く）
-const APP_VERSION = 'Ver 2.13';
+const APP_VERSION = 'Ver 2.14';
+// Ver 2.x の副題（同じ名前の曲がある）。読みは「いま、あかつきへ」
+const SUBTITLE = ['今', '、', '暁へ'] as const;
 
 // Base dimensions for scaling
 const BASE_WIDTH = 1280;
@@ -40,11 +44,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ returnToHome = false, 
         return () => window.removeEventListener('resize', updateScale);
     }, []);
 
+    // 開始のセリフを先に読んでおく（押した瞬間に鳴らす）
+    useEffect(() => {
+        if (!returnToHome) preloadSe([TITLE_VOICE]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
     // タイトル→ホームへの遷移
     // 決定: 文字はその場に残し、光が脈打って広がってから静かに消える（約 1.4 秒）
     const handleGameStart = () => {
         if (titleAnimating) return;
         setTitleAnimating(true);
+        playVoice(TITLE_VOICE, homeProps.audioSettings, 1.4); // ホームに移っても最後まで鳴る
         setTimeout(() => {
             setPhase('home');
             setTitleAnimating(false);
@@ -138,6 +149,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ returnToHome = false, 
                             animation: titleAnimating ? 'titlePulse 0.9s ease-out both' : 'none',
                         }}>
                             てんふぶバース
+                        </div>
+                        {/* 副題: 夜明けの光の色 */}
+                        <div style={{
+                            position: 'relative',
+                            marginTop: `${0.2 * scale}rem`,
+                            paddingLeft: `${0.7 * scale}rem`, // 最後の字の後ろの字間の分だけ右へ寄せ、見た目を中央に
+                            textAlign: 'center',
+                            fontFamily: 'Tamanegi, sans-serif',
+                            fontSize: `${5 * scale}rem`,
+                            lineHeight: 1.2,
+                            letterSpacing: `${0.7 * scale}rem`,
+                            whiteSpace: 'nowrap',
+                            color: '#fff0cf',
+                            textShadow: '0 0 6px rgba(255, 176, 84, 1), 0 0 20px rgba(255, 140, 60, 0.95), 0 0 48px rgba(255, 96, 40, 0.8), 0 0 90px rgba(255, 96, 40, 0.5)',
+                        }}>
+                            {SUBTITLE[0]}
+                            {/* 「、」は全角の右側が空くので、その分を詰める */}
+                            <span style={{ marginRight: '-0.62em' }}>{SUBTITLE[1]}</span>
+                            {SUBTITLE[2]}
                         </div>
                     </div>
 

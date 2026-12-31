@@ -31,6 +31,7 @@ const defaultAudioSettings: AudioSettings = {
     voice: 0.5,
     bgmEnabled: true,
     seEnabled: true,
+    voiceEnabled: true,
     streamingMode: false
 };
 
