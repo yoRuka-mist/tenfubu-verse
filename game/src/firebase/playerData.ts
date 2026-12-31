@@ -4,6 +4,7 @@ import { ClassType } from '../core/types';
 import {
     applyPendingRewards,
     buyFrame,
+    changeLook as applyLookChange,
     createInitialCosmetics,
     equipFrame,
     isLeaderFrameId,
@@ -11,11 +12,13 @@ import {
     normalizeCosmetics,
     normalizeMatchId,
     type BuyFrameFailureReason,
+    type ChangeLookFailureReason,
     type EquipFrameFailureReason,
     type LeaderCosmeticsData,
     type LeaderFrameId,
     type PendingCoinReward,
 } from '../core/leaderFrames';
+import type { LookSlot } from '../core/looks';
 import { PlayerData, ClassRating, createInitialClassRating, RatingCalculationResult, MatchRecord, MatchPlayer, MatchFinishReason, RankType, getRankFromRating } from './rating';
 
 // プレイヤーデータを取得（なければ作成）
@@ -144,6 +147,10 @@ export type RemoteBuyAndEquipResult =
 export type RemoteEquipResult =
     | { ok: true; data: LeaderCosmeticsData }
     | { ok: false; reason: EquipFrameFailureReason; data?: LeaderCosmeticsData };
+
+export type RemoteChangeLookResult =
+    | { ok: true; data: LeaderCosmeticsData }
+    | { ok: false; reason: ChangeLookFailureReason; data?: LeaderCosmeticsData };
 
 export type RemoteApplyRewardsResult =
     | { ok: true; data: LeaderCosmeticsData; appliedIds?: string[] }
@@ -431,6 +438,40 @@ export const createFirebaseCosmeticsApi = (db: Database, options?: FirebaseCosme
         }
     };
 
+    const changeLook = async (
+        playerId: string,
+        slot: LookSlot,
+        id: string,
+        buy: boolean
+    ): Promise<RemoteChangeLookResult> => {
+        try {
+            let rejectReason: ChangeLookFailureReason | undefined;
+            const result = await primeAndRunTransaction(
+                playerId,
+                ref(db, cosmeticsDbPath(playerId)),
+                (currentData) => {
+                    rejectReason = undefined;
+                    const changed = applyLookChange(normalizeCosmetics(currentData), slot, id, buy);
+                    if (changed.ok) return changed.data;
+                    rejectReason = changed.reason;
+                    return undefined;
+                },
+                (lateRes) => {
+                    if (lateRes.snapshot.exists()) {
+                        lateCommitHandler?.(playerId, normalizeCosmetics(lateRes.snapshot.val()));
+                    }
+                }
+            );
+            const data = result.snapshot.exists() ? normalizeCosmetics(result.snapshot.val()) : createInitialCosmetics();
+            if (result.committed) return { ok: true, data };
+            return rejectReason ? { ok: false, reason: rejectReason, data } : { ok: false, reason: 'SAVE_FAILED' };
+        } catch (error) {
+            if (error instanceof CosmeticsTxTimeoutError) return { ok: false, reason: 'TIMEOUT' };
+            console.warn('[Cosmetics] Failed to change look in Firebase:', error);
+            return { ok: false, reason: 'SAVE_FAILED' };
+        }
+    };
+
     const applyRewards = async (
         playerId: string,
         rewards: readonly PendingCoinReward[]
@@ -480,6 +521,7 @@ export const createFirebaseCosmeticsApi = (db: Database, options?: FirebaseCosme
         fetchCosmetics,
         buyAndEquip,
         equip,
+        changeLook,
         applyRewards,
         setLateCommitHandler,
     };
@@ -491,6 +533,7 @@ export const setLateCosmeticsCommitHandler = defaultCosmeticsApi.setLateCommitHa
 export const getPlayerCosmetics = defaultCosmeticsApi.fetchCosmetics;
 export const buyAndEquipFrameInFirebase = defaultCosmeticsApi.buyAndEquip;
 export const equipFrameInFirebase = defaultCosmeticsApi.equip;
+export const changeLookInFirebase = defaultCosmeticsApi.changeLook;
 export const applyRewardsInFirebase = defaultCosmeticsApi.applyRewards;
 
 // ===== 対戦履歴（Match History）=====

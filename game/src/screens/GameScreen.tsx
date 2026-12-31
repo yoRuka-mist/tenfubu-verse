@@ -5,11 +5,12 @@ import { renderEffectText, KeywordNotes } from '../components/EffectText';
 import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, defIdOf, multiSelectEffectOf, ENEMY_LEADER_TARGET_ID, SELECT_TARGET_TYPES, canPlayCard, selectEffectsOf, selectCandidates, slottedSelectEffectsOf, type DeckList } from '../core/engine';
 import { tagLabel } from '../core/cardPool';
 import { allyEnemyDestroyTradeValue, canConfirmSelection, canHitsKillLeader, canSkipSelection, isSelectionFull, pickCpuTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
-import { getActiveDeck } from '../core/deckStorage';
+import { getActiveDeck, getActiveSleeve } from '../core/deckStorage';
 import { activeDeckInfo } from '../ui/deckUtil';
 import { CLASS_INFO } from '../ui/classInfo';
 import { ResultDeckPicker } from './ResultDeckPicker';
 import { getCpuDeck } from '../core/cpuDecks';
+import { lookItem, sanitizeMatchLook, sleeveFile, type MatchLook } from '../core/looks';
 import { calculateMatchCoinReward, getEquippedFrame, sanitizeFrameId, type LeaderCosmeticsData, type LeaderFrameId } from '../core/leaderFrames';
 import { awardMatchCoins, createMatchRewardId, loadLocalCosmetics, queueLocalMatchReward, subscribeCosmetics } from '../core/leaderFrameStorage';
 import { PROTOCOL_VERSION, type NetworkMessage } from '../network/types';
@@ -62,13 +63,6 @@ const yorukaLeaderImg = getAssetUrl('/leaders/yoRuka_leader.png');
 const tsubumaruLeaderImg = getAssetUrl('/leaders/tsubumaru_leader.png');
 const geneiLeaderImg = getAssetUrl('/cards/genei/leader_soushippu.webp'); // 幻影の陣（双疾風）
 
-// Sleeve Images (Card Back)
-const azyaSleeve = getAssetUrl('/sleeves/azya_sleeve.png');
-const senkaSleeve = getAssetUrl('/sleeves/senka_sleeve.png');
-const yorukaSleeve = getAssetUrl('/sleeves/yoruka_sleeve.png');
-const tsubumaruSleeve = getAssetUrl('/sleeves/senka_sleeve.png'); // TODO: つぶまる専用スリーブ画像を用意する
-const geneiSleeve = getAssetUrl('/sleeves/senka_sleeve.png'); // TODO: 幻影の陣専用スリーブ画像を用意する
-
 // 連撃（RANDOM_DAMAGE_BY_TURN）の 1 発の間隔: 少ない発数は 300ms のまま、多い時は全体を約 4 秒に収める（最短 120ms）
 const rapidDamageInterval = (count: number) => Math.max(120, Math.min(300, Math.floor(4000 / Math.max(1, count))));
 
@@ -87,14 +81,9 @@ const getLeaderImg = (cls: ClassType): string => {
     return senkaLeaderImg;
 };
 
-// Helper to get sleeve image by class
-const getSleeveImg = (cls: ClassType): string => {
-    if (cls === 'YORUKA') return yorukaSleeve;
-    if (cls === 'AJA') return azyaSleeve;
-    if (cls === 'TSUBUMARU') return tsubumaruSleeve;
-    if (cls === 'GENEI') return geneiSleeve;
-    return senkaSleeve;
-};
+// 対戦で見せる自分のきせかえ（スリーブは、使うデッキに付けた物）
+const myMatchLook = (cosmetics: LeaderCosmeticsData, cls: ClassType): MatchLook =>
+    sanitizeMatchLook({ ...cosmetics.look, sleeve: getActiveSleeve(cls) });
 
 // --- Scale Factor Hook for 4K/Multi-resolution Support ---
 // Base resolution: 1920x1080 (Full HD)
@@ -1596,7 +1585,7 @@ type BounceAnimState = {
     key: string;
     instanceId: string;
     card: CardModel;
-    playerClass: ClassType;
+    own: boolean; // 自分のカードか（スリーブの出し分け）
     hidden: boolean;
     startX: number;
     startY: number;
@@ -2871,10 +2860,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const opponentRematchClassRef = useRef<ClassType>();
     const opponentRematchFrameRef = useRef<LeaderFrameId>();
     const myRematchFrameRef = useRef<LeaderFrameId>();
+    const opponentRematchLookRef = useRef<MatchLook>();
     const [myCosmetics, setMyCosmetics] = React.useState<LeaderCosmeticsData>(() => loadLocalCosmetics(authPlayerId));
     const [lockedMatchFrame, setLockedMatchFrame] = React.useState<LeaderFrameId>(() => getEquippedFrame(loadLocalCosmetics(authPlayerId), playerClass));
     const lockedMatchFrameRef = useRef<LeaderFrameId>(lockedMatchFrame);
     const [opponentLeaderFrame, setOpponentLeaderFrame] = React.useState<LeaderFrameId>('n');
+    // バナー・アイコン・スリーブも、枠と同じく試合の始まりで固定する
+    const [lockedLook, setLockedLook] = React.useState<MatchLook>(() => myMatchLook(loadLocalCosmetics(authPlayerId), playerClass));
+    const [opponentLook, setOpponentLook] = React.useState<MatchLook>({});
     const [matchCoinReward, setMatchCoinReward] = React.useState(0);
     const [matchCoinSaveWarning, setMatchCoinSaveWarning] = React.useState(false);
     const coinRewardDoneRef = useRef(false);
@@ -3244,14 +3237,20 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const resolvedOpponentFrame: LeaderFrameId = isSpectator
         ? sanitizeFrameId(spectate?.feed.snapshot?.players[opponentPlayerId]?.leaderFrame)
         : opponentLeaderFrame;
+    const playerLook: MatchLook = isSpectator ? spectate?.feed.snapshot?.players[currentPlayerId]?.look ?? {} : lockedLook;
+    const rivalLook: MatchLook = isSpectator ? spectate?.feed.snapshot?.players[opponentPlayerId]?.look ?? {} : opponentLook;
+    const mySleeveImg = getAssetUrl(sleeveFile(playerLook.sleeve, gameState.players[currentPlayerId]?.class ?? 'SENKA'));
+    const rivalSleeveImg = getAssetUrl(sleeveFile(rivalLook.sleeve, gameState.players[opponentPlayerId]?.class ?? 'SENKA'));
+    const matFile = isSpectator ? undefined : lookItem('mat', myCosmetics.look?.mat).file; // 自分の画面にだけ敷く
 
     // ホストから観戦者へ双方のリーダー枠を渡す
     React.useEffect(() => {
         if (!spectatorHub) return;
         const p1Frame = currentPlayerId === 'p1' ? resolvedPlayerFrame : resolvedOpponentFrame;
         const p2Frame = currentPlayerId === 'p2' ? resolvedPlayerFrame : resolvedOpponentFrame;
-        spectatorHub.setLeaderFrames({ p1: p1Frame, p2: p2Frame });
-    }, [spectatorHub, currentPlayerId, resolvedPlayerFrame, resolvedOpponentFrame]);
+        const looks = { p1: currentPlayerId === 'p1' ? lockedLook : opponentLook, p2: currentPlayerId === 'p2' ? lockedLook : opponentLook };
+        spectatorHub.setLeaderFrames({ p1: p1Frame, p2: p2Frame }, looks);
+    }, [spectatorHub, currentPlayerId, resolvedPlayerFrame, resolvedOpponentFrame, lockedLook, opponentLook]);
 
     // 試合終了時のコイン報酬付与（1試合1回・観戦以外・resultFinal確定後）
     React.useEffect(() => {
@@ -5051,7 +5050,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     key,
                     instanceId: card.instanceId,
                     card: returnedCard,
-                    playerClass: gameState.players[pid]?.class || 'SENKA',
+                    own: isOwn,
                     hidden: isSpectator && isSpectatorHiddenCard(returnedCard),
                     startX: start.x,
                     startY: start.y,
@@ -5424,6 +5423,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             setOpponentLeaderFrame(nextOpponentFrame);
         }
         opponentRematchFrameRef.current = undefined;
+        if (opponentRematchLookRef.current) setOpponentLook(opponentRematchLookRef.current);
+        opponentRematchLookRef.current = undefined;
 
         // 5. Update player class if new deck type is provided
         const deckToUse = newDeckType || currentPlayerClass;
@@ -5434,6 +5435,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         myRematchFrameRef.current = undefined;
         lockedMatchFrameRef.current = nextMyFrame;
         setLockedMatchFrame(nextMyFrame);
+        setLockedLook(myMatchLook(myCosmetics, deckToUse));
 
         // 6. Determine opponent class based on new player class
         // CPUはクラス指定時は維持し、ランダム時は全5クラスから再抽選（同クラス対戦可）
@@ -5521,7 +5523,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         rematchStartingRef.current = true;
         const nextFrame = getEquippedFrame(myCosmetics, deck);
         myRematchFrameRef.current = nextFrame;
-        adapter.send({ type: 'REMATCH_ACCEPT', playerClass: deck, frame: nextFrame });
+        adapter.send({ type: 'REMATCH_ACCEPT', playerClass: deck, frame: nextFrame, look: myMatchLook(myCosmetics, deck) });
         startRematch(deck, opponentRematchClassRef.current);
     };
 
@@ -5695,6 +5697,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 // 相手のタイマーの設定（ホストが代わりにターンを終えるのは、相手もタイマーを使っている時だけ。古い版は知らせないので使っていない扱い）
                 opponentTimerRef.current = msg.payload?.timer === true;
                 setOpponentLeaderFrame(sanitizeFrameId(msg.payload?.frame));
+                setOpponentLook(sanitizeMatchLook(msg.payload?.look));
                 const rawName = msg.payload?.name;
                 // Validate and sanitize received name (max 12 chars, trim, fallback to default)
                 const sanitizedName = typeof rawName === 'string'
@@ -6033,7 +6036,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             startY,
                             targetX,
                             targetY,
-                            playerClass: opponent?.class || 'SENKA',
+                            own: false,
                             onComplete: () => {
                                 setPlayingCardAnim(null);
                             }
@@ -6049,7 +6052,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             targetY,
                             finalX,
                             finalY,
-                            playerClass: opponent?.class || 'SENKA',
+                            own: false,
                             onComplete: () => {
                                 playSE('gan.mp3', 0.6);
                                 triggerShake();
@@ -6069,6 +6072,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 opponentRematchClassRef.current = isClassType(msg.playerClass) ? msg.playerClass : undefined;
                 opponentRematchDeckRef.current = Array.isArray(msg.deck) ? msg.deck as DeckList : undefined;
                 opponentRematchFrameRef.current = sanitizeFrameId(msg.frame);
+                opponentRematchLookRef.current = sanitizeMatchLook(msg.look);
                 setOpponentRematchRequested(true);
                 acceptRematchAsHost();
                 return;
@@ -6080,6 +6084,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 if (!isJoinSide || !deck || rematchStartingRef.current || !gameStateRef.current.winnerId) return;
                 rematchStartingRef.current = true;
                 opponentRematchFrameRef.current = sanitizeFrameId(msg.frame);
+                opponentRematchLookRef.current = sanitizeMatchLook(msg.look);
                 console.log('[GameScreen] Opponent accepted rematch - starting new game');
                 startRematch(deck, isClassType(msg.playerClass) ? msg.playerClass : undefined);
                 return;
@@ -6215,7 +6220,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             adapter.send({
                 type: 'HANDSHAKE',
                 // ゲストは使うデッキとリーダー枠も送る（ホストがエンジンで組む）
-                payload: { name: playerName, class: playerClass, timer: timerEnabled, proto: PROTOCOL_VERSION, deck: isJoinSide ? getActiveDeck(playerClass) : undefined, frame: lockedMatchFrameRef.current }
+                payload: { name: playerName, class: playerClass, timer: timerEnabled, proto: PROTOCOL_VERSION, deck: isJoinSide ? getActiveDeck(playerClass) : undefined, frame: lockedMatchFrameRef.current, look: lockedLook }
             });
             console.log('[GameScreen] Sent HANDSHAKE:', playerName, playerClass);
         }
@@ -6368,7 +6373,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     targetY: mine ? centerY : centerY - 100 * unit,
                     finalX,
                     finalY,
-                    playerClass: side.class,
+                    own: mine,
                     onComplete: () => {
                         if (fx.card.type !== 'SPELL') {
                             playSE('gan.mp3', 0.6);
@@ -6466,7 +6471,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         targetY: number; // Screen coordinates (intermediate flying point)
         finalX?: number; // Screen coordinates (Board destination X)
         finalY?: number; // Screen coordinates (Board destination Y)
-        playerClass: ClassType; // Class of the player playing the card (for sleeve)
+        own: boolean; // 自分が使ったカードか（スリーブの出し分け）
         onComplete: () => void;
     } | null>(null);
 
@@ -6871,7 +6876,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             targetY,
             finalX,
             finalY,
-            playerClass: player?.class || 'SENKA',
+            own: true,
             onComplete
         });
 
@@ -7883,7 +7888,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 startX, startY,
                                 targetX, targetY,
                                 finalX, finalY,
-                                playerClass: opponent?.class || 'SENKA',
+                                own: false,
                                 onComplete: () => {
                                     if (dispatched) return;
                                     dispatched = true;
@@ -8070,7 +8075,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         targetX, targetY,
                         finalX,
                         finalY,
-                        playerClass: opponent?.class || 'SENKA',
+                        own: false,
                         onComplete: () => {
                             if (bestCard.type !== 'SPELL') {
                                 playSE('gan.mp3', 0.6); // Land sound for CPU card (Follower only)
@@ -9663,7 +9668,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 targetX, targetY,
                 finalX,
                 finalY,
-                playerClass: player?.class || 'SENKA',
+                own: true,
                 onComplete
             });
 
@@ -10277,6 +10282,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     isRankedMatch={gameMode === 'RANKED_MATCH'}
                     myRank={myRank}
                     opponentRank={opponentRank}
+                    myLook={playerLook}
+                    opponentLook={rivalLook}
                 />
             )}
 
@@ -10295,7 +10302,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     transform: outroShakeIntensity > 0 ? `translate(${outroShakeOffset.x}px, ${outroShakeOffset.y}px)` : 'none',
                     display: 'flex',
                     overflow: 'hidden',
-                    background: 'radial-gradient(circle at center, #1a202c 0%, #000 100%)',
+                    background: matFile
+                        ? `linear-gradient(90deg, #000 ${(isMobile ? 280 : 340) * scale / 2}px, transparent ${(isMobile ? 280 : 340) * scale}px), radial-gradient(ellipse at 60% 50%, rgba(8,10,20,.42), rgba(4,5,12,.62)), #000 url(${getAssetUrl(matFile)}) ${(isMobile ? 280 : 340) * scale / 2}px 50% / cover no-repeat`
+                        : 'radial-gradient(circle at center, #1a202c 0%, #000 100%)',
                     fontFamily: "'Helvetica Neue', sans-serif",
                     userSelect: 'none',
                     color: '#fff',
@@ -10980,7 +10989,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 overflow: 'hidden'
                             }}>
                                 <img
-                                    src={getSleeveImg(opponent?.class || 'SENKA')}
+                                    src={rivalSleeveImg}
                                     alt="Deck"
                                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                     onError={(e) => {
@@ -11135,7 +11144,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                         overflow: 'hidden'
                                                     }}>
                                                         <img
-                                                            src={getSleeveImg(opponent?.class || 'SENKA')}
+                                                            src={rivalSleeveImg}
                                                             alt="Card Sleeve"
                                                             style={{
                                                                 width: '100%',
@@ -11304,7 +11313,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                         overflow: 'hidden'
                                                     }}>
                                                         <img
-                                                            src={getSleeveImg(player?.class || 'SENKA')}
+                                                            src={mySleeveImg}
                                                             alt="Card Sleeve"
                                                             style={{
                                                                 width: '100%',
@@ -11992,7 +12001,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 overflow: 'hidden'
                             }}>
                                 <img
-                                    src={getSleeveImg(player?.class || 'SENKA')}
+                                    src={mySleeveImg}
                                     alt="Deck"
                                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                     onError={(e) => {
@@ -12141,7 +12150,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     onClick={(e) => e.stopPropagation()}
                                 >
                                     {isHiddenCard ? (
-                                        <img src={getSleeveImg(player.class)} alt="" draggable={false} style={{
+                                        <img src={mySleeveImg} alt="" draggable={false} style={{
                                             width: '100%', height: '100%', objectFit: 'cover', display: 'block',
                                             borderRadius: 8 * scale, border: '1px solid rgba(203, 213, 224, 0.55)',
                                             boxShadow: '0 4px 10px rgba(0, 0, 0, 0.55)'
@@ -12280,8 +12289,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             const xOffset = startOffset + idx * (cardWidth + cardGap);
                             // Use player or opponent sleeve based on who is drawing
                             const sleeveImg = drawAnimation.isPlayer
-                                ? getSleeveImg(player?.class || 'SENKA')
-                                : getSleeveImg(opponent?.class || 'SENKA');
+                                ? mySleeveImg
+                                : rivalSleeveImg;
 
                             return (
                                 <div key={idx} style={{
@@ -12954,7 +12963,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     }}
                                 >
                                     <img
-                                        src={getSleeveImg(playingCardAnim.playerClass)}
+                                        src={playingCardAnim.own ? mySleeveImg : rivalSleeveImg}
                                         alt="Card Sleeve"
                                         style={{
                                             width: '100%',
@@ -13045,7 +13054,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             >
                                 <div className="play-card-front" style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', position: 'absolute', inset: 0 }}>
                                     {item.hidden ? (
-                                        <img src={getSleeveImg(item.playerClass)} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 * scale, boxShadow: '0 0 36px rgba(125,211,252,0.85)' }} />
+                                        <img src={item.own ? mySleeveImg : rivalSleeveImg} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 * scale, boxShadow: '0 0 36px rgba(125,211,252,0.85)' }} />
                                     ) : (
                                         <Card
                                             card={item.card}
@@ -13069,7 +13078,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         boxShadow: '0 0 36px rgba(125,211,252,0.85)',
                                     }}
                                 >
-                                    <img src={getSleeveImg(item.playerClass)} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 * scale }} />
+                                    <img src={item.own ? mySleeveImg : rivalSleeveImg} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 * scale }} />
                                 </div>
                             </div>
                         ))}
@@ -13307,7 +13316,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     const nextFrame = getEquippedFrame(myCosmetics, deckType);
                                     myRematchFrameRef.current = nextFrame;
                                     setMyRematchRequested(true);
-                                    adapter.send({ type: 'REMATCH_REQUEST', playerClass: deckType, deck: isJoinSide ? getActiveDeck(deckType) : undefined, frame: nextFrame });
+                                    adapter.send({ type: 'REMATCH_REQUEST', playerClass: deckType, deck: isJoinSide ? getActiveDeck(deckType) : undefined, frame: nextFrame, look: myMatchLook(myCosmetics, deckType) });
                                     acceptRematchAsHost();
                                 } else {
                                     // CPU mode: Start new game with selected deck

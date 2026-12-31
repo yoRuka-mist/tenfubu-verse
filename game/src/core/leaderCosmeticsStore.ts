@@ -1,6 +1,7 @@
 // リーダー枠・コインの UID 単位ストア（メモリ保持＋localStorage 永続化＋タブ間競合保護＋Firebase 注入可能）
 // Node の scripts/check-*.mjs から直接読み込まれるため、実行時 import は拡張子付きにすること
 import type { ClassType } from './types';
+import type { LookSlot } from './looks.ts';
 import {
     MAX_PENDING_REWARDS,
     MAX_SINGLE_REWARD,
@@ -8,6 +9,7 @@ import {
     applyMatchCoinReward,
     applyPendingRewards,
     buyFrame,
+    changeLook as applyLookChange,
     createInitialCosmetics,
     equipFrame,
     getEquippedFrame,
@@ -16,6 +18,8 @@ import {
     normalizeCosmetics,
     normalizeMatchId,
     type BuyFrameFailureReason,
+    type ChangeLookFailureReason,
+    type ChangeLookResult,
     type EquipFrameFailureReason,
     type LeaderCosmeticsData,
     type LeaderFrameId,
@@ -52,10 +56,15 @@ export type RemoteApplyRewardsResult =
     | { ok: true; data: LeaderCosmeticsData; appliedIds?: string[] }
     | { ok: false; error: unknown };
 
+export type RemoteChangeLookResult =
+    | { ok: true; data: LeaderCosmeticsData }
+    | { ok: false; reason: ChangeLookFailureReason; data?: LeaderCosmeticsData };
+
 export interface CosmeticsRemoteApi {
     fetchCosmetics(playerId: string): Promise<RemoteFetchResult>;
     buyAndEquip(playerId: string, cls: ClassType, frameId: LeaderFrameId): Promise<RemoteBuyAndEquipResult>;
     equip(playerId: string, cls: ClassType, frameId: LeaderFrameId): Promise<RemoteEquipResult>;
+    changeLook(playerId: string, slot: LookSlot, id: string, buy: boolean): Promise<RemoteChangeLookResult>;
     applyRewards(playerId: string, rewards: readonly PendingCoinReward[]): Promise<RemoteApplyRewardsResult>;
 }
 
@@ -629,6 +638,40 @@ export const createCosmeticsStore = (deps: {
         });
     };
 
+    /** バナー・アイコン・プレイマットを付ける（buy: 持っていなければ買ってから） */
+    const changeLook = async (
+        playerId: string | null | undefined,
+        slot: LookSlot,
+        id: string,
+        buy = false
+    ): Promise<ChangeLookResult> => {
+        const uid = scopeCosmeticsUid(playerId);
+        if (uid === LOCAL_GUEST_UID) {
+            const previous = readSnapshot(uid);
+            const result = applyLookChange(previous, slot, id, buy);
+            if (!result.ok) return { ...result, data: getDisplayCosmetics(uid) };
+            const persisted = writeSnapshot(uid, result.data);
+            if (!persisted) writeSnapshot(uid, previous);
+            const display = getDisplayCosmetics(uid);
+            notify(uid, display);
+            return persisted ? { ok: true, data: display } : { ok: false, reason: 'SAVE_FAILED', data: display };
+        }
+
+        return enqueueMutation(uid, async (): Promise<ChangeLookResult> => {
+            bumpEpoch(uid);
+            // 買う時は、まだ送っていないコインを先に送る（サーバー側の残高で足りるようにする）
+            if (buy && readPendingRewards(uid).length > 0 && !(await flushPendingLocked(uid)).ok) {
+                return { ok: false, reason: 'SAVE_FAILED', data: getDisplayCosmetics(uid) };
+            }
+            const rawBefore = readRawStorage(cosmeticsStorageKey(uid));
+            const res = await deps.remote.changeLook(uid, slot, id, buy);
+            const data = res.data
+                ? await commitRemoteSnapshot(uid, res.data, rawBefore, bumpMutationEpoch(uid))
+                : getDisplayCosmetics(uid);
+            return res.ok ? { ok: true, data } : { ok: false, reason: res.reason, data };
+        });
+    };
+
     const enqueuePendingForUid = (
         uid: string,
         amount: number,
@@ -803,6 +846,7 @@ export const createCosmeticsStore = (deps: {
         syncCosmeticsWithFirebase,
         purchaseAndEquipFrame,
         equipLeaderFrame,
+        changeLook,
         awardMatchCoins,
         queueLocalMatchReward,
         handleLateCommit,

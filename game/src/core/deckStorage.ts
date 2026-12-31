@@ -1,5 +1,6 @@
 import type { ClassType } from './types';
 import { getDefaultDeck, getDeckLimit, validateDeck, type DeckList } from './engine.ts';
+import { isSleeveId } from './looks.ts';
 import { DECK_SIZE, isCardAllowedInClass } from './cardPool.ts';
 
 // ===== デッキの保存（Ver 2.0 デッキ構築・localStorage） =====
@@ -14,6 +15,8 @@ export interface SavedDeck {
     cls: ClassType;
     cards: DeckList;
     updatedAt: number;
+    /** スリーブ（looks.ts の SLEEVES）。標準なら書かない */
+    sleeve?: string;
 }
 
 export const DECK_STORAGE_KEY = 'tenfubu.decks.v1';
@@ -24,6 +27,8 @@ const DEFAULT_DECK_NAME = '新しいデッキ';
 interface DeckStore {
     decks: SavedDeck[];
     active: Partial<Record<ClassType, string>>;
+    /** 既定のデッキのスリーブ（保存したデッキは SavedDeck.sleeve） */
+    sleeves?: Partial<Record<ClassType, string>>;
 }
 
 type SaveResult = { ok: true; deck: SavedDeck; errors: [] } | { ok: false; errors: string[] };
@@ -59,7 +64,11 @@ function readStore(): DeckStore {
                 if (typeof id === 'string') active[cls as ClassType] = id;
             }
         }
-        return { decks, active };
+        const sleeves: NonNullable<DeckStore['sleeves']> = {};
+        for (const [cls, id] of Object.entries(parsed.sleeves && typeof parsed.sleeves === 'object' ? parsed.sleeves : {})) {
+            if (isSleeveId(id)) sleeves[cls as ClassType] = id;
+        }
+        return Object.keys(sleeves).length > 0 ? { decks, active, sleeves } : { decks, active };
     } catch {
         return empty;
     }
@@ -107,6 +116,7 @@ export function saveDeck(input: { id?: string; name: string; cls: ClassType; car
         cls: input.cls,
         cards: input.cards.map(({ cardId, count }) => ({ cardId, count })),
         updatedAt: Date.now(),
+        ...(overwrite && store.decks[index].sleeve ? { sleeve: store.decks[index].sleeve } : {}),
     };
     if (overwrite) store.decks[index] = deck;
     else store.decks.push(deck);
@@ -153,6 +163,30 @@ export function getActiveDeck(cls: ClassType): DeckList {
     if (!deck || !isUsable(deck)) return getDefaultDeck(cls);
     return deck.cards.map(({ cardId, count }) => ({ cardId, count }));
 }
+
+// ===== スリーブ（デッキごと。id が null なら、そのクラスの既定のデッキ） =====
+export function getDeckSleeve(cls: ClassType, id: string | null): string {
+    const store = readStore();
+    const sleeve = id === null ? store.sleeves?.[cls] : store.decks.find(deck => deck.id === id && deck.cls === cls)?.sleeve;
+    return isSleeveId(sleeve) ? sleeve : 'auto';
+}
+
+export function setDeckSleeve(cls: ClassType, id: string | null, sleeve: string): boolean {
+    if (!isSleeveId(sleeve)) return false;
+    const store = readStore();
+    const value = sleeve === 'auto' ? undefined : sleeve;
+    if (id === null) {
+        store.sleeves = { ...store.sleeves, [cls]: value };
+    } else {
+        const deck = store.decks.find(d => d.id === id && d.cls === cls);
+        if (!deck) return false;
+        deck.sleeve = value; // undefined は JSON に書かれない
+    }
+    return writeStore(store);
+}
+
+/** 対戦で使うデッキのスリーブ */
+export const getActiveSleeve = (cls: ClassType): string => getDeckSleeve(cls, getActiveDeckId(cls));
 
 // ===== 作りかけのデッキ（デッキ構築の画面用） =====
 // 40 枚に足りないデッキも保存できる。入れられないカード・枚数の上限は完成したデッキと同じに確かめる。
@@ -252,6 +286,7 @@ export function saveDeckDraft(input: { id?: string; name: string; cls: ClassType
         cls: input.cls,
         cards: input.cards.map(({ cardId, count }) => ({ cardId, count })),
         updatedAt: Date.now(),
+        ...(overwrite && store.decks[index].sleeve ? { sleeve: store.decks[index].sleeve } : {}),
     };
     if (overwrite) store.decks[index] = deck;
     else store.decks.push(deck);

@@ -1,6 +1,7 @@
 // 追加リーダー枠カタログ・コイン報酬・購入/装備・未同期報酬適用の純粋ロジック
 // Node の scripts/check-*.mjs から直接読み込まれるため、実行時 import は拡張子付きにすること
 import type { ClassType } from './types';
+import { LOOK_ITEMS, LOOK_SLOTS, findLookItem, isPaidLookKey, lookKey, type LookSlot, type PlayerLook } from './looks.ts';
 
 export type LeaderFrameId = 'n' | 'b' | 'a' | 'c';
 
@@ -71,6 +72,10 @@ export interface LeaderCosmeticsData {
     ownedFrames: LeaderFrameId[];
     equippedByClass: Partial<Record<ClassType, LeaderFrameId>>;
     updatedAt: number;
+    /** 買ったバナー・プレイマットなど（looks.ts の lookKey）。無い時は項目ごと書かない */
+    items?: string[];
+    /** 選んでいるバナー・アイコン・プレイマット。既定の物は書かない */
+    look?: PlayerLook;
     /** 付与済み試合IDマップ（打ち切りなしで古い再送を重複排除する） */
     rewardedMatches?: Record<string, true>;
 }
@@ -185,10 +190,27 @@ export const normalizeCosmetics = (raw: unknown): LeaderCosmeticsData => {
     const updatedAt = normalizeSafeNonNegInt(obj.updatedAt);
     const rewardedMatches = normalizeRewardedMatches(obj.rewardedMatches, obj.rewardedMatchIds);
 
-    return Object.keys(rewardedMatches).length > 0
-        ? { coins, ownedFrames, equippedByClass, updatedAt, rewardedMatches }
-        : { coins, ownedFrames, equippedByClass, updatedAt };
+    const items = [...new Set(extractValues(obj.items).filter(isPaidLookKey))].sort();
+    const look: PlayerLook = {};
+    const rawLook = (obj.look && typeof obj.look === 'object' ? obj.look : {}) as Record<string, unknown>;
+    for (const slot of LOOK_SLOTS) {
+        const item = findLookItem(slot, rawLook[slot]);
+        if (item && item !== LOOK_ITEMS[slot][0] && (item.price <= 0 || items.includes(lookKey(slot, item.id)))) look[slot] = item.id;
+    }
+
+    return {
+        coins, ownedFrames, equippedByClass, updatedAt,
+        ...(items.length > 0 ? { items } : {}),
+        ...(Object.keys(look).length > 0 ? { look } : {}),
+        ...(Object.keys(rewardedMatches).length > 0 ? { rewardedMatches } : {}),
+    };
 };
+
+/** コイン・枠だけを変える時に、ほかのきせかえを落とさないための写し */
+const keepLooks = (data: LeaderCosmeticsData): Pick<LeaderCosmeticsData, 'items' | 'look'> => ({
+    ...(data.items ? { items: [...data.items] } : {}),
+    ...(data.look ? { look: { ...data.look } } : {}),
+});
 
 export type RewardGameMode = 'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH' | 'RANDOM_MATCH' | 'SPECTATE';
 
@@ -241,6 +263,7 @@ export const buyFrame = (
         ownedFrames: LEADER_FRAME_IDS.filter(id => ownedSet.has(id)),
         equippedByClass: { ...current.equippedByClass },
         updatedAt: Math.max(current.updatedAt + 1, normalizeSafeNonNegInt(now)),
+        ...keepLooks(current),
     }, current.rewardedMatches);
     return { ok: true, data: next };
 };
@@ -269,8 +292,45 @@ export const equipFrame = (
         ownedFrames: [...current.ownedFrames],
         equippedByClass: { ...current.equippedByClass, [cls]: frameId },
         updatedAt: Math.max(current.updatedAt + 1, normalizeSafeNonNegInt(now)),
+        ...keepLooks(current),
     }, current.rewardedMatches);
     return { ok: true, data: next };
+};
+
+export type ChangeLookFailureReason = 'INVALID_ITEM' | 'NOT_OWNED' | 'INSUFFICIENT_COINS' | 'SAVE_FAILED' | 'TIMEOUT';
+export type ChangeLookResult =
+    | { ok: true; data: LeaderCosmeticsData }
+    | { ok: false; reason: ChangeLookFailureReason; data: LeaderCosmeticsData };
+
+export const ownsLook = (data: LeaderCosmeticsData, slot: LookSlot, id: string): boolean => {
+    const item = findLookItem(slot, id);
+    return !!item && (item.price <= 0 || (data.items ?? []).includes(lookKey(slot, id)));
+};
+
+/** バナー・アイコン・プレイマットを付ける。buy が true なら、持っていない物は買ってから付ける（持っていれば代金は取らない） */
+export const changeLook = (
+    data: LeaderCosmeticsData,
+    slot: LookSlot,
+    id: string,
+    buy: boolean,
+    now: number = Date.now()
+): ChangeLookResult => {
+    const current = normalizeCosmetics(data);
+    const item = findLookItem(slot, id);
+    if (!item) return { ok: false, reason: 'INVALID_ITEM', data: current };
+    const owned = ownsLook(current, slot, id);
+    if (!owned && !buy) return { ok: false, reason: 'NOT_OWNED', data: current };
+    if (!owned && current.coins < item.price) return { ok: false, reason: 'INSUFFICIENT_COINS', data: current };
+    return {
+        ok: true,
+        data: normalizeCosmetics({
+            ...current,
+            coins: owned ? current.coins : current.coins - item.price,
+            items: owned ? current.items : [...(current.items ?? []), lookKey(slot, id)],
+            look: { ...current.look, [slot]: id },
+            updatedAt: Math.max(current.updatedAt + 1, normalizeSafeNonNegInt(now)),
+        }),
+    };
 };
 
 /** 装備枠の高速判定（付与済み履歴全体の再正規化を避けて O(1) で返す） */
@@ -308,6 +368,7 @@ export const applyMatchCoinReward = (
         ownedFrames: [...current.ownedFrames],
         equippedByClass: { ...current.equippedByClass },
         updatedAt: Math.max(current.updatedAt + 1, normalizeSafeNonNegInt(now)),
+        ...keepLooks(current),
         rewardedMatches: { ...rewarded, [safeMatchId]: true },
     };
     return { applied: true, duplicate: false, data: next };
@@ -357,6 +418,7 @@ export const applyPendingRewards = (
             ownedFrames: base.ownedFrames,
             equippedByClass: base.equippedByClass,
             updatedAt,
+            ...keepLooks(base),
             rewardedMatches: rewarded,
         },
     };

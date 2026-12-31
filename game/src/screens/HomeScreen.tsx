@@ -3,7 +3,7 @@ import type { AIDifficulty, AudioSettings, ClassType } from '../core/types';
 import { MOCK_CARDS } from '../core/engine';
 import { DECK_SIZE } from '../core/cardPool';
 import { getActiveClass, takeInvalidActiveDecks } from '../core/deckStorage';
-import { syncCosmeticsWithFirebase } from '../core/leaderFrameStorage';
+import { loadLocalCosmetics, subscribeCosmetics, syncCosmeticsWithFirebase } from '../core/leaderFrameStorage';
 import { getAllClassRatings } from '../firebase/playerData';
 import { getRankFromRating, RANK_DISPLAY_NAMES, type ClassRating } from '../firebase/rating';
 import { parseBattleInvite } from '../network/peerConfig';
@@ -14,6 +14,7 @@ import { activeDeckInfo, cardById, cardImage, deckSignature, summarize } from '.
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { Icon, type IconName } from '../ui/Icon';
 import { SupportButton } from '../ui/SupportButton';
+import { Nameplate } from '../ui/Nameplate';
 import { ClickFx } from '../ui/ClickFx';
 import { DeckSelectPanel, type BuilderTarget } from './DeckSelectPanel';
 import { DeckBuilderScreen } from './DeckBuilderScreen';
@@ -190,6 +191,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const rating = classRatings[activeClass]?.rating ?? 0;
     const rankName = RANK_DISPLAY_NAMES[getRankFromRating(rating)];
     const playerLabel = currentPlayerName || 'ゲスト';
+    const [look, setLook] = useState(() => loadLocalCosmetics(playerId).look);
+    useEffect(() => {
+        setLook(loadLocalCosmetics(playerId).look);
+        return subscribeCosmetics(playerId, data => setLook(data.look));
+    }, [playerId]);
 
     useEffect(() => {
         if (!playerId) return;
@@ -307,9 +313,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             <div className="v-tabbody v-fade" key={tab}>
                 {tab === 'home' && <>
-                    <button type="button" className="v-who v-panel v-rise" aria-label="データと戦績を見る" onClick={() => setTab('ranking')}>
-                        <div className="face v-face" style={leaderFace(classInfo)} />
-                        <div><div className="nm">{playerLabel}</div><div className="rk">{rankName} <b>{rating}</b></div></div>
+                    <button type="button" className="v-who v-rise" aria-label="データと戦績を見る" onClick={() => setTab('ranking')}>
+                        <Nameplate name={playerLabel} cls={activeClass} banner={look?.banner} icon={look?.icon}><span className="rk">{rankName} <b>{rating}</b></span></Nameplate>
                     </button>
                     <div className="v-topright">
                         <button
@@ -379,7 +384,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </>}
 
                 {tab === 'deck' && (
-                    <DeckSelectPanel mode="tab" activeClass={activeClass} cls={browseClass} onClassChange={setBrowseClass} version={deckVersion} playerId={playerId} onPicked={deckPicked} onEdit={setBuilder} />
+                    <DeckSelectPanel mode="tab" activeClass={activeClass} cls={browseClass} onClassChange={setBrowseClass} version={deckVersion} playerId={playerId} playerName={playerLabel} onPicked={deckPicked} onEdit={setBuilder} />
                 )}
                 {tab === 'ranking' && (
                     <RankingPanel playerId={playerId} playerName={currentPlayerName} activeClass={activeClass} classRatings={classRatings} onPlayerNameUpdate={onPlayerNameUpdate} />

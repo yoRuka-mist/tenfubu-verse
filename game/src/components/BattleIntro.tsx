@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { ClassType, Player } from '../core/types';
 import { usePerformanceMode } from '../hooks/usePerformanceMode';
 import './BattleIntro.css';
+import type { MatchLook } from '../core/looks';
+import { Nameplate } from '../ui/Nameplate';
 import { RankType, RANK_DISPLAY_NAMES } from '../firebase/rating';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
@@ -54,8 +56,8 @@ function Kasumi({ mine }: { mine: boolean }) {
     );
 }
 
-function DuelPortrait({ player, rank, mine, phase, first, zoom, opacity }: {
-    player: Player; rank?: RankType; mine: boolean; phase: number; first: boolean; zoom: number; opacity: number;
+function DuelPortrait({ player, rank, look, mine, phase, first, zoom, opacity }: {
+    player: Player; rank?: RankType; look?: MatchLook; mine: boolean; phase: number; first: boolean; zoom: number; opacity: number;
 }) {
     const side = mine ? 'duel-side duel-mine' : 'duel-side duel-rival';
     return (
@@ -72,9 +74,10 @@ function DuelPortrait({ player, rank, mine, phase, first, zoom, opacity }: {
                     style={{ opacity, transform: 'translate(-50%, var(--eyes)) scale(' + zoom + ')' }} />
                 <div className="duel-shade" />
                 {phase >= 2 && phase < 6 && <div className="duel-name">
-                    <div className="duel-clan"><span>{classNames[player.class]}</span></div>
-                    <strong title={player.name}>{player.name}</strong>
-                    {rank && <small style={{ color: getRankColor(rank) }}>{RANK_DISPLAY_NAMES[rank]}</small>}
+                    <Nameplate name={player.name} cls={player.class} banner={look?.banner} icon={look?.icon}>
+                        <span className="cl">{classNames[player.class]}</span>
+                        {rank && <span style={{ color: getRankColor(rank) }}>{RANK_DISPLAY_NAMES[rank]}</span>}
+                    </Nameplate>
                 </div>}
                 {phase === 5 && <div className={'duel-seal' + (first ? ' lead' : '')}><span>{first ? '先攻' : '後攻'}</span></div>}
             </div>
@@ -113,6 +116,8 @@ interface BattleIntroProps {
     isRankedMatch?: boolean; // ランクマッチかどうか
     myRank?: RankType; // 自分のランク
     opponentRank?: RankType; // 相手のランク
+    myLook?: MatchLook; // バナーとアイコン
+    opponentLook?: MatchLook;
 }
 
 type AnimationPhase =
@@ -157,7 +162,9 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
     isMobile = false,
     isRankedMatch = false,
     myRank,
-    opponentRank
+    opponentRank,
+    myLook,
+    opponentLook
 }) => {
     const [phase, setPhase] = useState<AnimationPhase>('fade-in');
     const [shakeScreen, setShakeScreen] = useState<'hard' | 'soft' | null>(null);
@@ -525,9 +532,9 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
             {showBackground && (
                 <div className={'duel-scene' + (phaseIndex > 0 ? ' duel-enter' : '') + (isLightMode ? ' duel-light' : '')}
                     style={{ opacity: backgroundOpacity }}>
-                    <DuelPortrait player={myPlayer} mine first={isFirstPlayer} rank={isRankedMatch ? myRank : undefined}
+                    <DuelPortrait player={myPlayer} mine look={myLook} first={isFirstPlayer} rank={isRankedMatch ? myRank : undefined}
                         phase={phaseIndex} zoom={leaderScale} opacity={leaderOpacity} />
-                    <DuelPortrait player={opponentPlayer} mine={false} first={!isFirstPlayer} rank={isRankedMatch ? opponentRank : undefined}
+                    <DuelPortrait player={opponentPlayer} mine={false} look={opponentLook} first={!isFirstPlayer} rank={isRankedMatch ? opponentRank : undefined}
                         phase={phaseIndex} zoom={leaderScale} opacity={leaderOpacity} />
                     {phaseIndex >= 1 && <><div className="duel-cut" /><div className="duel-clash" /></>}
                     {(phaseIndex === 3 || phaseIndex === 4) && (

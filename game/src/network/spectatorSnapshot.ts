@@ -1,4 +1,5 @@
 // 拡張子付き: scripts/check-*.mjs が node でそのまま読み込むため
+import { sanitizeMatchLook, type MatchLook } from '../core/looks.ts';
 import { getCardDefinition } from '../core/engine.ts';
 import { isAttackFxId, type AttackFxId } from '../fx/attackFx.ts';
 import { isLeaderFrameId, type LeaderFrameId } from '../core/leaderFrames.ts';
@@ -73,11 +74,12 @@ function publicBoardCard(card: BoardCard, alias: SpectatorAlias) {
     };
 }
 
-function publicPlayer(player: Player, alias: SpectatorAlias, handsVisible: boolean, leaderFrame?: LeaderFrameId) {
+function publicPlayer(player: Player, alias: SpectatorAlias, handsVisible: boolean, leaderFrame?: LeaderFrameId, look?: MatchLook) {
     const { name, class: playerClass, hp, maxHp, pp, maxPp, sep, leaderDamageShield, extraPpActive, comboCount } = player;
     return {
         name, class: playerClass, hp, maxHp, pp, maxPp, sep, leaderDamageShield, extraPpActive,
         ...(leaderFrame && isLeaderFrameId(leaderFrame) ? { leaderFrame } : {}),
+        ...(look && Object.keys(look).length > 0 ? { look } : {}),
         // つぶまる: そのターンのコンボ数・ハムチャン累計と、リーダー効果（ID だけ。説明文は送らない）
         comboCount: comboCount ?? 0,
         hamuchanSummonedCount: player.hamuchanSummonedCount ?? 0,
@@ -104,6 +106,8 @@ export interface SpectatorSnapshotOptions {
     handsVisible?: boolean;
     /** 対戦者それぞれの装備中リーダー枠 */
     frames?: { p1?: LeaderFrameId; p2?: LeaderFrameId };
+    /** 対戦者それぞれのバナー・アイコン・スリーブ */
+    looks?: { p1?: MatchLook; p2?: MatchLook };
 }
 
 export interface SpectatorSetHpEvent { seq: number; target: string }
@@ -112,7 +116,7 @@ const MAX_SPECTATOR_SET_HP_EVENTS = 8;
 // started: the engine keeps phase 'INIT' during play, so the host tells spectators explicitly
 export function createSpectatorSnapshot(
     state: GameState, round: number, reason: SpectatorResultReason, started = true,
-    { alias = createSpectatorAliases(), handsVisible = false, frames }: SpectatorSnapshotOptions = {}
+    { alias = createSpectatorAliases(), handsVisible = false, frames, looks }: SpectatorSnapshotOptions = {}
 ) {
     const { phase, turnCount, activePlayerId, winnerId, firstPlayerId } = state;
     // rngSeed・lastHash・pendingEffects・netOutbox・山札の中身は入れない
@@ -123,8 +127,8 @@ export function createSpectatorSnapshot(
         .slice(-MAX_SPECTATOR_LOGS)
         .map(line => line.slice(0, MAX_LOG_TEXT));
     const players = {
-        p1: publicPlayer(state.players.p1, alias, handsVisible, frames?.p1),
-        p2: publicPlayer(state.players.p2, alias, handsVisible, frames?.p2)
+        p1: publicPlayer(state.players.p1, alias, handsVisible, frames?.p1, looks?.p1),
+        p2: publicPlayer(state.players.p2, alias, handsVisible, frames?.p2, looks?.p2)
     };
     // 盤面に現存するカードの SET_HP 減少だけを匿名別名で渡す（未公開カードへの新規別名発行を防ぐ）
     const liveBoardIds = new Set<string>();
@@ -219,6 +223,7 @@ function cleanPlayer(raw: unknown, handsVisible: boolean) {
     return {
         name: text(raw.name), class: (SPECTATOR_CLASSES.includes(raw.class) ? raw.class : 'SENKA') as Player['class'],
         ...(isLeaderFrameId(raw.leaderFrame) ? { leaderFrame: raw.leaderFrame as LeaderFrameId } : {}),
+        ...(isRecord(raw.look) ? { look: sanitizeMatchLook(raw.look) } : {}),
         hp: int(raw.hp), maxHp: int(raw.maxHp), pp: int(raw.pp), maxPp: int(raw.maxPp), sep: int(raw.sep),
         leaderDamageShield: raw.leaderDamageShield === true, extraPpActive: raw.extraPpActive === true,
         comboCount: int(raw.comboCount, 99),

@@ -2,6 +2,7 @@
 import {
     applyRewardsInFirebase,
     buyAndEquipFrameInFirebase,
+    changeLookInFirebase,
     equipFrameInFirebase,
     getPlayerCosmetics,
     setLateCosmeticsCommitHandler,
@@ -33,6 +34,7 @@ const store = createCosmeticsStore({
         fetchCosmetics: getPlayerCosmetics,
         buyAndEquip: buyAndEquipFrameInFirebase,
         equip: equipFrameInFirebase,
+        changeLook: changeLookInFirebase,
         applyRewards: applyRewardsInFirebase,
     },
 });
@@ -65,6 +67,7 @@ export const {
     syncCosmeticsWithFirebase,
     purchaseAndEquipFrame,
     equipLeaderFrame,
+    changeLook,
     awardMatchCoins,
     queueLocalMatchReward,
 } = store;

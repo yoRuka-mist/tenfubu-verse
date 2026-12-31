@@ -1,0 +1,9 @@
+Use your built-in image generation tool to create exactly ONE image.
+
+Wide 16:9 landscape illustration used as the PLAY MAT (table background) of a digital card game with a Japanese gold-and-lacquer fantasy look. Painterly anime background art, high quality, rich but restrained colour.
+Composition rules (important, cards and two round character portraits sit on top of it): seen from slightly above, wide calm view. The centre 60% of the picture must be quiet, low-contrast and evenly lit (water, mist, open ground or sky haze) with no focal object. Put the interesting scenery along the left edge, right edge and top corners. Overall brightness dark to medium-dark, no pure white areas, no strong sparkles in the middle.
+No people, no animals, no cards, no text, no letters, no logo, no frame, no border, no UI. NO film grain, NO noise, clean smooth paint.
+Scene: an old Japanese capital at dusk in autumn. Deep red maple branches in the left and right corners, a five-storied pagoda small in the distance at the upper right, layered purple hills, a wide dim stone terrace with a few scattered red leaves filling the middle.
+
+
+After generating, copy the ORIGINAL generated image file byte-for-byte (do not resize, crop, recolor or edit it in any way) to raw/mat_momiji.attempt1.66484.png and print its pixel size. Use ONLY the exact file path returned by your own image generation call in this session; never search for, pick or copy any other image file (other sessions may be generating images at the same time). Do not create or modify any other files.

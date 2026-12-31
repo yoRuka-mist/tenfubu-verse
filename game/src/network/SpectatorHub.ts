@@ -7,6 +7,7 @@ import {
     type SpectatorFx, type SpectatorFxSource, type SpectatorResultReason
 } from './spectatorSnapshot';
 import type { LeaderFrameId } from '../core/leaderFrames';
+import type { MatchLook } from '../core/looks';
 
 export type SpectatorStamp = { playerId: string; stampId: StampId; playerClass: ClassType };
 
@@ -186,6 +187,7 @@ export class SpectatorHub {
     // 部屋の設定「観戦者に手札を見せる」。安全側の既定は隠す（ロビーが設定を渡す）
     private showHands = false;
     private leaderFrames: { p1?: LeaderFrameId; p2?: LeaderFrameId } = {};
+    private looks: { p1?: MatchLook; p2?: MatchLook } = {};
     // 本物の instanceId → 通し番号の別名（試合ごとに作り直す）
     private alias = createSpectatorAliases();
     private readonly children = new SpectatorChildren(
@@ -240,8 +242,9 @@ export class SpectatorHub {
         if (this.latest) this.latest.encoded = undefined;
     }
 
-    setLeaderFrames(frames: { p1?: LeaderFrameId; p2?: LeaderFrameId }): void {
-        if (this.leaderFrames.p1 === frames.p1 && this.leaderFrames.p2 === frames.p2) return;
+    setLeaderFrames(frames: { p1?: LeaderFrameId; p2?: LeaderFrameId }, looks: { p1?: MatchLook; p2?: MatchLook } = this.looks): void {
+        if (this.leaderFrames.p1 === frames.p1 && this.leaderFrames.p2 === frames.p2 && this.looks.p1 === looks.p1 && this.looks.p2 === looks.p2) return;
+        this.looks = looks;
         this.leaderFrames = { p1: frames.p1, p2: frames.p2 };
         if (this.latest) {
             this.latest.encoded = undefined;
@@ -287,7 +290,7 @@ export class SpectatorHub {
         if (!this.latest.encoded) {
             const snapshot = JSON.stringify(createSpectatorSnapshot(
                 this.latest.state, this.round, this.latest.reason, this.latest.started,
-                { alias: this.alias, handsVisible: this.showHands, frames: this.leaderFrames }
+                { alias: this.alias, handsVisible: this.showHands, frames: this.leaderFrames, looks: this.looks }
             ));
             this.latest.encoded = { type: 'SPECTATE_STATE', snapshot };
         }

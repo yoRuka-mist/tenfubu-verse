@@ -1,0 +1,9 @@
+/* 名札（ホーム左上・きせかえ・対戦前の演出で共通）。em で組むので、置く側が font-size と幅を決める */
+.np { position: relative; display: flex; align-items: center; gap: .7em; aspect-ratio: 4.6; padding: 0 .8em 0 .55em; box-sizing: border-box; overflow: hidden; text-align: left;
+    border-radius: .5em; background-size: cover; background-position: center; color: #fff8e6; box-shadow: inset 0 0 0 .1em #e8c877, inset 0 0 0 .16em rgba(0,0,0,.6), 0 .25em .8em rgba(0,0,0,.55); }
+.np-icon { flex: none; border-radius: 50%; background-size: cover; background-position: center; background-color: #15111c; --fu: .29; --fy: .64; }
+.np-icon.v-face { background-size: auto calc(var(--h) * 100%); }
+.np .np-icon { height: 76%; aspect-ratio: 1; box-shadow: 0 0 0 .13em #e8c877, 0 0 0 .2em rgba(0,0,0,.7), 0 .15em .5em rgba(0,0,0,.7); }
+.np-txt { min-width: 0; flex: 1; }
+.np-txt strong { display: block; font-size: 1.25em; line-height: 1.35; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px #000, 0 0 .5em #000; }
+.np-sub { font-size: .85em; line-height: 1.3; white-space: nowrap; text-shadow: 0 1px 2px #000, 0 0 .4em #000; }

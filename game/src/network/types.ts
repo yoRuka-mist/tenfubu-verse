@@ -2,6 +2,7 @@ import { GameAction, GameState, ClassType } from '../core/types';
 import type { StateCheck } from './battleSync';
 import type { DeckList } from '../core/engine';
 import type { LeaderFrameId } from '../core/leaderFrames';
+import type { MatchLook } from '../core/looks';
 
 // 対戦の通信の版。HANDSHAKE で送り合い、相手が古い（proto が無い・小さい）時は対戦を始めない。
 // 2: Ver 2.0 デッキ構築（ゲストが使うデッキを HANDSHAKE・REMATCH_REQUEST で送る）
@@ -15,11 +16,12 @@ import type { LeaderFrameId } from '../core/leaderFrames';
 // 10: スペル「幻影の陣」に、相手のフォロワーすべてへの2ダメージを追加
 // 11: 新カード 4 枚（ハリケーンセンダー等）・超進化時の選択（EVOLVE の choice）・双疾風/まささん/ユウリ-NT の効果追加・yoRuka のネクロマンス 7・ユウリ 3/4・ナックル・フォー①に4ダメージ・合同稽古に1ドロー
 // 12: リーダースキル（あじゃ・Y・つぶまる・幻影の陣。core/leaderSkills.ts）
-export const PROTOCOL_VERSION = 12;
+// 13: 対戦前の演出を短くした（古い版とは盤面が出る時刻がずれる）・バナー/アイコン/スリーブを送り合う（look）
+export const PROTOCOL_VERSION = 13;
 
 // Protocol Types
 export type NetworkMessage =
-    | { type: 'HANDSHAKE'; payload: { name: string; class: ClassType; timer?: boolean; proto?: number; deck?: DeckList; frame?: LeaderFrameId } }
+    | { type: 'HANDSHAKE'; payload: { name: string; class: ClassType; timer?: boolean; proto?: number; deck?: DeckList; frame?: LeaderFrameId; look?: MatchLook } }
     | { type: 'ROOM_ACCEPT' }
     | { type: 'ROOM_REJECT'; reason: 'full' | 'invalid' }
     | { type: 'MATCH_FULL' }
@@ -34,8 +36,8 @@ export type NetworkMessage =
     | { type: 'PLAY_CARD_ANIM'; payload: { playerId: string; cardIndex: number; card: any; targetBoardIndex?: number } }
     // fx: 新しい種類の攻撃エフェクト（src/fx/attackFx.ts）。古い版は読まずに effectType（今までの種類）を出す
     | { type: 'EFFECT'; payload: { effectType: string; fx?: string; targetPlayerId: string; targetIndex: number; targetInstanceId?: string; isBuff?: boolean; atkBuff?: number; hpBuff?: number } }
-    | { type: 'REMATCH_REQUEST'; playerClass?: ClassType; deck?: DeckList; frame?: LeaderFrameId }
-    | { type: 'REMATCH_ACCEPT'; playerClass?: ClassType; frame?: LeaderFrameId }
+    | { type: 'REMATCH_REQUEST'; playerClass?: ClassType; deck?: DeckList; frame?: LeaderFrameId; look?: MatchLook }
+    | { type: 'REMATCH_ACCEPT'; playerClass?: ClassType; frame?: LeaderFrameId; look?: MatchLook }
     | { type: 'GAME_RESULT'; winnerId: string; sequence: number; winReason?: GameState['winReason'] | 'NORMAL'; turnCount?: number }
     | { type: 'SPECTATE_COUNT'; count: number }
     | { type: 'READY_FOR_INTRO' }  // Signal that player is ready for BattleIntro
