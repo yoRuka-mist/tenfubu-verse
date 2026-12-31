@@ -1151,13 +1151,13 @@ export const MOCK_CARDS: Card[] = [
     // --- アニマル・パラダイス ---
     {
         id: 's_animal_paradise', name: 'アニマル・パラダイス', cost: 10, type: 'SPELL',
-        description: '自分の手札が9枚になるまでドローする。自分の手札のすべてのカードのコストを-1する。ただし、この効果でコストは0にはならない。自分のPPを7回復。',
+        description: '自分の手札が最大枚数になるまでドローする。自分の手札のすべてのカードのコストを-1する。ただし、この効果でコストは0にはならない。自分のPPを7回復。',
         imageUrl: '/cards/animal_paradise.png',
         attackEffectType: 'SLASH',
         triggers: [{
             trigger: 'FANFARE',
             effects: [
-                { type: 'DRAW_UNTIL', value: 9 },
+                { type: 'DRAW_UNTIL' }, // value なし = 手札の最大枚数まで
                 { type: 'REDUCE_ALL_HAND_COST', value: 1, minCost: 1 },
                 { type: 'PP_RESTORE', value: 7 }
             ]
@@ -3230,9 +3230,9 @@ function processSingleEffect(
             break;
         }
         case 'DRAW_UNTIL': {
-            // 手札がN枚になるまでドロー
-            const targetCount = effect.value || 9;
+            // 手札がN枚になるまでドロー（value が無ければ手札の最大枚数まで）
             const player = newState.players[sourcePlayerId];
+            const targetCount = effect.value ?? handLimitOf(player);
             let drawn = 0;
             while (player.hand.length < targetCount) {
                 if (player.deck.length === 0) {

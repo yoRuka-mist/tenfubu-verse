@@ -49,6 +49,10 @@ try {
         assert.equal(handLimitOf(s.players.p2), max);
         s = setup(cls, { cards: [hand('s_joint_training', { cost: 0 }), ...fill(9)] });
         assert.equal(play(s).players.p1.hand.length, max, `${cls} のカードのドロー`);
+        s = play(setup(cls, { cards: [hand('s_animal_paradise'), ...fill(2)] }));
+        assert.equal(s.players.p1.hand.length, max, `${cls} のアニマル・パラダイスは最大枚数まで引く`);
+        assert.equal(s.players.p1.graveyard.length, 1, '引きすぎて墓地へ送らない（墓地は使ったスペルだけ）');
+        assert.equal(s.players.p1.pp, 7);
     }
     s = setup('SENKA', { foe: 'TSUBUMARU' }); s.players.p2.hand = fill(10);
     s = end(s); assert.equal(s.players.p2.hand.length, 10, '11 枚目は墓地へ'); assert.equal(s.players.p2.graveyard.length, 1);
