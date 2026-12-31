@@ -35,6 +35,20 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2027-01-01-tsubumaru-human-v2-27',
+        date: '2027/01/01',
+        category: 'PATCH',
+        version: 'Ver 2.27',
+        title: '「つぶまる（人の姿）」の調整',
+        summary: '手札に加わる「ハムチャン」のコストが 0 になりました。対戦する前に、お互いにページを再読み込みしてください。',
+        sections: [
+            {
+                heading: 'つぶまる（人の姿）',
+                items: ['ファンファーレで手札に加える「ハムチャン」2枚のコスト：1 → 0。'],
+            },
+        ],
+    },
+    {
         id: '2027-01-01-deck-account-v2-26',
         date: '2027/01/01',
         category: 'FEATURE',

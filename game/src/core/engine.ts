@@ -1196,7 +1196,7 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_tsubumaru_human', name: 'つぶまる（人の姿）', cost: 6, type: 'FOLLOWER',
         attack: 4, health: 4,
-        description: '[守護][オーラ]\nファンファーレ：「ハムチャン」2体を手札に加える。相手のランダムなフォロワー2体を「ハムチャン」に変化させる。\n超進化時：自分のリーダーは、「自分のハムチャンが場に出た時、それは疾走を得る」を持つ。「ハムチャン」を2体場に出す。',
+        description: '[守護][オーラ]\nファンファーレ：「ハムチャン」2枚を手札に加え、そのコストを0にする。相手のランダムなフォロワー2体を「ハムチャン」に変化させる。\n超進化時：自分のリーダーは、「自分のハムチャンが場に出た時、それは疾走を得る」を持つ。「ハムチャン」を2体場に出す。',
         passiveAbilities: ['WARD', 'AURA'],
         imageUrl: '/cards/tsubumaru_human.webp',
         evolvedImageUrl: '/cards/tsubumaru_human_2.webp',
@@ -1206,8 +1206,8 @@ export const MOCK_CARDS: Card[] = [
             {
                 trigger: 'FANFARE',
                 effects: [
-                    { type: 'GENERATE_CARD', targetCardId: 'TOKEN_HAMUCHAN' },
-                    { type: 'GENERATE_CARD', targetCardId: 'TOKEN_HAMUCHAN' },
+                    { type: 'GENERATE_CARD', targetCardId: 'TOKEN_HAMUCHAN', generatedCost: 0 },
+                    { type: 'GENERATE_CARD', targetCardId: 'TOKEN_HAMUCHAN', generatedCost: 0 },
                     { type: 'TRANSFORM', value: 2, targetCardId: 'TOKEN_HAMUCHAN', targetType: 'OPPONENT' }
                 ]
             },

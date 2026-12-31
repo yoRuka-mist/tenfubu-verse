@@ -38,7 +38,7 @@ try {
         spectatorView, SpectatorFxQueue,
     } = E;
 
-    assert.equal(PROTOCOL_VERSION, 15, 'PROTOCOL_VERSION must be 15');
+    assert.equal(PROTOCOL_VERSION, 16, 'PROTOCOL_VERSION must be 16');
 
     let seqId = 0;
     const wire = v => unpack(pack(v));

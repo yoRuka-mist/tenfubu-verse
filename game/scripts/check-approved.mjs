@@ -202,6 +202,18 @@ try {
         assert.deepEqual(ks.players.p1.hand.map(c => c.defId), ['TOKEN_QUAKE_HOWLING', 'TOKEN_FLICKER_JAB', 'TOKEN_BACKHAND_SMASH'], '盞華の超進化時は 2 枚');
         assert.equal(evolve(k, false).players.p1.hand.length, 1, '通常の進化では増えない');
     }
+    {
+        // つぶまる（人の姿）: 加えるハムチャン 2 枚は 0 コスト。元のハムチャンと、ほかのカードが加える分は 1 コストのまま
+        const h = play(setup(), 'c_tsubumaru_human');
+        assert.deepEqual(h.players.p1.hand.map(c => [c.defId, c.cost]), [['TOKEN_HAMUCHAN', 0], ['TOKEN_HAMUCHAN', 0]], 'つぶまる（人の姿）のファンファーレ');
+        assert.equal(getCardDefinition('TOKEN_HAMUCHAN').cost, 1, '元のハムチャンは 1 コストのまま');
+        const next = drain(gameReducer(drain(gameReducer(h, { type: 'END_TURN', playerId: 'p1' })), { type: 'END_TURN', playerId: 'p2' }));
+        assert.deepEqual(next.players.p1.hand.filter(c => c.defId === 'TOKEN_HAMUCHAN').map(c => c.cost), [0, 0], '次の自分のターンも 0 コスト');
+        const zero = structuredClone(h); zero.players.p1.pp = 0;
+        const used = drain(gameReducer(zero, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: zero.players.p1.hand[0].instanceId } }));
+        assert.equal(used.players.p1.hand.length, 1, 'PP 0 でもハムチャンを出せる');
+        assert.equal(play(setup(), 's_hamuchan_gather').players.p1.hand[0].cost, 1, '集まれハムチャンの分は 1 コストのまま');
+    }
     assert.ok(s.players.p1.board[0].canAttack);
     assert.deepEqual(stats(s.players.p1.board[0]),[1,2,2], '他味方 1 体なので連携 2 未達');
     assert.deepEqual(stats(s.players.p1.board[1]),[2,1,1], 'ファンファーレのしゑこ');
