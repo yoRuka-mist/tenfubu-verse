@@ -123,8 +123,9 @@ const useScaleFactor = (): ScaleInfo => {
 
     const calculateScale = useCallback(() => {
         // Use visualViewport API for accurate dimensions (handles zoom, mobile keyboard, etc.)
-        const width = window.visualViewport ? window.visualViewport.width : window.innerWidth;
-        const height = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        const viewport = window.parent === window ? window.visualViewport : null; // 外枠（app.html）の中では、枠の大きさをそのまま使う
+        const width = viewport ? viewport.width : window.innerWidth;
+        const height = viewport ? viewport.height : window.innerHeight;
 
         // Calculate uniform scale based on the smaller dimension to fit
         let scale = Math.min(width / BASE_WIDTH, height / BASE_HEIGHT);
@@ -2578,7 +2579,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const scaleInfo = useScaleFactor();
     const { scale, toGameX, toGameY } = scaleInfo;
     const leaderScale = scale * layout.leader / 240; // 体力・進化の飾りは、リーダーの円に合わせて寄せる
-    const countersTop = (playerClass === 'TSUBUMARU' ? 108 : 72); // スマホ: 手札の上端から、枚数の枠の上まで（つぶまるは 2 段）
+    const oppLeaderScale = scale * layout.oppLeader / 240;
     const [showLog, setShowLog] = useState(false); // スマホ: 記録はボタンで開く
 
     // パフォーマンスモード（4K等の高解像度時は軽量モード）
@@ -6075,7 +6076,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     // Fallback position: center of opponent's board area
                     // Opponent board Y = screenCenterY - 70 * scale (center of card slot)
                     let startX = window.innerWidth / 2;
-                    let startY = screenCenterY - layout.row * currentScale;
+                    let startY = screenCenterY - layout.oppRow * currentScale;
 
                     if (cardEl) {
                         const rect = cardEl.getBoundingClientRect();
@@ -6132,7 +6133,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     const startOffset = -totalWidth / 2;
                     const offsetX = startOffset + boardIndex * layout.step * currentScale;
                     const finalX = screenCenterX + offsetX;
-                    const finalY = screenCenterY - layout.row * currentScale; // Opponent's board Y position (center of card)
+                    const finalY = screenCenterY - layout.oppRow * currentScale; // Opponent's board Y position (center of card)
 
                     if (card.type === 'SPELL') {
                         // Spell animation - show card flying to center then fade
@@ -8028,7 +8029,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 const boardAreaRect = boardRef.current?.getBoundingClientRect();
                                 const boardCenterX = boardAreaRect ? boardAreaRect.left + boardAreaRect.width / 2 : window.innerWidth / 2;
                                 finalX = boardCenterX + offsetX;
-                                finalY = (window.innerHeight / 2) - (layout.row * scale);
+                                finalY = (window.innerHeight / 2) - (layout.oppRow * scale);
                             }
                             let dispatched = false;
                             markAiProgress();
@@ -8214,7 +8215,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         const boardCenterX = boardAreaRect ? boardAreaRect.left + boardAreaRect.width / 2 : window.innerWidth / 2;
 
                         finalX = boardCenterX + offsetX;
-                        finalY = (window.innerHeight / 2) - (layout.row * scale);
+                        finalY = (window.innerHeight / 2) - (layout.oppRow * scale);
                     }
 
                     setPlayingCardAnim({
@@ -10253,23 +10254,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // 演出・効果の間は予約になるので、押せるまま（進化の途中と、返事待ちで使えるか分からない間だけ止める）
     const evolveBusy = !!evolveAnimation || !!echoPending || isEndingTurn || reservations.some(r => r.kind === 'EVOLVE');
     const isEndTurnDisabled = isSpectator || gameState.activePlayerId !== currentPlayerId || isEndingTurn;
-    // スマホで手札を開いている間の、体力(0)・進化(1)・超進化(2)・紋章(3) の置き場所（リーダーの円の左上を原点にした位置）
-    const handDock = layout.compact && isHandExpanded;
-    const dockMove = layout.compact ? ['left', 'top', 'width', 'height', 'margin-left', 'transform'].map(name => `, ${name} .28s cubic-bezier(.3,.8,.3,1)`).join('') : '';
-    const dockAt = (slot: 0 | 1 | 2 | 3): React.CSSProperties | undefined => {
-        if (!handDock) return undefined;
-        const field = window.innerWidth / scale - layout.side;
-        const tight = (field - layout.step * 5) / 2 < 310; // 盤面の左が狭い端末は詰める
-        const orb = tight ? 54 : 58;
-        const left = (tight ? [4, 88, 146, 202] : [12, 102, 168, 236])[slot];
-        const size = [83, orb, orb, 54][slot];
-        return {
-            left: (left - (field - layout.leader) / 2) * scale,
-            top: (layout.leader - layout.leaderOut - layout.handH - countersTop - (83 + size) / 2) * scale,
-            transform: 'translateX(0%) translateX(0px)',
-            ...((slot === 1 || slot === 2) && { width: orb * scale, height: orb * scale }),
-        };
-    };
     const canEvolveUI = !evolveBusy && gameState.activePlayerId === currentPlayerId && !!player && canEvolve(player, gameState.turnCount, isPlayerFirstPlayer);
     // Use canSuperEvolve() directly to ensure UI state matches the actual check in handleEvolveMouseDown/handleSelectedEvolveButton
     const canSuperEvolveUI = !evolveBusy && gameState.activePlayerId === currentPlayerId && !!player && canSuperEvolve(player, gameState.turnCount, isPlayerFirstPlayer);
@@ -10830,7 +10814,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         onClick={(e) => { e.stopPropagation(); if (targetingState) handleTargetClick('LEADER', -1, opponentPlayerId); }}
                         style={{
                             position: 'absolute', top: -layout.leaderOut * scale, left: '50%', transform: 'translateX(-50%)', // Adjusted translateY
-                            width: layout.leader * scale, height: layout.leader * scale, borderRadius: '50%',
+                            width: layout.oppLeader * scale, height: layout.oppLeader * scale, borderRadius: '50%',
                             // カード（zIndex: 10）より奥に描いて、枠・体力飾り・はみ出しがカードの上に被らないようにする
                             zIndex: 8,
                             cursor: (targetingState && targetingState.allowLeader && targetingState.allowedTargetPlayerId === opponentPlayerId) ? 'crosshair' : 'default',
@@ -10895,7 +10879,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         )}
                                     </div>
                                     <LeaderFrame
-                                        leaderSizePx={layout.leader * scale}
+                                        leaderSizePx={layout.oppLeader * scale}
                                         frameId={resolvedOpponentFrame}
                                         isEnemy
                                         isTargetable={oppTargetable}
@@ -10914,7 +10898,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 position: 'absolute',
                                 bottom: (layout.compact ? 3 : -7) * scale,
                                 left: '50%',
-                                transform: `translateX(-50%) translateX(${-140 * leaderScale}px)`,
+                                transform: `translateX(-50%) translateX(${-140 * oppLeaderScale}px)`,
                                 zIndex: 10,
                                 opacity: leaderUiFadeIn ? 1 : 0,
                                 transition: 'opacity 0.3s ease-in',
@@ -10922,11 +10906,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         />
                         {/* リーダーに付いている効果の紋章: 体力の反対側 */}
                         <LeaderStatus owner={opponent} popup="below" scale={scale}
-                            style={{ bottom: 12 * scale, left: '50%', marginLeft: 115 * leaderScale, opacity: leaderUiFadeIn ? 1 : 0 }} />
+                            style={{ bottom: 12 * scale, left: '50%', marginLeft: 115 * oppLeaderScale, opacity: leaderUiFadeIn ? 1 : 0 }} />
 
                         {/* Opponent EP - Circular Frame */}
                         <div style={{
-                            position: 'absolute', bottom: 10 * scale, left: '50%', transform: `translateX(-50%) translateX(${-80 * leaderScale}px)`,
+                            position: 'absolute', bottom: 10 * scale, left: '50%', transform: `translateX(-50%) translateX(${-80 * oppLeaderScale}px)`,
                             width: 45 * scale, height: 45 * scale, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.2)',
                             background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10,
                             opacity: leaderUiFadeIn ? (isOpponentEvolveUnlocked ? 1 : 0.5) : 0,
@@ -10948,7 +10932,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                         {/* Opponent SEP - Circular Frame */}
                         <div style={{
-                            position: 'absolute', bottom: 10 * scale, left: '50%', transform: `translateX(-50%) translateX(${80 * leaderScale}px)`,
+                            position: 'absolute', bottom: 10 * scale, left: '50%', transform: `translateX(-50%) translateX(${80 * oppLeaderScale}px)`,
                             width: 45 * scale, height: 45 * scale, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.2)',
                             background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10,
                             opacity: leaderUiFadeIn ? (isOpponentSuperEvolveUnlocked ? 1 : 0.5) : 0,
@@ -10974,8 +10958,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             top: '50%',
                             left: '50%',
                             transform: 'translate(-50%, -50%)',
-                            width: layout.leader * scale * 0.75,
-                            height: layout.leader * scale * 0.75,
+                            width: layout.oppLeader * scale * 0.75,
+                            height: layout.oppLeader * scale * 0.75,
                             pointerEvents: 'none',
                             zIndex: 20,
                             opacity: (hoveredTarget?.type === 'LEADER' && hoveredTarget.playerId === opponentPlayerId && dragState) ? 1 : 0,
@@ -11118,7 +11102,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                     {/* Opponent Slots - Scaled Position */}
                     <div data-fx-lane="" style={{
-                        position: 'absolute', top: `calc(50% - ${layout.cardH * scale / 2}px - ${layout.row * scale}px)`, left: '0', width: '100%', height: layout.cardH * scale, // Adjusted top margin to 70
+                        position: 'absolute', top: `calc(50% - ${layout.cardH * scale / 2}px - ${layout.oppRow * scale}px)`, left: '0', width: '100%', height: layout.cardH * scale, // Adjusted top margin to 70
                         pointerEvents: 'none', zIndex: 10
                     }}>
                         <div style={{
@@ -11457,9 +11441,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     {/* ========================================== */}
                     {/* RIGHT SIDE CONTROLS - Centered vertically (UPSIZED 2X) */}
                     {/* ========================================== */}
-                    <div style={{ position: 'absolute', right: layout.turnRight * scale, top: layout.compact ? '46.5%' : '50%', transform: 'translateY(-50%)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: (layout.compact ? 17 : 30) * scale, zIndex: 50 }}>
-                        {/* Current Turn Display（スマホは相手の PP の左に並べて、上の枚数の枠と重ねない） */}
-                        <div style={layout.compact ? { position: 'absolute', left: 0, top: 9 * scale, whiteSpace: 'nowrap' } : { textAlign: 'center' }}>
+                    <div style={{ position: 'absolute', right: layout.turnRight * scale, top: layout.compact ? '47%' : '50%', transform: 'translateY(-50%)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: (layout.compact ? 11 : 30) * scale, zIndex: 50 }}>
+                        {/* Current Turn Display */}
+                        <div style={{ textAlign: 'center' }}>
                             <div style={{
                                 fontSize: `${1.2 * scale}rem`,
                                 fontWeight: 700,
@@ -11899,7 +11883,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                     {/* ========================================== */}
                     {/* PLAYER LEADER - Bottom center */}
-                    {/* スマホ: 手札を開いている間、体力・進化の玉・紋章は左の空いた所へ滑らせて、見える・つかめるままにする */}
                     <div ref={playerLeaderRef} style={{
                         position: 'absolute', bottom: -layout.leaderOut * scale, left: '50%', transform: 'translateX(-50%)', // Adjusted translateY
                         width: layout.leader * scale, height: layout.leader * scale, borderRadius: '50%',
@@ -11988,13 +11971,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 transform: `translateX(-50%) translateX(${-140 * leaderScale}px)`,
                                 zIndex: 10,
                                 opacity: leaderUiFadeIn ? 1 : 0,
-                                transition: `opacity 0.3s ease-in${dockMove}`,
-                                ...dockAt(0),
+                                transition: 'opacity 0.3s ease-in',
                             }}
                         />
                         {/* リーダーに付いている効果の紋章: 体力の反対側 */}
                         <LeaderStatus owner={player} popup="above" scale={scale}
-                            style={{ top: 12 * scale, left: '50%', marginLeft: 115 * leaderScale, opacity: leaderUiFadeIn ? 1 : 0, transition: `opacity 0.3s ease-in${dockMove}`, ...(handDock && { ...dockAt(3), marginLeft: 0, transform: undefined }) }} />
+                            style={{ top: 12 * scale, left: '50%', marginLeft: 115 * leaderScale, opacity: leaderUiFadeIn ? 1 : 0 }} />
 
                         {/* Player EP - Circular Frame */}
                         <div onMouseDown={(e) => handleEvolveMouseDown(e, false)} onTouchStart={(e) => handleEvolveMouseDown(e, false)} style={{
@@ -12004,10 +11986,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             cursor: canEvolveUI ? 'grab' : 'default', zIndex: 10,
                             opacity: leaderUiFadeIn ? (isEvolveUnlocked ? 1 : 0.5) : 0,
                             filter: isEvolveUnlocked ? 'none' : 'grayscale(0.8)',
-                            transition: `opacity 0.3s ease-in, filter 0.3s, background 0.3s${dockMove}`,
+                            transition: 'opacity 0.3s ease-in, filter 0.3s, background 0.3s',
                             boxShadow: canEvolveUI ? '0 0 12px #ffd700, 0 0 25px rgba(255,215,0,0.5)' : 'none',
-                            animation: canEvolveUI ? 'epPulse 1.5s ease-in-out infinite' : 'none',
-                            ...dockAt(1)
+                            animation: canEvolveUI ? 'epPulse 1.5s ease-in-out infinite' : 'none'
                         }}>
                             <div style={{ display: 'flex', gap: 3 * scale }}>
                                 {Array(2).fill(0).map((_, i) => {
@@ -12038,10 +12019,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             zIndex: 10, cursor: canSuperEvolveUI ? 'grab' : 'default',
                             opacity: leaderUiFadeIn ? (isSuperEvolveUnlocked ? 1 : 0.5) : 0,
                             filter: isSuperEvolveUnlocked ? 'none' : 'grayscale(0.8)',
-                            transition: `opacity 0.3s ease-in, filter 0.3s, background 0.3s${dockMove}`,
+                            transition: 'opacity 0.3s ease-in, filter 0.3s, background 0.3s',
                             boxShadow: canSuperEvolveUI ? '0 0 12px #b794f4, 0 0 25px rgba(159,122,234,0.5)' : 'none',
-                            animation: canSuperEvolveUI ? 'sepPulse 1.5s ease-in-out infinite' : 'none',
-                            ...dockAt(2)
+                            animation: canSuperEvolveUI ? 'sepPulse 1.5s ease-in-out infinite' : 'none'
                         }}>
                             <div style={{ display: 'flex', gap: 3 * scale }}>
                                 {Array(2).fill(0).map((_, i) => {
@@ -12183,6 +12163,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     offsetX = center - field / 2 + (i - (handSize - 1) / 2) * step;
                                 }
                                 translateY = selectedHandIndex === i ? -8 * scale : 0; // 選択時の持ち上げ量（半分に）
+                                // スマホ: 自分の体力と進化の玉が見える・つかめるよう、絵の下を少し画面の外へ出す
+                                if (layout.compact) translateY = (layout.handH - layout.handShow) * scale + translateY / 2;
                                 rotate = 0;
                             }
 
@@ -12268,7 +12250,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     {isMobile && (
                         <BattleCounters owner={player} fontSize={`${1.32 * scale}rem`} padding={`${6 * scale}px ${(layout.compact ? 11 : 14) * scale}px`} gap={(layout.compact ? 7 : 10) * scale} compactPadding={`${3 * scale}px ${(layout.compact ? 9 : 12) * scale}px`}
                             necromance={necromanceEffects.filter(e => e.playerId === currentPlayerId)}
-                            style={{ position: 'absolute', bottom: (layout.compact ? layout.handH + 18 : 200) * scale, left: (layout.compact ? 10 : 15) * scale, zIndex: 601 }} />
+                            style={{ position: 'absolute', bottom: (layout.compact ? layout.handShow + 98 : 200) * scale, left: (layout.compact ? 10 : 15) * scale, zIndex: 601 }} />
                     )}
 
                     {/* Play Button - Mobile only (PC uses unified container) - HAND cards only */}
@@ -12278,7 +12260,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         const buttonWidth = (logWidth - buttonGap) / 2;
                         const canPlay = canPlaySelectedHandCard(selectedCard.card);
                         return (
-                            <div style={{ position: 'absolute', left: (layout.compact ? 10 : 15) * scale, bottom: (layout.compact ? layout.handH + countersTop + 92 : 135) * scale, zIndex: 600, pointerEvents: 'auto' }}>
+                            <div style={{ position: 'absolute', left: (layout.compact ? 10 : 15) * scale, bottom: (layout.compact ? layout.handShow + 14 : 135) * scale, zIndex: 600, pointerEvents: 'auto' }}>
                                 <button
                                     disabled={!canPlay}
                                     onClick={(e) => { e.stopPropagation(); handleUseButtonClick(); }}
@@ -12326,7 +12308,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         const handleEvolveButtonClick = handleSelectedEvolveButton;
 
                         return (
-                            <div style={{ position: 'absolute', left: (layout.compact ? 10 : 15) * scale, bottom: (layout.compact ? layout.handH + countersTop + 92 : 135) * scale, zIndex: 600, pointerEvents: 'auto', display: 'flex', gap: buttonGap }} onMouseDown={e => e.stopPropagation()}>
+                            <div style={{ position: 'absolute', left: (layout.compact ? 10 : 15) * scale, bottom: (layout.compact ? layout.handShow + 14 : 135) * scale, zIndex: 600, pointerEvents: 'auto', display: 'flex', gap: buttonGap }} onMouseDown={e => e.stopPropagation()}>
                                 <button
                                     disabled={!canEvolveNow}
                                     onClick={(e) => { e.stopPropagation(); handleEvolveButtonClick(false); }}

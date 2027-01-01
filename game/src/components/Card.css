@@ -28,6 +28,11 @@
 }
 
 /* Disable hover effect for cards on board */
+/* 指で使う端末: 押した後に :hover が残って浮いたままになり、自分の体力と進化の玉に重なるので浮かせない */
+@media (pointer: coarse) {
+    .card.mobile-hand:hover { transform: none; }
+}
+
 .card.on-board:hover {
     transform: none;
     box-shadow: inherit;

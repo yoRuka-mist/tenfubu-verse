@@ -207,12 +207,13 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
         // 相手リーダー: top: -20 * scale, left: 50%, translateX(-50%)
         // 実際の位置: 盤面の上端から-20px上（つまり上にはみ出る）
         const opponentLeaderX = boardCenterX;
-        const opponentLeaderY = (-layout.leaderOut * gameScale) + (layout.leader * gameScale) / 2;
+        const opponentLeaderY = (-layout.leaderOut * gameScale) + (layout.oppLeader * gameScale) / 2;
 
         return {
             player: { x: playerLeaderX, y: playerLeaderY },
             opponent: { x: opponentLeaderX, y: opponentLeaderY },
-            leaderSize: layout.leader * gameScale
+            leaderSize: layout.leader * gameScale,
+            opponentSize: layout.oppLeader * gameScale
         };
     }, [isMobile, scale]);
 
@@ -648,8 +649,8 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
                             top: leaderTargetPositions.opponent.y,
                             transform: `translate(-50%, -50%) scale(${finalLeaderScale})`,
                             opacity: finalLeaderOpacity,
-                            width: leaderTargetPositions.leaderSize,
-                            height: leaderTargetPositions.leaderSize,
+                            width: leaderTargetPositions.opponentSize,
+                            height: leaderTargetPositions.opponentSize,
                             borderRadius: '50%',
                             overflow: 'hidden',
                             border: '4px solid #c53030',
