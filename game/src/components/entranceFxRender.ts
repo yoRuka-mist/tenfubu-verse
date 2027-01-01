@@ -29,11 +29,17 @@ export const ENTRANCE_DISSOLVE_MS = 600;
 /** 降臨: 消えた後に天の光が差し始める時刻と、足が着く時刻 */
 export const DESCENT_LIGHT_MS = 300;
 export const DESCENT_LAND_MS = 2500;
-/** 影の海: 海が広がり始める時刻と、カードが水面から上がりきるまでの長さ */
+/** 影の海（盤面を真上から見た水面）: 海が広がり始める時刻、水の下に姿が見え始める時刻、水面を割ってから盤面に落ち着くまでの長さ */
 export const SEA_FLOOD_MS = 250;
+export const SEA_SHOW_MS = 950;
 export const SEA_RISE_MS = 820;
-/** 水面の下へどれだけ沈んでいるか（カードの高さに対する倍率）。ms は出し始めから */
-export const seaDepth = (ms: number): number => 1.3 * Math.pow(1 - Math.min(1, Math.max(0, (ms - ENTRANCE_TIME.SHADOW_SEA.burst) / SEA_RISE_MS)), 2.4);
+/** 影の海のカードの大きさ（1 = 場のカード）。真上から見ているので、深い所ほど小さく、水面を割ると手前へ跳ねて盤面に落ち着く。ms は出し始めから */
+export const seaScale = (ms: number): number => {
+    const { burst } = ENTRANCE_TIME.SHADOW_SEA, u = Math.min(1, Math.max(0, (ms - burst) / SEA_RISE_MS));
+    if (u <= 0) return 0.66 + 0.26 * Math.pow(Math.min(1, Math.max(0, (ms - SEA_SHOW_MS) / (burst - SEA_SHOW_MS))), 2);
+    const up = 1 - Math.pow(1 - Math.min(1, u / 0.34), 3), down = Math.min(1, Math.max(0, (u - 0.34) / 0.66));
+    return 0.92 + 0.26 * up - 0.18 * down * down * (3 - 2 * down);
+};
 /** 切り始めてから、斬られたカードが割れるまで（この時刻に効果を解決する）。太刀筋が残る「間」を含む */
 export const CUT_SPLIT_MS: Readonly<Record<CutTheme, number>> = { DARK_CUT: 700, SPACE_CUT: 1100 };
 /** 闇の一太刀の傾き（右へ行くほど上がる。ラジアン）。割れるカードの切り口も同じ向き */
@@ -61,8 +67,8 @@ precision highp float;
 uniform float uT, uSeed, uFront, uH;  // 秒, 乱数, 0 = 裏 / 1 = 手前, カードの高さ（画素）
 uniform vec2 uRes, uPos, uPos2;       // 画面の大きさ, 現れる場所（下が 0 の画素）, 斬る相手の 2 枚目
 uniform float B, CLR, END;            // 山場, 晴れ始め, 終わり（秒）
-uniform float D0;                     // 画面の演出が始まる時刻
-const float TOUCH = ${(DESCENT_LAND_MS / 1000).toFixed(3)}, RISE = ${(SEA_RISE_MS / 1000).toFixed(3)}, CUTANG = ${CUT_ANGLE.toFixed(3)};
+uniform float D0, uCard;              // 画面の演出が始まる時刻, 影の海のカードの大きさ
+const float TOUCH = ${(DESCENT_LAND_MS / 1000).toFixed(3)}, CUTANG = ${CUT_ANGLE.toFixed(3)};
 `;
 
 const LIB = `${HEAD}
@@ -430,73 +436,67 @@ void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float
     }
   }
 }`,
-    // yoRuka の超進化: 足元から影が広がって黒い海になり、水面を割って上がってくる。最後に海はカードの影へ引いていく
+    // yoRuka の超進化: 盤面に影が広がって黒い水面になり、水の下から姿が近づいて、水面を割って現れる。真上から見た絵なので、波紋は正円
     SHADOW_SEA: `
-const float LINE = -0.47, HZ = 0.80;
-float seaCover(vec2 p) {   // 影の広がり（カードの足元から広がり、足元へ引く）
-  vec2 q = vec2(p.x * 0.62, (p.y - LINE) * (p.y > LINE ? 1.5 : 1.0)); float n = fbm(p * 1.3 + vec2(uT * 0.5, 3.0)) - 0.5, d = length(q) + n * 1.1;
-  float R = 7.5 * pow(smoothstep(D0, B - 0.25, uT), 1.7) * (1.0 - pow(smoothstep(CLR - 0.1, END - 0.12, uT), 0.55));
-  return smoothstep(R, R - 0.45, d) * step(0.02, R);
+float seaCover(vec2 p) {   // 影の広がり（カードの所から丸く広がり、そこへ引く）
+  float n = fbm(p * 1.1 + vec2(uT * 0.4, 3.0)) - 0.5, d = length(p) + n * 1.5;
+  float R = 14.0 * pow(smoothstep(D0, B - 0.25, uT), 1.6) * (1.0 - pow(smoothstep(CLR - 0.1, END - 0.12, uT), 0.5));
+  return smoothstep(R, R - 0.45, d) * smoothstep(0.02, 0.3, R);
 }
-// 水面。x = 明るさ, y = 波がしらの光
+// 丸く広がる波紋 1 つ。x = 外向きの傾き, y = 波の頂（2〜3 本連なる）
+vec2 ripple(float r, float R, float w) { float x = (r - R) / w, e = exp(-x * x * 0.5); return vec2(-sin(x * 2.4), max(cos(x * 2.4), 0.0) * e) * e; }
+// 平らな黒い水面。ゆっくり動く暗い映り込みの上に、正円の波紋の光だけが立つ
 vec3 sea(vec2 p) {
-  float z = 1.27 / max(HZ - p.y, 0.05), x = p.x * z; vec2 w = vec2(x * 1.15, z * 3.4);
-  vec2 wp = vec2(fbm(w * 0.9 + vec2(uT * 0.35, -uT * 0.5)), fbm(w * 0.9 + vec2(7.0 - uT * 0.3, uT * 0.4))) - 0.5;
-  float a = fbm(w * vec2(1.4, 1.9) + wp * 2.0 + vec2(0.0, uT * 0.8)), crest = pow(1.0 - abs(2.0 * a - 1.0), 7.0);
-  float far = smoothstep(0.35, 3.2, z), u = uT - B;
-  // 足元から広がる波紋（上から見て楕円）
-  vec2 c = vec2(p.x, (p.y - LINE) * 2.3); float r = length(c), ring = 0.0;
-  for (int i = 0; i < 4; i++) { float t = uT - (0.75 + 0.24 * float(i)) - step(2.5, float(i)) * 0.0, t2 = u - 0.06 - 0.17 * float(i);
-    if (t > 0.0) { float R = t * 1.5; ring += smoothstep(0.07 + 0.05 * t, 0.0, abs(r - R + wp.x * 0.3)) * exp(-t * 2.0) * 0.55; }
-    if (t2 > 0.0) { float R = 0.45 + 3.6 * (1.0 - exp(-t2 * 1.9)); ring += smoothstep(0.16 * exp(-t2) + 0.04, 0.0, abs(r - R + wp.y * 0.5)) * exp(-t2 * 2.1) * 1.2; } }
-  float glow = exp(-abs(p.x) * 0.55) * smoothstep(0.2, 2.5, z);
-  vec3 k = vec3(0.008, 0.007, 0.013) + vec3(0.105, 0.095, 0.130) * smoothstep(0.42, 0.85, a) * 0.60;
-  k += mix(vec3(0.27, 0.25, 0.32), vec3(0.66, 0.58, 0.82), glow) * crest * (0.34 + 0.80 * glow) * (1.0 - 0.55 * far);
-  k += vec3(0.64, 0.57, 0.82) * ring * (0.25 + 0.75 * crest + 0.5 * a) * smoothstep(0.25, 0.65, a + 0.25 * crest);
-  return k;
+  float r = length(p), u = uT - B, near = exp(-r * 0.36); vec2 dir = p / max(r, 0.001), rp = vec2(0.0);
+  for (int i = 0; i < 3; i++) { float n = float(i), t1 = uT - (0.56 + 0.22 * n), t2 = u - 0.20 * n;
+    if (t1 > 0.0) rp += ripple(r, t1 * 2.4, 0.07 + 0.05 * t1) * exp(-t1 * 1.8) * 0.9;
+    if (t2 > 0.0) rp += ripple(r, 0.35 + 5.6 * (1.0 - exp(-t2 * 1.2)), 0.10 + 0.10 * t2) * exp(-t2 * 1.25) * (1.35 - 0.3 * n); }
+  // 映り込み: 横に長くゆれる。波紋の所で少しずれる
+  vec2 q = vec2(p.x * 0.30, p.y * 0.62) + dir * rp.x * 0.16; vec2 w = vec2(noise(q * 2.2 + vec2(uT * 0.30, 1.0)), noise(q * 2.2 + vec2(8.0, -uT * 0.26))) - 0.5;
+  float env = fbm(q * 1.5 + w * 0.9 + vec2(uT * 0.10, uT * 0.05)), fine = noise(vec2(p.x * 2.1 + w.x * 3.0 + uT * 0.5, p.y * 7.5 + w.y * 5.0 - uT * 0.7)) * noise(vec2(p.x * 1.3 - uT * 0.4, p.y * 3.1 + w.x * 4.0 + 5.0));
+  vec3 k = mix(vec3(0.007, 0.006, 0.011), vec3(0.098, 0.090, 0.118), smoothstep(0.36, 0.80, env));
+  k += mix(vec3(0.19, 0.18, 0.22), vec3(0.36, 0.28, 0.54), near) * smoothstep(0.38, 0.72, fine) * (0.25 + 0.6 * near) * smoothstep(0.5, 2.0, r);
+  float lit = max(rp.x * dot(dir, vec2(-0.55, 0.83)), 0.0);
+  k *= 1.0 - 0.55 * clamp(-rp.x * dot(dir, vec2(-0.55, 0.83)), 0.0, 1.0);
+  return k + mix(vec3(0.40, 0.37, 0.48), vec3(0.62, 0.50, 0.88), near) * (lit * 0.80 + rp.y * rp.y * 0.42) * (0.55 + 0.9 * env);
 }
-vec3 sky(vec2 p) {
-  vec2 q = vec2(p.x * 0.22 - uT * 0.10, p.y * 0.62); vec2 w = vec2(fbm(q * 2.0 + 2.0), fbm(q * 2.0 + vec2(uT * 0.2, 9.0))) - 0.5; float m = fbm(q * vec2(1.6, 2.2) + w * 2.2);
-  vec3 k = mix(vec3(0.016, 0.014, 0.022), vec3(0.235, 0.220, 0.260), smoothstep(0.30, 0.82, m));
-  return k + vec3(0.40, 0.30, 0.56) * exp(-abs(p.x) * 0.55) * exp(-max(p.y - HZ, 0.0) * 1.15) * (0.55 + 0.7 * m);
-}
-// 噴き上がる墨。y = 水面からの高さ, 戻り値 = 濃さ
-float column(vec2 p, float u, float wide, float tall, float seed) {
-  if (u <= 0.0) return 0.0;
-  float y = p.y - LINE + 0.10; p.x /= 1.0 + 0.30 * max(y, 0.0); float x = p.x / wide, up = (1.0 - exp(-u * 11.0)) * exp(-u * u * 3.2);
-  float n = noise(vec2(p.x * 5.5 + seed, uT * 2.4)), n2 = noise(vec2(p.x * 14.0 + seed * 3.0, uT * 4.0)), f = fbm(vec2(p.x * 3.6 + seed, p.y * 1.6 - uT * 3.6));
-  float h = tall * up * (0.20 + 1.10 * n * n + 0.16 * n2) * smoothstep(1.15, 0.45, abs(x)) ;
-  // 上がりきると、ちぎれて雫になる
-  float torn = smoothstep(0.16, 0.62, u), b = fbm(vec2(p.x * 6.0 + seed, p.y * 3.4 + u * 2.2)); 
-  return smoothstep(0.04, -0.04, y - h + (f - 0.5) * 0.30 * (0.3 + y)) * step(0.02, h) * smoothstep(-0.16, 0.06, y) * smoothstep(0.62 * torn - 0.05, 0.62 * torn + 0.05, b + 0.25 * (1.0 - torn));
+// しぶき: 真上から見た、外へ飛び散る雫。角度で n 個に分けて 1 つずつ。x = 濃さ, y = 光
+vec2 drops(float r, float th, float u, float n, float reach, float seed) {
+  float s = th * n, id = floor(s), h1 = hash(vec2(id, seed)), h2 = hash(vec2(id, seed + 2.0)), h3 = hash(vec2(id, seed + 5.0)), L = (u - 0.05 * h3) / (0.40 + 0.34 * h1);
+  if (L <= 0.0 || L >= 1.0 || h3 > 0.80) return vec2(0.0);
+  float at_ = 0.42 + reach * (0.25 + 0.75 * h1) * (1.0 - pow(1.0 - L, 2.4)), x = (fract(s) - 0.5 - 0.5 * (h2 - 0.5)) * TAU / n * at_, w = (0.022 + 0.060 * h2 * h2) * min(L * 9.0, 1.0) * pow(1.0 - L, 0.45);
+  vec2 q = vec2(x, (r - at_) / (1.0 + 2.6 * pow(1.0 - L, 2.0))) / max(w, 0.001); float d = length(q) - 1.0;   // 速い間は外向きに伸びる
+  return vec2(smoothstep(0.25, -0.25, d), exp(-dot(q - vec2(-0.25, 0.35), q - vec2(-0.25, 0.35)) * 3.5));
 }
 void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
-  float cov = seaCover(p), wave = (noise(vec2(p.x * 2.6 - uT * 1.6, uT * 1.1)) - 0.5) * 0.10 + (noise(vec2(p.x * 7.0 + uT * 2.0, uT * 2.0)) - 0.5) * 0.045;
+  float cov = seaCover(p), r = length(p), bx = box(p / uCard, CARD, 0.05) * uCard, out_ = smoothstep(-0.015, 0.02, bx);
+  float come = smoothstep(${(SEA_SHOW_MS / 1000).toFixed(3)}, B, uT), calm = 1.0 - smoothstep(CLR - 0.1, CLR + 0.35, uT);
   if (uFront < 0.5) {
-    float edge = cov * (1.0 - cov) * 4.0, hz = smoothstep(-0.16, 0.14, p.y - HZ + 0.10 * (fbm(vec2(p.x * 0.8 - uT * 0.3, 2.0)) - 0.5));
-    vec3 k = mix(sea(p), sky(p), hz);
-    float c1 = column(p, u, 1.55, 2.5, 4.0);
-    k = mix(k, vec3(0.008, 0.006, 0.014) + vec3(0.30, 0.25, 0.40) * pow(fbm(vec2(p.x * 7.0, p.y * 1.5 - uT * 4.0)), 2.0) * 0.9, c1);
-    tint = k; dark = max(cov * 0.985, c1 * smoothstep(0.0, 0.2, cov));
-    col += vec3(0.30, 0.20, 0.46) * edge * edge * 0.12;
-    // 上がってくる所の光（逆光で姿を見せる）
-    vec2 g = p - vec2(0.0, 0.05); float gl = exp(-dot(g, g) * 0.9) * smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(CLR - 0.1, CLR + 0.45, uT));
-    col += vec3(0.52, 0.36, 0.78) * gl * 0.55 * (1.0 - c1);
+    float edge = cov * (1.0 - cov) * 4.0;
+    tint = sea(p); dark = cov * mix(0.965, 0.90, smoothstep(2.0, 6.0, r));   // 盤面がうっすら透ける
+    col += vec3(0.24, 0.20, 0.33) * edge * edge * 0.20;
+    // 水の下から近づく光と、現れた後にカードの縁からもれる光
+    col += vec3(0.46, 0.28, 0.80) * exp(-max(bx, 0.0) * 3.2) * calm * (come * come * 0.34 * step(u, 0.0) + step(0.0, u) * (0.20 + 0.45 * exp(-u * 4.0))) * cov;
+    // 手前へ浮いた分だけ、水面に影が離れて落ちる
+    float lift = max(uCard - 1.0, 0.0) * step(0.0, u), sh = smoothstep(0.16, -0.06, box(p - vec2(0.5, -0.8) * lift, CARD * uCard, 0.05));
+    col *= 1.0 - 0.7 * sh * smoothstep(0.0, 0.06, lift);
   } else {
-    float sub = cov * smoothstep(0.035, -0.02, p.y - LINE - wave) * step(D0 + 0.5, uT);   // 水面より下は、手前の海で隠す
-    float c2 = column(p, u, 1.05, 1.15, 11.0) * (1.0 - smoothstep(0.55, 0.95, u));
-    // 体を伝って流れ落ちる墨（上から順に姿が見える）
-    float dep = 1.3 * pow(1.0 - clamp(u / RISE, 0.0, 1.0), 2.4); vec2 q = p + vec2(0.0, dep); float in_ = smoothstep(0.012, -0.012, box(q, CARD, 0.05)) * step(0.0, u);
-    float st = noise(vec2(q.x * 11.0, 1.0)) * 0.6 + noise(vec2(q.x * 27.0, 4.0)) * 0.4, top = 0.75 - 1.7 * smoothstep(0.10, 1.15, u) * (0.55 + 0.9 * st) + 0.05 * noise(vec2(q.x * 20.0, q.y * 8.0 - uT * 7.0));
-    in_ *= smoothstep(-0.03, 0.03, p.y - LINE - wave); float coat = in_ * smoothstep(0.03, -0.03, q.y - top), lip = in_ * smoothstep(0.05, 0.0, abs(q.y - top)) * step(0.15, u);
-    vec3 k = sea(p); float a = max(sub, max(c2, coat));
-    vec3 ink = vec3(0.008, 0.006, 0.014) + vec3(0.34, 0.28, 0.46) * pow(fbm(vec2(p.x * 9.0, p.y * 1.7 - uT * 4.5)), 2.2);
-    k = mix(k, ink, max(c2, coat) * (1.0 - sub * 0.5));
-    tint = k; dark = a;
-    col += vec3(0.62, 0.42, 0.95) * lip * 0.42 * (1.0 - smoothstep(0.9, 1.3, u));
-    col += vec3(0.60, 0.44, 0.92) * smoothstep(0.045, 0.0, abs(p.y - LINE - wave)) * cov * 0.60 * smoothstep(1.25, 0.15, abs(p.x)) * (0.15 + exp(-max(u, 0.0) * 1.2)) * step(0.0, u);
-    // 上がりきった時、縁に紫の光が走る
-    float rim = exp(-abs(box(p, CARD, 0.05)) * 22.0), pk = smoothstep(0.55, 0.85, u) * (1.0 - smoothstep(1.0, 1.65, u)); col += vec3(0.62, 0.34, 1.0) * rim * pk * 1.1;
+    // 水の下: ゆらぐ水がカードにかかっている
+    float inn = 1.0 - out_, wet = inn * (1.0 - smoothstep(0.0, 0.05, u)) * cov;
+    // 水面を割った後: 黒い水が、カードの真ん中から縁へ流れ落ちる
+    vec2 q = p / uCard; float cd = 1.0 + box(q, CARD, 0.05) / 0.372, n = noise(q * 7.0 + vec2(3.0, uT * 1.5)) * 0.6 + noise(q * 17.0 + vec2(uT * 2.0, 9.0)) * 0.4;
+    float cut = mix(0.16, 1.45, pow(clamp(u / 0.58, 0.0, 1.0), 0.75)), cv = cd * 0.75 + n * 0.62 - cut, coat = inn * smoothstep(-0.02, 0.05, cv) * step(0.0, u), lip = inn * smoothstep(0.10, 0.0, abs(cv)) * step(0.0, u) * (1.0 - smoothstep(0.45, 0.7, u));
+    // しぶき: 真上から見た水の冠。外へ走って、ちぎれて消える
+    float th = ang(p), sp = 0.0, rimS = 0.0;
+    for (int i = 0; i < 4; i++) { float n = float(i); vec2 c = drops(r, fract(th + n * 0.137), u - 0.02 * n, 15.0 + 7.0 * n, 2.9 - 0.45 * n, 2.0 + 3.0 * n); sp = max(sp, c.x); rimS = max(rimS, c.x * c.y); }
+    sp *= out_; rimS *= out_;
+    vec3 k = sea(p); k = mix(k, vec3(0.010, 0.008, 0.016) + vec3(0.17, 0.15, 0.22) * n * n, coat);
+    k = mix(k, vec3(0.014, 0.011, 0.022) + vec3(0.62, 0.54, 0.80) * rimS + vec3(0.075, 0.058, 0.115), sp);
+    tint = k; dark = max(max(wet * mix(1.0, 0.46, come), coat * mix(0.5, 0.92, smoothstep(0.0, 0.10, u))), sp * 0.95);
+    col += vec3(0.60, 0.42, 0.95) * lip * 0.45;
+    float flash = exp(-max(u, 0.0) * 9.0) * step(0.0, u); col += vec3(0.60, 0.42, 1.0) * exp(-abs(bx) * 7.0) * flash * 0.9;
+    // 盤面に落ち着いた時、縁に紫の光が走る
+    col += vec3(0.62, 0.34, 1.0) * exp(-abs(bx) * 22.0) * smoothstep(0.45, 0.78, u) * (1.0 - smoothstep(0.95, 1.6, u)) * 1.0;
   }
 }`,
     // yoRuka の登場時の破壊: 闇が落ち、一太刀。黒い裂け目が残り、一拍おいて切れる
@@ -608,7 +608,7 @@ const LOOK: Record<ScreenFxTheme, Look> = {
     TSUBUMARU: { shapes: [7, 4, 7], sizes: [0.34, 0.07, 0.50], c1: [0.97, 0.99, 1.0], c2: [0.78, 0.89, 1.0], wind: [0.95, 0.20], fall: -0.75 },
     SOUSHIPPU: { shapes: [0, 0, 5], sizes: [0.045, 0.050, 0.17], c1: [0.55, 0.88, 1.0], c2: [0.16, 0.58, 1.0], wind: [2.4, -0.15], fall: 0.25 },
     DESCENT: { shapes: [3, 0, 0], sizes: [0.27, 0.060, 0.055], c1: [1.0, 0.98, 0.92], c2: [1.0, 0.86, 0.56], wind: [0.05, -0.17], fall: 0.1 },
-    SHADOW_SEA: { shapes: [6, 6, 6], sizes: [0.050, 0.075, 0.11], c1: [0.02, 0.012, 0.035], c2: [0.15, 0.12, 0.21], wind: [-0.12, 0.07], fall: 1.5 },
+    SHADOW_SEA: { shapes: [6, 6, 6], sizes: [0.050, 0.075, 0.11], c1: [0.02, 0.012, 0.035], c2: [0.30, 0.23, 0.44], wind: [-0.07, 0.04], fall: 0 },
     DARK_CUT: { shapes: [6, 6, 6], sizes: [0.05, 0.10, 0.10], c1: [0.02, 0.012, 0.03], c2: [0.22, 0.12, 0.38], wind: [-0.5, 0.05], fall: 0.35 },
     SPACE_CUT: { shapes: [0, 0, 5], sizes: [0.03, 0.04, 0.13], c1: [0.34, 0.20, 0.62], c2: [0.86, 0.76, 1.0], wind: [0.05, 0.10], fall: 0.9 },
 };
@@ -818,6 +818,7 @@ export function drawEntrance(theme: ScreenFxTheme, back: HTMLCanvasElement, fron
             gl.uniform1f(u('uSeed'), 3.7);
             gl.uniform1f(u('uFront'), layer);
             gl.uniform1f(u('uH'), cardPx);
+            gl.uniform1f(u('uCard'), theme === 'SHADOW_SEA' ? seaScale(ms) : 1);
             gl.uniform2f(u('uRes'), w, h);
             gl.uniform2f(u('uPos'), x, h - y);
             gl.uniform2f(u('uPos2'), second?.x ?? x, h - (second?.y ?? y));

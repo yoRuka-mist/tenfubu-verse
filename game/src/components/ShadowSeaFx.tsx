@@ -1,13 +1,13 @@
 import React from 'react';
-import { ENTRANCE_TIME, seaDepth } from './entranceFxRender';
+import { ENTRANCE_TIME, SEA_SHOW_MS, seaScale } from './entranceFxRender';
 import { FX_LAYER, easeBetween, useScreenFx } from './useScreenFx';
 
-/** 進化した姿が、影に沈んで消える時間 */
-const SINK_MS = 620;
+/** 進化した姿が盤面へ落ちて、水に沈んで消えるまで */
+const SINK_MS = 760;
 
 /**
- * yoRuka の超進化。進化した姿が影に沈み、足元から広がった黒い海の水面を割って、墨を滴らせながら上がってくる。
- * 海はカードの影へ引いて消える（絵は entranceFxRender.ts の SHADOW_SEA）
+ * yoRuka の超進化。進化した姿が盤面へ落ちて沈み、盤面に広がった黒い水の下から近づいて、水面を割って現れる。
+ * 盤面を真上から見た絵（波紋は正円、深い所ほど小さい）。水はカードの影へ引いて消える（絵は entranceFxRender.ts の SHADOW_SEA）
  */
 export const ShadowSeaFx: React.FC<{
     /** 進化した所（画面の座標。カードの真ん中）と大きさ */
@@ -32,17 +32,18 @@ export const ShadowSeaFx: React.FC<{
         onFrame: (ms, canDraw) => {
             if (!done.current.burst && ms >= time.burst) { done.current.burst = true; onBurst(); }
             if (big.current) {
-                const k = Math.min(1, ms / SINK_MS), dark = easeBetween(0, SINK_MS * 0.55, ms), sink = k * k;
-                const mask = `linear-gradient(to top, transparent ${(sink * 125 - 25).toFixed(1)}%, #000 ${(sink * 125).toFixed(1)}%)`;
-                big.current.style.opacity = k >= 1 ? '0' : '1';
-                big.current.style.filter = `brightness(${(1 - 0.94 * dark).toFixed(3)}) blur(${(sink * 7).toFixed(1)}px)`;
-                big.current.style.maskImage = mask;
-                big.current.style.setProperty('-webkit-mask-image', mask);
-                big.current.style.transform = `translate(-50%, -50%) translateY(${(sink * 0.34 * from.height).toFixed(1)}px) rotateZ(${from.tilt * (1 - sink)}deg) scale(${1 + 0.10 * sink}, ${1 - 0.12 * sink})`;
+                // 手前から盤面へ落ちる（近い物ほど速く遠ざかる）→ 水に入って、暗く小さくなる
+                const k = Math.min(1, ms / SINK_MS), fall = Math.pow(Math.min(1, k / 0.74), 2.2), under = easeBetween(0.70, 1, k);
+                const size = (1 + (height / from.height - 1) * fall) * (1 - 0.34 * under);
+                big.current.style.opacity = String(1 - under);
+                big.current.style.filter = `brightness(${(1 - 0.5 * fall - 0.4 * under).toFixed(3)}) blur(${(under * 5).toFixed(1)}px)`;
+                big.current.style.transform = `translate(-50%, -50%) translate(${((land.x - from.x) * fall).toFixed(1)}px, ${((land.y - from.y) * fall).toFixed(1)}px) rotateZ(${(from.tilt * (1 - fall)).toFixed(2)}deg) scale(${size.toFixed(4)})`;
             }
             if (card.current) {
-                card.current.style.opacity = String(canDraw ? (ms >= time.burst ? 1 : 0) : easeBetween(time.burst, time.clear, ms));
-                card.current.style.transform = `translateY(${(canDraw ? seaDepth(ms) * height : 0).toFixed(2)}px)`;
+                const near = easeBetween(SEA_SHOW_MS, time.burst, ms);
+                card.current.style.opacity = String(canDraw ? easeBetween(SEA_SHOW_MS, SEA_SHOW_MS + 260, ms) : easeBetween(time.burst, time.clear, ms));
+                card.current.style.filter = canDraw && ms < time.burst + 160 ? `brightness(${(0.10 + 0.45 * near + 0.45 * easeBetween(time.burst, time.burst + 150, ms)).toFixed(3)}) blur(${(3.5 * (1 - near)).toFixed(1)}px)` : 'none';
+                card.current.style.transform = `scale(${(canDraw ? seaScale(ms) : 1).toFixed(4)})`;
             }
         },
         onEnd: () => {

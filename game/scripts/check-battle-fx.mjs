@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { CUT_SPLIT_MS, ENTRANCES, ENTRANCE_TIME, entranceSe, seaDepth } from '../src/components/entranceFxRender.ts';
+import { CUT_SPLIT_MS, ENTRANCES, ENTRANCE_TIME, entranceSe, seaScale } from '../src/components/entranceFxRender.ts';
 import { fxFromWire, wireFx } from '../src/fx/attackFx.ts';
 import { BATTLE_SE, MAX_VOICES, SAME_FILE_GAP_MS, SAME_FILE_MAX, SE_GAIN, admitVoice, seFile, seEnvelope } from '../src/audio/se.ts';
 import {
@@ -43,8 +43,9 @@ for (const [theme, se] of [['DARK_CUT', 'cut_dark'], ['SPACE_CUT', 'cut_space']]
     assert.equal(fxFromWire('SUMI', theme), theme);
 }
 assert.ok(BATTLE_SE.includes('emerge_yoruka'));
-assert.equal(seaDepth(0), 1.3);
-assert.equal(seaDepth(ENTRANCE_TIME.SHADOW_SEA.clear), 0);
+assert.ok(seaScale(0) < 0.7);
+assert.ok(Math.abs(seaScale(ENTRANCE_TIME.SHADOW_SEA.clear) - 1) < 1e-9);
+assert.ok(Math.abs(seaScale(ENTRANCE_TIME.SHADOW_SEA.burst) - seaScale(ENTRANCE_TIME.SHADOW_SEA.burst + 1)) < 0.01);
 // 切り分けたかけらは、合わせると元のカードと同じ広さ
 const areaOf = points => Math.abs(points.reduce((sum, [x, y], i) => { const [a, b] = points[(i + 1) % points.length]; return sum + x * b - a * y; }, 0) / 2);
 for (const [lines, count] of [[[{ angle: 0.48, offset: 0 }], 2], [[{ angle: 0.3, offset: 4 }, { angle: -0.95, offset: -9 }, { angle: 1.25, offset: 12 }], 7]]) {
