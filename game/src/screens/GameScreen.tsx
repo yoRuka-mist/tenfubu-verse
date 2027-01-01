@@ -2,7 +2,7 @@ import { PlayChoice } from '../components/PlayChoice';
 import { cpuEvolveChoice, cpuPlayChoice } from '../core/cardsApproved';
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { renderEffectText, KeywordNotes } from '../components/EffectText';
-import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, defIdOf, multiSelectEffectOf, ENEMY_LEADER_TARGET_ID, SELECT_TARGET_TYPES, canPlayCard, withActivePlayTargets, selectEffectsOf, selectCandidates, slottedSelectEffectsOf, type DeckList } from '../core/engine';
+import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, defIdOf, multiSelectEffectOf, ENEMY_LEADER_TARGET_ID, SELECT_TARGET_TYPES, canFollowerAttackTarget, canPlayCard, withActivePlayTargets, selectEffectsOf, selectCandidates, slottedSelectEffectsOf, type DeckList } from '../core/engine';
 import { tagLabel } from '../core/cardPool';
 import { allyEnemyDestroyTradeValue, canConfirmSelection, canHitsKillLeader, canSkipSelection, isSelectionFull, pickCpuTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
 import { getActiveDeck, getActiveSleeve } from '../core/deckStorage';
@@ -22,6 +22,9 @@ import { BattleOutro, OutroPhase } from '../components/BattleOutro';
 import { TurnTimer } from '../components/TurnTimer';
 import { BattleHelp } from '../components/BattleHelp';
 import { BattleMenu } from '../components/BattleMenu';
+import { EndTurnConfirm } from '../components/EndTurnConfirm';
+import { addReservation, canAimLater, canReserveAttack, canReservePlay, dropReservations, leftToDo, type InFlight, type Reservation } from '../core/inputQueue';
+import { readConfirmEndTurn } from '../core/playPrefs';
 import { LeaderStatus } from '../components/LeaderStatus';
 import { survivesSelfDamage } from '../core/leaderSkills';
 import { LeaderIdleVideo, playLeaderHit } from '../components/LeaderIdleVideo';
@@ -814,6 +817,18 @@ const MultiPickBadge: React.FC<{ n: number; scale: number }> = ({ n, scale }) =>
         display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 8px rgba(0,0,0,0.6)'
     }}>{n}</div>
 ) : null;
+
+/** 予約した順番（先行入力）。もう一度そのカードを押すと取り消せる */
+const ReservedBadge: React.FC<{ queue: readonly Reservation[]; cardId?: string; scale: number }> = ({ queue, cardId, scale }) => {
+    const order = queue.flatMap((r, i) => r.kind !== 'END_TURN' && r.cardId === cardId ? [i + 1] : []);
+    if (!order.length) return null;
+    const size = Math.max(30 * scale, 19);
+    return (
+        <div data-reserved={order.join()} style={{ position: 'absolute', top: -size * 0.45, left: '50%', transform: 'translateX(-50%)', zIndex: 20, pointerEvents: 'none', display: 'flex', gap: 3 * scale }}>
+            {order.map(n => <div key={n} className="reserved-badge" style={{ width: size, height: size, fontSize: size * 0.58 }}>{n}</div>)}
+        </div>
+    );
+};
 
 /** 超進化した後の、専用の出方。DESCENT = 天から降りてくる（〈ゴッド〉あじゃ）, SHADOW_SEA = 影の海から上がってくる（yoRuka） */
 const superEntranceOf = (card: any, useSep?: boolean): 'DESCENT' | 'SHADOW_SEA' | undefined =>
@@ -6536,6 +6551,33 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // Generic Effect Processing Flag - MOVED UP
 
     // --- Drag State Ref for Smooth Performance ---
+    // ===== 先行入力（予約） =====
+    const [reservations, setReservationsState] = React.useState<Reservation[]>([]);
+    const reservationsRef = React.useRef<Reservation[]>([]);
+    const setReservations = React.useCallback((next: Reservation[]) => { reservationsRef.current = next; setReservationsState(next); }, []);
+    const clearReservations = React.useCallback(() => { if (reservationsRef.current.length) setReservations([]); }, [setReservations]);
+    // 操作の入口（window の mouseup など、古い描画の関数からも）から、いつも今の描画の処理を呼ぶ
+    const inputRef = React.useRef<{
+        /** 今は予約になるか。hand = 手札から出す時（引いたカードが手札に収まるまで待つ） */
+        mustReserve: (hand?: boolean) => boolean;
+        canReserve: () => boolean;
+        canReserveEvolve: (useSep: boolean) => boolean;
+        flying: () => InFlight;
+        reserve: (next: Reservation) => void;
+        drop: (drag: NonNullable<typeof dragStateRef.current>, hover: { type: 'LEADER' | 'FOLLOWER'; playerId: string; instanceId?: string } | null) => void;
+        attack: (attackerId: string, targetId: string | null | undefined) => boolean;
+        run: () => void;
+    }>();
+    const reserveClock = React.useRef({ idle: 0, fail: 0, last: 0 });
+    const sentAttacksRef = React.useRef(new Map<string, number>());
+    const [endTurnAsk, setEndTurnAsk] = React.useState<{ attack: boolean; play: boolean } | null>(null);
+    useEffect(() => {
+        // 番が変わる・決着・再戦では、予約も確認も残さない
+        clearReservations();
+        setEndTurnAsk(null);
+        sentAttacksRef.current.clear();
+    }, [gameState.activePlayerId, gameState.turnCount, gameState.winnerId, clearReservations]);
+
     const dragStateRef = React.useRef<{
         sourceType: 'HAND' | 'BOARD' | 'EVOLVE';
         sourceIndex: number;
@@ -6602,7 +6644,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     }, []);
     useEffect(() => {
         if (!playingCardAnim) return;
-        const timeout = setTimeout(() => finishCardAnimation(playingCardAnim), entrance ? ENTRANCE_TIME[entrance].end + 1500 : 2500);
+        const timeout = setTimeout(() => finishCardAnimation(playingCardAnim), entrance ? (ENTRANCE_TIME[entrance].rest ?? ENTRANCE_TIME[entrance].end) + 1500 : 2500);
         return () => clearTimeout(timeout);
     }, [playingCardAnim, finishCardAnimation, entrance]);
     // 登場演出の音は、始まりから終わりまでで 1 本
@@ -8622,7 +8664,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const handleHandMouseDown = (e: React.MouseEvent | React.TouchEvent, index: number) => {
         if (isSpectator) return; // 観戦者は操作しない
         // --- PREVENTION: Do not start a new drag if one is active ---
-        if (dragStateRef.current || playingCardAnim || animatingCards.length > 0) return;
+        if (dragStateRef.current) return;
 
         const card = player.hand[index];
         e.stopPropagation();
@@ -8649,14 +8691,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // Only allow drag (to play) on player's turn
         if (gameState.activePlayerId !== currentPlayerId) return;
 
-        // ゲスト: 送った操作の返事を待つ間は手札を見るだけ（届いて手札が詰まると、ドラッグ中の添字がずれる）
-        if (isAwaitingEcho()) return;
-
-        // --- PREVENTION: Block drag if card play is in progress ---
-        if (cardPlayLockRef.current) {
-            console.warn('[handleHandMouseDown] Card play in progress, blocking drag start');
-            return;
-        }
+        // 演出・効果・返事待ちの間は、予約のためにつかむ
+        if (inputRef.current!.mustReserve(true) && !inputRef.current!.canReserve()) return;
 
         // Block card play while pendingEffects are being processed
         const currentState = gameStateRef.current;
@@ -8664,11 +8700,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // 勝敗決着後は操作をブロック
         if (currentState.winnerId) {
             console.log("UI: Card play drag blocked - game has ended");
-            return;
-        }
-
-        if (currentState.pendingEffects && currentState.pendingEffects.length > 0) {
-            console.log("UI: Card play drag blocked - pendingEffects still processing");
             return;
         }
 
@@ -8731,16 +8762,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // Inspect - set selected card (場のカードなのでsource: 'BOARD')
         if (currentCard) setSelectedCard({ card: currentCard, owner: 'PLAYER', source: 'BOARD' });
 
-        // Block attack drag while pendingEffects are being processed
-        if (currentState.pendingEffects && currentState.pendingEffects.length > 0) {
-            console.log("UI: Attack drag blocked - pendingEffects still processing");
-            return;
-        }
+        // 演出・効果・返事待ちの間は、予約のためにつかむ（進化の途中のフォロワーも、進化した後の攻撃を予約できる）
+        const input = inputRef.current!;
+        const later = input.mustReserve();
+        if (later && !input.canReserve()) return;
+        const reserved = !!instanceId && reservationsRef.current.some(r => r.kind !== 'END_TURN' && r.cardId === instanceId);
 
-        // 返事待ち・カードを出す演出・進化の演出の間は攻撃を始めない（その後に送る操作を追い越さない）
-        if (isAwaitingEcho() || playingCardAnimRef.current || evolveAnimationRef.current || pendingEvolveRef.current) return;
-
-        if (currentState.activePlayerId === currentPlayerId && (currentCard as any)?.canAttack) {
+        if (currentCard && currentState.activePlayerId === currentPlayerId && (later ? reserved || canAimLater(currentCard, reservationsRef.current, input.flying()) : currentCard.canAttack)) {
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
             // Use Screen Coords directly
             const startGameCoords = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -8775,7 +8803,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         const currentState = gameStateRef.current;
 
         // 進化ドラッグ・進化ボタン共通の操作可否チェック
-        if (!canStartEvolveInteraction(useSepFlag, currentState)) return;
+        if (!canStartEvolveInteraction(useSepFlag, currentState) && !inputRef.current!.canReserveEvolve(useSepFlag)) return;
 
         // Use EP/SEP element center as start position (not mouse position)
         const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -9022,8 +9050,15 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 setHoveredTarget(null);
                 return;
             }
-            // ゲスト: 送った操作の返事を待つ間は新しい操作を出さない
-            if (currentDrag && isAwaitingEcho()) {
+            // 演出・効果・返事待ちの間（と、先の予約が残っている間）は、予約の列に足す
+            if (currentDrag && inputRef.current!.mustReserve(currentDrag.sourceType === 'HAND')) {
+                inputRef.current!.drop(currentDrag, currentHover);
+                if (currentDrag.sourceType === 'HAND') {
+                    setCancellingDragIndex(currentDrag.sourceIndex);
+                    setTimeout(() => setCancellingDragIndex(null), 300);
+                }
+                ignoreClickRef.current = true;
+                setTimeout(() => { ignoreClickRef.current = false; }, 100);
                 setDragState(null);
                 dragStateRef.current = null;
                 setHoveredTarget(null);
@@ -9149,126 +9184,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                 // Board Drag Logic (Attack)
                 else if (currentDrag.sourceType === 'BOARD') {
-                    if (currentHover && currentHover.playerId === opponentPlayerId) {
-                        // Check WARD (UI Side)
-                        const state = gameStateRef.current;
-                        const opponent = state.players[opponentPlayerId]; // Use opponentPlayerId from closure (stable?)
-                        // Note: opponentPlayerId in closure might be stable if useEffect dependency is correct.
-                        // But verifying with gameStateRef is safer.
-                        // Note: Stealthed Ward units cannot be targeted, so they don't protect
-                        const wardUnits = opponent.board.filter(c =>
-                            c &&
-                            (c as any).passiveAbilities?.includes('WARD') &&
-                            !(c as any).passiveAbilities?.includes('STEALTH')
-                        );
-                        let isBlocked = false;
-
-                        // Get actual board index from instanceId (critical for correct targeting)
-                        const getActualBoardIndex = (instanceId?: string): number => {
-                            if (!instanceId) return -1;
-                            return opponent.board.findIndex(c => c && (c as any).instanceId === instanceId);
-                        };
-                        const actualTargetIndex = currentHover.type === 'LEADER' ? -1 : getActualBoardIndex(currentHover.instanceId);
-
-                        // Check Attacker for STEALTH or hadStealth (Ignores Ward even after Stealth is removed)
-                        const visualAttackerCard = playerRef.current.board.find(c => c?.instanceId === currentDrag.sourceInstanceId) as any;
-                        const ignoresWard = visualAttackerCard?.passiveAbilities?.includes('STEALTH') || visualAttackerCard?.hadStealth;
-
-                        if (wardUnits.length > 0 && !ignoresWard) {
-                            if (currentHover.type === 'LEADER') {
-                                isBlocked = true;
-                            } else if (currentHover.type === 'FOLLOWER' && actualTargetIndex >= 0) {
-                                const targetCard = opponent.board[actualTargetIndex];
-                                if (targetCard && !(targetCard as any).passiveAbilities?.includes('WARD')) {
-                                    isBlocked = true;
-                                }
-                            }
-                        }
-
-                        if (isBlocked) {
-                            console.log("UI: Attack blocked by WARD");
-                            // Keep card selected - don't clear selection when blocked
-                        } else {
-                            // Get actual attacker index using sourceInstanceId (reliable)
-                            const actualAttackerIndex = playerRef.current.board.findIndex(
-                                (c: any) => c && c.instanceId === currentDrag.sourceInstanceId
-                            );
-                            const attackerCard = actualAttackerIndex >= 0 ? playerRef.current.board[actualAttackerIndex] as any : null;
-
-                            // RUSH Check Logic (UI)
-                            const hasRush = attackerCard?.passiveAbilities?.includes('RUSH');
-                            const hasStorm = attackerCard?.passiveAbilities?.includes('STORM');
-                            const isSummoningSickness = attackerCard?.turnPlayed === gameStateRef.current.turnCount;
-                            const targetIsLeader = currentHover.type === 'LEADER';
-                            const targetIndex = actualTargetIndex;
-
-                            if (targetIsLeader && hasRush && !hasStorm && isSummoningSickness) {
-                                console.log("UI: Attack blocked by RUSH rule (Cannot attack leader)");
-                                // Keep card selected - don't clear selection when blocked by RUSH
-                                // Could add specific visual feedback here
-                            } else {
-
-                                // Check if we have valid attacker
-                                if (actualAttackerIndex < 0 || !attackerCard) {
-                                    console.log("UI: Attack blocked - invalid attacker");
-                                    setDragState(null);
-                                    dragStateRef.current = null;
-                                    setHoveredTarget(null);
-                                    return;
-                                }
-
-                                // CRITICAL: Block attack while pendingEffects are being processed
-                                // This ensures spell effects (like SET_MAX_HP) resolve before attacks
-                                const currentState = gameStateRef.current;
-                                if (currentState.pendingEffects && currentState.pendingEffects.length > 0) {
-                                    console.log("UI: Attack blocked - pendingEffects still processing");
-                                    return;
-                                }
-
-                                // Get instanceIds for accurate visual effect positioning
-                                const targetInstanceId = currentHover.instanceId;
-                                const attackerInstanceId = currentDrag.sourceInstanceId;
-
-                                // Get defender card for counter-attack
-                                const defender = !targetIsLeader && targetIndex >= 0 ? opponent.board[targetIndex] : null;
-
-                                // Capture attack parameters IMMEDIATELY before any async operations
-                                // instanceId を含めることで、オンライン対戦時のインデックスズレを防止
-                                const attackParams = {
-                                    attackerIndex: actualAttackerIndex,
-                                    targetIndex: targetIsLeader ? -1 : targetIndex,
-                                    targetIsLeader: targetIsLeader,
-                                    attackerInstanceId: attackerInstanceId,
-                                    targetInstanceId: targetIsLeader ? undefined : targetInstanceId
-                                };
-
-                                // CRITICAL FIX: Dispatch attack IMMEDIATELY to prevent race conditions
-                                // The engine will process the damage, and we show animations concurrently
-                                // This ensures the attack ALWAYS happens if the user initiated it
-                                dispatchAndSend({
-                                    type: 'ATTACK',
-                                    playerId: currentPlayerId,
-                                    payload: attackParams
-                                });
-
-                                // 攻撃の演出（溜め → 突っ込み → 止め → 閃光）。画面の揺れは当たりの瞬間に、ダメージ量に応じて出る
-                                // 反撃する相手なら、反撃も同じ流れで短く出す
-                                presentAttack({
-                                    attackerPid: currentPlayerId,
-                                    attackerInstanceId,
-                                    attackerIndex: actualAttackerIndex,
-                                    targetIsLeader,
-                                    targetIndex,
-                                    targetInstanceId,
-                                    effectType: attackerCard ? attackFxOf(attackerCard) : undefined,
-                                    power: attackerCard?.currentAttack || 0,
-                                    counterEffectType: !targetIsLeader && defender && (defender.currentAttack || 0) > 0 ? attackFxOf(defender) : null,
-                                });
-                            }
-                        }
-                    } else {
-                        // If released without selecting a target, keep card selected
-                        // User can click elsewhere to deselect if needed
+                    // 攻撃できない相手で離した時は、選んだまま何もしない
+                    if (currentHover?.playerId === opponentPlayerId && currentDrag.sourceInstanceId) {
+                        inputRef.current!.attack(currentDrag.sourceInstanceId, currentHover.type === 'LEADER' ? null : currentHover.instanceId);
                     }
                 }
                 // Evolve Logic
@@ -9414,6 +9332,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 // 対象選びをやめたカードはまだ出していないので、もう一度出せるように記録を消す
                 lastPlayedInstanceIdRef.current = null;
             }
+            clearReservations(); // やめたら、その先の予約も続けない
             setTargetingState(null);
             return;
         }
@@ -9790,13 +9709,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // --- Use Button Handler ---
     const handleUseButtonClick = () => {
         if (isSpectator) return; // 観戦者は操作しない
-        if (!selectedCard || selectedCard.owner !== 'PLAYER' || isAwaitingEcho()) return;
-
-        // CRITICAL: Block if card play is in progress
-        if (cardPlayLockRef.current) {
-            console.warn('[handleUseButtonClick] Card play in progress, ignoring');
-            return;
-        }
+        if (!selectedCard || selectedCard.owner !== 'PLAYER') return;
 
         // 同じカードを何枚か持つ時に別の 1 枚を使わないよう、個体（instanceId）で探す
         const selectedInstanceId = selectedCard.card.instanceId;
@@ -9811,6 +9724,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         const startX = window.innerWidth / 2;
         const startY = window.innerHeight - (200 * scale / 2); // Bottom of hand area
 
+        const input = inputRef.current!;
+        if (input.mustReserve(true)) {
+            if (selectedInstanceId) input.reserve({ kind: 'PLAY', cardId: selectedInstanceId, x: startX, y: startY });
+            return;
+        }
         handlePlayCard(cardIndex, startX, startY);
         // Don't collapse hand - only collapse on background click
         setSelectedCard(null);
@@ -10044,10 +9962,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // 盤面のカードを選んで出る進化・超進化のボタン（PC とスマホで同じ。効果に対象が要れば対象選びに入る）
     const handleSelectedEvolveButton = (useSep: boolean) => {
+        const cardId = selectedCard?.card?.instanceId;
+        if (!cardId) return;
+        if (inputRef.current!.mustReserve()) inputRef.current!.reserve({ kind: 'EVOLVE', cardId, useSep });
+        else startEvolve(cardId, useSep);
+    };
+    const startEvolve = (selectedInstanceId: string, useSep: boolean) => {
         const liveState = gameStateRef.current;
         if (!canStartEvolveInteraction(useSep, liveState)) return;
-        const selectedInstanceId = selectedCard?.card?.instanceId;
-        if (!selectedInstanceId) return;
         const livePlayer = liveState.players[currentPlayerId];
         const boardIndex = livePlayer.board.findIndex(c => c && (c as any).instanceId === selectedInstanceId);
         const visualIndex = livePlayer.board.slice(0, boardIndex + 1).filter(c => c).length - 1;
@@ -10117,9 +10039,168 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         handleEvolveWithAnimation(visualIndex >= 0 ? visualIndex : boardIndex, useSep, undefined, selectedInstanceId);
     };
 
+    // ===== 先行入力（予約）: 演出や効果の途中でした操作を列に入れ、動けるようになったら順に行う =====
+    const flying = (): InFlight => {
+        const waiting = isAwaitingEcho() || guestQueueRef.current.length > 0;
+        const board = gameStateRef.current.players[currentPlayerId].board;
+        return {
+            evolving: evolveAnimationRef.current?.card.instanceId,
+            played: [
+                playingCardAnimRef.current?.own ? playingCardAnimRef.current.card.instanceId : undefined,
+                awaitingEchoRef.current?.playInstanceId,
+                ...guestQueueRef.current.map(entry => entry.action.type === 'PLAY_CARD' ? entry.action.payload.instanceId : undefined),
+            ].filter((id): id is string => !!id),
+            attacked: waiting ? board.flatMap(c => c && sentAttacksRef.current.get(c.instanceId) === (c.attacksMade || 0) ? [c.instanceId] : []) : [],
+        };
+    };
+    const isBusy = () => (gameStateRef.current.pendingEffects?.length ?? 0) > 0 || isAwaitingEcho() || cardPlayLockRef.current
+        || !!playingCardAnimRef.current || !!evolveAnimationRef.current || !!pendingEvolveRef.current;
+    const mustReserve = (hand = false) => reservationsRef.current.length > 0 || isBusy() || (hand && animatingCardsRef.current.length > 0);
+    const canReserve = () => {
+        const state = gameStateRef.current;
+        return !isSpectator && !state.winnerId && state.activePlayerId === currentPlayerId && !isEndingTurnRef.current
+            && !targetingState && !playChoice && !evolveChoice;
+    };
+    const canReserveEvolve = (useSep: boolean) => {
+        const state = gameStateRef.current, me = state.players[currentPlayerId], first = currentPlayerId === state.firstPlayerId;
+        return canReserve() && !evolveAnimationRef.current && !pendingEvolveRef.current && !isAwaitingEcho()
+            && (useSep ? canSuperEvolve(me, state.turnCount, first) : canEvolve(me, state.turnCount, first));
+    };
+    const reserve = (next: Reservation) => {
+        const state = gameStateRef.current, me = state.players[currentPlayerId], queue = reservationsRef.current, now = flying();
+        const onBoard = next.kind === 'ATTACK' || next.kind === 'EVOLVE' ? me.board.find(c => c?.instanceId === next.cardId) : undefined;
+        const inHand = next.kind === 'PLAY' ? me.hand.find(c => c.instanceId === next.cardId) : undefined;
+        const ok = canReserve() && (next.kind === 'END_TURN'
+            || (next.kind === 'ATTACK' && !!onBoard && canReserveAttack(state, currentPlayerId, onBoard, next.targetId, queue, now))
+            || (next.kind === 'EVOLVE' && !!onBoard && !onBoard.hasEvolved && canReserveEvolve(next.useSep))
+            || (next.kind === 'PLAY' && !!inHand && canReservePlay(state, currentPlayerId, inHand, queue.filter(r => r.kind !== 'PLAY' || r.cardId !== next.cardId), now)));
+        if (!ok) { playSE('cancel'); return; }
+        setReservations(addReservation(queue, next, state, currentPlayerId, now));
+        sfx('card_pick', 0.6);
+    };
+    const performAttack = (attackerId: string, targetId: string | null | undefined): boolean => {
+        const state = gameStateRef.current;
+        if (targetId === undefined) return false;
+        const targetIsLeader = targetId === null;
+        const attackerIndex = state.players[currentPlayerId].board.findIndex(c => c?.instanceId === attackerId);
+        const targetIndex = targetIsLeader ? -1 : state.players[opponentPlayerId].board.findIndex(c => c?.instanceId === targetId);
+        const attacker = state.players[currentPlayerId].board[attackerIndex];
+        if (isSpectator || state.winnerId || state.activePlayerId !== currentPlayerId || !canFollowerAttackTarget(state, currentPlayerId, attacker, targetIsLeader, targetIndex)) return false;
+        const defender = targetIsLeader ? null : state.players[opponentPlayerId].board[targetIndex];
+        sentAttacksRef.current.set(attackerId, attacker!.attacksMade || 0);
+        // instanceId を含めることで、オンライン対戦時のインデックスズレを防止
+        dispatchAndSend({
+            type: 'ATTACK',
+            playerId: currentPlayerId,
+            payload: { attackerIndex, targetIndex, targetIsLeader, attackerInstanceId: attackerId, targetInstanceId: targetId ?? undefined }
+        });
+        // 攻撃の演出（溜め → 突っ込み → 止め → 閃光）。画面の揺れは当たりの瞬間に、ダメージ量に応じて出る
+        // 反撃する相手なら、反撃も同じ流れで短く出す
+        presentAttack({
+            attackerPid: currentPlayerId,
+            attackerInstanceId: attackerId,
+            attackerIndex,
+            targetIsLeader,
+            targetIndex,
+            targetInstanceId: targetId ?? undefined,
+            effectType: attackFxOf(attacker!),
+            power: attacker!.currentAttack || 0,
+            counterEffectType: defender && (defender.currentAttack || 0) > 0 ? attackFxOf(defender) : null,
+        });
+        return true;
+    };
+    /** 予約を 1 つ行う。できない時は何もせず false */
+    const perform = (next: Reservation): boolean => {
+        const state = gameStateRef.current;
+        switch (next.kind) {
+            case 'ATTACK': return performAttack(next.cardId, next.targetId);
+            case 'EVOLVE': {
+                const card = state.players[currentPlayerId].board.find(c => c?.instanceId === next.cardId);
+                if (!card || card.hasEvolved || !canStartEvolveInteraction(next.useSep, state)) return false;
+                startEvolve(next.cardId, next.useSep);
+                return true;
+            }
+            case 'PLAY': {
+                const index = playerRef.current.hand.findIndex(c => c.instanceId === next.cardId);
+                if (index < 0 || !canStartHandPlay(state, playerRef.current.hand[index])) return false;
+                handlePlayCard(index, next.x, next.y);
+                setSelectedCard(null);
+                return true;
+            }
+            case 'END_TURN': void handleEndTurn(); return true;
+        }
+    };
+    const runReservations = () => {
+        const [next, ...rest] = reservationsRef.current, clock = reserveClock.current, now = performance.now();
+        if (!next) return;
+        // 動ける状態が少し続いてから行う（前の操作の結果が画面に届く前に進めない）
+        if (!canReserve() || isBusy() || (next.kind === 'PLAY' && animatingCardsRef.current.length > 0)) { clock.idle = clock.fail = 0; return; }
+        clock.idle ||= now;
+        if (now - clock.idle < 120 || now - clock.last < 380) return;
+        if (perform(next)) {
+            setReservations(rest);
+            clock.last = now;
+            clock.idle = clock.fail = 0;
+            return;
+        }
+        // 先の動きで成り立たなくなった時は、残りもやめる（知らないうちに番が終わらないように）
+        clock.fail ||= now;
+        if (now - clock.fail > 600) { clock.fail = 0; clearReservations(); playSE('cancel'); }
+    };
+    inputRef.current = {
+        mustReserve, canReserve, canReserveEvolve, flying, reserve, attack: performAttack, run: runReservations,
+        drop: (drag, hover) => {
+            const cardId = drag.sourceInstanceId;
+            const tapped = Math.hypot(drag.startX - drag.currentX, drag.startY - drag.currentY) <= (drag.sourceType === 'HAND' ? 30 : CARD_HEIGHT * scale / 2);
+            if (drag.sourceType === 'EVOLVE') {
+                if (hover?.type === 'FOLLOWER' && hover.playerId === currentPlayerId && hover.instanceId) reserve({ kind: 'EVOLVE', cardId: hover.instanceId, useSep: !!drag.useSep });
+            } else if (!cardId) {
+                return;
+            } else if (drag.sourceType === 'BOARD' && hover?.playerId === opponentPlayerId) {
+                reserve({ kind: 'ATTACK', cardId, targetId: hover.type === 'LEADER' ? null : hover.instanceId ?? '' });
+            } else if (tapped) {
+                const left = dropReservations(reservationsRef.current, cardId);
+                if (left.length < reservationsRef.current.length) { setReservations(left); sfx('card_return', 0.5); }
+            } else if (drag.sourceType === 'HAND' && drag.currentY < window.innerHeight - 200 * scale) {
+                reserve({ kind: 'PLAY', cardId, x: drag.startX, y: drag.startY });
+            }
+        },
+    };
+    const hasReservations = reservations.length > 0;
+    useEffect(() => {
+        if (!hasReservations) return;
+        reserveClock.current.idle = reserveClock.current.fail = 0;
+        const timer = setInterval(() => inputRef.current?.run(), 50);
+        return () => clearInterval(timer);
+    }, [hasReservations]);
+
+    // ターン終了のボタン。予約している時にもう一度押すと取り消す
+    const commitEndTurn = () => {
+        setEndTurnAsk(null);
+        if (!canReserve() && !targetingState) return;
+        playSE('sisiodosi.mp3', 0.6);
+        const rect = endTurnButtonRef.current?.getBoundingClientRect();
+        if (rect) triggerEndTurnEffect(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        if (reservationsRef.current.length) reserve({ kind: 'END_TURN' });
+        else void handleEndTurn();
+    };
+    const pressEndTurn = () => {
+        const queue = reservationsRef.current;
+        if (queue.some(r => r.kind === 'END_TURN')) {
+            setReservations(queue.filter(r => r.kind !== 'END_TURN'));
+            sfx('card_return', 0.5);
+            return;
+        }
+        const left = leftToDo(gameStateRef.current, currentPlayerId, queue, flying());
+        if (readConfirmEndTurn() && (left.attack || left.play)) setEndTurnAsk(left);
+        else commitEndTurn();
+    };
+
     // タイムアップ時のハンドラ（パーティクルエフェクト＋SE＋ターン終了）
     const handleTimerTimeUp = useCallback(() => {
         if (isSpectator) return; // 観戦者は操作しない
+        clearReservations();
+        setEndTurnAsk(null);
         void handleEndTurn();
         // SE再生
         playSE('sisiodosi.mp3', 0.6);
@@ -10167,8 +10248,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const isSuperEvolveUnlocked = playerOwnTurnCount >= playerSuperEvolveThreshold;
 
     // Check if evolution is currently usable (on player's turn with remaining evolves and no busy animations/effects)
-    const evolveBusy = (gameState.pendingEffects?.length ?? 0) > 0 || !!playingCardAnim || !!evolveAnimation || !!echoPending || isEndingTurn;
-    const isEndTurnDisabled = isSpectator || gameState.activePlayerId !== currentPlayerId || isEndingTurn || !!evolveAnimation || !!playingCardAnim;
+    // 演出・効果の間は予約になるので、押せるまま（進化の途中と、返事待ちで使えるか分からない間だけ止める）
+    const evolveBusy = !!evolveAnimation || !!echoPending || isEndingTurn || reservations.some(r => r.kind === 'EVOLVE');
+    const isEndTurnDisabled = isSpectator || gameState.activePlayerId !== currentPlayerId || isEndingTurn;
     const canEvolveUI = !evolveBusy && gameState.activePlayerId === currentPlayerId && !!player && canEvolve(player, gameState.turnCount, isPlayerFirstPlayer);
     // Use canSuperEvolve() directly to ensure UI state matches the actual check in handleEvolveMouseDown/handleSelectedEvolveButton
     const canSuperEvolveUI = !evolveBusy && gameState.activePlayerId === currentPlayerId && !!player && canSuperEvolve(player, gameState.turnCount, isPlayerFirstPlayer);
@@ -10354,7 +10436,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             }}>同期し直しました</div>}
             {playChoice && choiceCard && gameState.activePlayerId === currentPlayerId && !gameState.winnerId && (
                 <PlayChoice card={choiceCard} occupied={player.board.filter(Boolean).length}
-                    cancel={() => setPlayChoice(null)}
+                    cancel={() => { clearReservations(); setPlayChoice(null); }}
                     choose={choice => {
                         setPlayChoice(null);
                         const index = playerRef.current.hand.findIndex(card => card.instanceId === playChoice.id);
@@ -10364,7 +10446,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             )}
             {evolveChoice && evolveChoiceCard && gameState.activePlayerId === currentPlayerId && !gameState.winnerId && (
                 <PlayChoice card={evolveChoiceCard} choices={evolveChoiceCard.superEvolveChoices} occupied={player.board.filter(Boolean).length}
-                    cancel={() => setEvolveChoice(null)}
+                    cancel={() => { clearReservations(); setEvolveChoice(null); }}
                     choose={choice => {
                         setEvolveChoice(null);
                         const { instanceId, targetId, targetIds } = evolveChoice;
@@ -10550,6 +10632,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         })()}
                     </div>
                 )}
+
+                {endTurnAsk && <EndTurnConfirm {...endTurnAsk} onEnd={commitEndTurn} onClose={() => setEndTurnAsk(null)} />}
 
                 {/* --- Help Modal --- */}
                 {showHelp && <BattleHelp onClose={() => setShowHelp(false)} />}
@@ -11235,6 +11319,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         } as React.CSSProperties}
                                         >
                                         {c && <MultiPickBadge n={((targetingState?.multi?.picked.indexOf(c.instanceId!) ?? -1) + 1) || ((targetingState?.pickedIds?.indexOf(c.instanceId!) ?? -1) + 1)} scale={scale} />}
+                                        {c && <ReservedBadge queue={reservations} cardId={c.instanceId} scale={scale} />}
                                         {/* Card wrapper for attack rotation - 3D flip structure with sleeve */}
                                         <div style={{ width: '100%', height: '100%', perspective: '800px' }}>
                                             <div
@@ -11389,6 +11474,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 buttonSize={160}
                                 timerDuration={gameState.turnCount >= (isFirstPlayer ? 7 : 6) ? 90 : gameState.turnCount >= (isFirstPlayer ? 5 : 4) ? 75 : 60}
                                 isEndingTurn={isEndingTurn}
+                                isReserved={reservations.some(r => r.kind === 'END_TURN')}
                                 isPressed={isEndTurnPressed}
                                 isDisabled={isEndTurnDisabled}
                                 isLightMode={isLightMode}
@@ -11403,10 +11489,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     e.stopPropagation();
                                     if (isEndTurnPressed && !isEndTurnDisabled) {
                                         setIsEndTurnPressed(false);
-                                        playSE('sisiodosi.mp3', 0.6);
-                                        const rect = e.currentTarget.getBoundingClientRect();
-                                        triggerEndTurnEffect(rect.left + rect.width / 2, rect.top + rect.height / 2);
-                                        handleEndTurn();
+                                        pressEndTurn();
                                     }
                                 }}
                                 onButtonMouseLeave={() => {
@@ -12105,6 +12188,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     }}
                                     onClick={(e) => e.stopPropagation()}
                                 >
+                                    <ReservedBadge queue={reservations} cardId={c.instanceId} scale={scale} />
                                     {isHiddenCard ? (
                                         <img src={mySleeveImg} alt="" draggable={false} style={{
                                             width: '100%', height: '100%', objectFit: 'cover', display: 'block',
@@ -12783,6 +12867,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         width={CARD_WIDTH * scale}
                         height={CARD_HEIGHT * scale}
                         light={isLightMode}
+                        passThrough={playingCardAnim.own}
                         face={<Card card={playingCardAnim.card} isOnBoard={true} suppressPassives={true} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale } as React.CSSProperties} />}
                         back={<img src={playingCardAnim.own ? mySleeveImg : rivalSleeveImg} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 }} />}
                         onBurst={before => { const tier = before ? 2 : ENTRANCE_SHAKE[entrance]; if (tier) triggerShake(tier); }}
@@ -12805,7 +12890,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             position: 'absolute',
                             inset: 0,
                             zIndex: 9999,
-                            pointerEvents: 'auto',
+                            pointerEvents: playingCardAnim.own ? 'none' : 'auto', // 自分のカードの間は、次の操作を予約できる
                             background: 'rgba(0,0,0,0.5)',
                             perspective: '1200px' // Perspective on parent container
                         }}>

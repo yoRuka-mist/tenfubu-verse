@@ -25,7 +25,7 @@ export function useScreenFx({ theme, land, second, height, light, drawFrom = 0, 
 
     React.useEffect(() => {
         const box = root.current!.getBoundingClientRect();
-        const { end } = ENTRANCE_TIME[theme];
+        const end = ENTRANCE_TIME[theme].rest ?? ENTRANCE_TIME[theme].end;
         const canDraw = warmEntranceFx(theme);
         // 画面いっぱいなので、画素の数に上限を置く。コマ落ちする端末では途中で粗くする
         const limit = light ? 500_000 : 1_300_000;

@@ -18,6 +18,8 @@ interface Props {
     onBurst: (before?: boolean) => void;
     /** 演出が晴れて、カードが見え始めた時（セリフ） */
     onReveal: () => void;
+    /** 押した所の下にある物も、そのまま操作できるようにする（自分のカード。飛ばしながら次の操作ができる） */
+    passThrough?: boolean;
     /** 終わり（ここで場に出す）。押して飛ばした時は skipped */
     onDone: (skipped: boolean) => void;
 }
@@ -25,6 +27,8 @@ interface Props {
 /** 手札から手前へ回りながら来て、ほどけて消える時間 */
 const FLY_MS = 300;
 const VANISH_MS = 240;
+/** 手前に来た時の大きさ。この大きさで描いておき、縮めて使う（小さく描いて伸ばすと粗く見える）。Card.css の entranceFly と組 */
+const FLY_ZOOM = 2.5;
 /** 出した時の指やマウスが、そのまま「飛ばす」にならないように待つ時間 */
 const SKIP_AFTER_MS = 350;
 
@@ -44,6 +48,8 @@ export const EntranceFx: React.FC<Props> = props => {
         done.current.end = true;
         props.onDone(skipped);
     };
+    const skip = React.useRef(finish);
+    skip.current = finish;
     const { root, back: backCanvas, front: frontCanvas, startedAt } = useScreenFx({
         theme, land, height, light, drawFrom: FLY_MS * 0.5,
         onFrame: (ms, canDraw) => {
@@ -62,21 +68,27 @@ export const EntranceFx: React.FC<Props> = props => {
         onEnd: () => finish(false),
     });
 
+    React.useEffect(() => {
+        const press = () => { if (performance.now() - startedAt.current > SKIP_AFTER_MS) skip.current(true); };
+        window.addEventListener('pointerdown', press, true);
+        return () => window.removeEventListener('pointerdown', press, true);
+    }, [startedAt]);
+
     return (
-        <div ref={root} data-entrance={theme} onPointerDown={() => { if (performance.now() - startedAt.current > SKIP_AFTER_MS) finish(true); }}
-            style={{ position: 'absolute', inset: 0, zIndex: 9999, pointerEvents: 'auto', overflow: 'hidden', perspective: '1200px', cursor: 'pointer' }}>
+        <div ref={root} data-entrance={theme}
+            style={{ position: 'absolute', inset: 0, zIndex: 9999, pointerEvents: props.passThrough ? 'none' : 'auto', overflow: 'hidden', perspective: '1200px', cursor: 'pointer' }}>
             {theme === 'YORUKA' && <div ref={gray} style={FX_LAYER} />}
             <canvas ref={backCanvas} aria-hidden style={FX_LAYER} />
             <div ref={card} style={{ position: 'absolute', left: land.x - width / 2, top: land.y - height / 2, width, height, opacity: 0, pointerEvents: 'none' }}>{face}</div>
             {theme === 'MASASAN' && <MoaiFx ref={moai} land={land} height={height} onLand={() => props.onBurst(true)}><canvas ref={frontCanvas} aria-hidden style={FX_LAYER} /></MoaiFx>}
             {theme !== 'MASASAN' && <canvas ref={frontCanvas} aria-hidden style={FX_LAYER} />}
             <div className="entrance-fly" style={{
-                left: near.x - width / 2, top: near.y - height / 2, width, height,
+                left: near.x - width * FLY_ZOOM / 2, top: near.y - height * FLY_ZOOM / 2, width: width * FLY_ZOOM, height: height * FLY_ZOOM,
                 '--sx': `${start.x - near.x}px`, '--sy': `${start.y - near.y}px`,
                 animation: `entranceFly ${FLY_MS}ms linear both, entranceNear ${ENTRANCE_DISSOLVE_MS - FLY_MS}ms ${FLY_MS}ms ease-out forwards, entranceVanish ${VANISH_MS}ms ${ENTRANCE_DISSOLVE_MS}ms ease-in forwards`,
             } as React.CSSProperties}>
-                <div className="entrance-face">{face}</div>
-                <div className="entrance-face entrance-back">{back}</div>
+                <div className="entrance-face"><div style={{ zoom: FLY_ZOOM, width, height }}>{face}</div></div>
+                <div className="entrance-face entrance-back"><div style={{ zoom: FLY_ZOOM, width, height }}>{back}</div></div>
             </div>
         </div>
     );

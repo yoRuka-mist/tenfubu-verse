@@ -51,6 +51,8 @@ interface TurnTimerProps {
     // 東洋風魔法陣ボタン描画モード（指定時はボタンとタイマーを一体描画）
     variant?: 'ring' | 'magic-circle';
     isEndingTurn?: boolean;
+    /** ターン終了を予約している（先の予約が済んだら終わる） */
+    isReserved?: boolean;
     isPressed?: boolean;
     isDisabled?: boolean;
     isLightMode?: boolean;
@@ -74,6 +76,7 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
     timerDuration = 60,
     variant = 'ring',
     isEndingTurn = false,
+    isReserved = false,
     isPressed = false,
     isDisabled = true,
     isLightMode = false,
@@ -333,7 +336,7 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
         const rootClass = [
             'g-turn-circle',
             !isMyTurn && !isEndingTurn ? 'is-off' : '',
-            isEndingTurn ? 'is-busy' : '',
+            isEndingTurn ? 'is-busy' : isReserved ? 'is-reserved' : '',
             isPressed && !isDisabled ? 'is-pressed' : '',
             isCircleUrgent ? 'is-urgent' : '',
             isCircleShake ? 'is-urgent-shake' : '',
@@ -383,6 +386,11 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
                         </g>
                         {isEndingTurn ? (
                             <text className="g-turn-label" x="125" y="134">処理中...</text>
+                        ) : isMyTurn && isReserved ? (
+                            <>
+                                <text className="g-turn-label" x="125" y="116">終了</text>
+                                <text className="g-turn-label" x="125" y="154">予約中</text>
+                            </>
                         ) : isMyTurn ? (
                             <>
                                 <text className="g-turn-label" x="125" y="116">ターン</text>
@@ -399,7 +407,7 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({
                 <button
                     ref={buttonRef}
                     type="button"
-                    aria-label={isEndingTurn ? '処理中' : isMyTurn ? 'ターン終了' : '相手のターン'}
+                    aria-label={isEndingTurn ? '処理中' : isMyTurn ? isReserved ? 'ターン終了の予約を取り消す' : 'ターン終了' : '相手のターン'}
                     disabled={isDisabled}
                     onMouseDown={onButtonMouseDown}
                     onMouseUp={onButtonMouseUp}

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { AudioSettings, ClassType } from '../core/types';
 import { AudioSettingRows } from '../ui/AudioSettingRows';
+import { ConfirmEndTurnRow } from '../ui/ConfirmEndTurnRow';
 import { BattleOverlay, useLeave } from '../ui/BattleOverlay';
 import { CLASS_INFO, leaderFace } from '../ui/classInfo';
 import { Icon } from '../ui/Icon';
@@ -33,8 +34,9 @@ export const BattleMenu: React.FC<{
         <BattleOverlay leaving={menu.leaving} onDismiss={asking ? ask.close : menu.close} zIndex={4000}>
             <section className={`bm v-panel gem v-rise${out}`} role="dialog" aria-modal="true" aria-label="メニュー">
                 <div className="v-setbox set">
-                    <h2 className="t">サウンド</h2>
+                    <h2 className="t">設定</h2>
                     <AudioSettingRows settings={audioSettings} onChange={onAudioSettingsChange} />
+                    <ConfirmEndTurnRow />
                 </div>
                 <div className="side">
                     <div className="bm-vs">

@@ -480,21 +480,22 @@
     .card-divine-mote { display: none; }
 }
 
-/* ---- 切り札の登場演出: 手札から回りながら手前へ来て、ほどけて消える（EntranceFx.tsx） ---- */
+/* ---- 切り札の登場演出: 手札から回りながら手前へ来て、ほどけて消える（EntranceFx.tsx） ----
+   動く物は描いた時の大きさのまま引き伸ばされるので、一番大きい姿（FLY_ZOOM 倍）で描いて、縮めて使う */
 .entrance-fly { position: absolute; transform-style: preserve-3d; pointer-events: none; will-change: transform, opacity, filter; }
 .entrance-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 12px; box-shadow: 0 0 50px rgba(255, 225, 150, 0.7); }
 .entrance-back { transform: rotateY(180deg) translateZ(1px); overflow: hidden; }
 @keyframes entranceFly {
-    0% { transform: translate(var(--sx), var(--sy)) scale(1) rotateY(0deg); }
-    50% { transform: translate(calc(var(--sx) * 0.38), calc(var(--sy) * 0.38)) scale(1.65) rotateY(180deg); }
-    100% { transform: translate(0, 0) scale(2.2) rotateY(360deg); }
+    0% { transform: translate(var(--sx), var(--sy)) scale(0.4) rotateY(0deg); }
+    50% { transform: translate(calc(var(--sx) * 0.38), calc(var(--sy) * 0.38)) scale(0.66) rotateY(180deg); }
+    100% { transform: translate(0, 0) scale(0.88) rotateY(360deg); }
 }
 @keyframes entranceNear {
-    from { transform: scale(2.2) rotateY(360deg); }
-    to { transform: scale(2.5) rotateY(360deg); }
+    from { transform: scale(0.88) rotateY(360deg); }
+    to { transform: scale(1) rotateY(360deg); }
 }
 @keyframes entranceVanish {
-    from { transform: scale(2.5) rotateY(360deg); opacity: 1; filter: brightness(1) blur(0); }
+    from { transform: scale(1) rotateY(360deg); opacity: 1; filter: brightness(1) blur(0); }
     35% { opacity: 0.85; filter: brightness(1.8) blur(2px); }
-    to { transform: scale(2.9) rotateY(360deg); opacity: 0; filter: brightness(2.6) blur(14px); }
+    to { transform: scale(1.16) rotateY(360deg); opacity: 0; filter: brightness(2.6) blur(14px); }
 }

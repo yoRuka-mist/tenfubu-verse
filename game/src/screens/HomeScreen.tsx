@@ -328,6 +328,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         <Nameplate name={playerLabel} cls={activeClass} banner={look?.banner} icon={look?.icon}><span className="rk">{rankName} <b>{rating}</b></span></Nameplate>
                     </button>
                     <div className="v-topright">
+                        <button type="button" className={`v-btn v-bgm-btn${audioSettings.bgmEnabled ? '' : ' mute'}`} aria-pressed={audioSettings.bgmEnabled}
+                            aria-label={audioSettings.bgmEnabled ? 'BGM をオフにする' : 'BGM をオンにする'}
+                            onClick={() => onAudioSettingsChange({ bgmEnabled: !audioSettings.bgmEnabled })}>
+                            <span className="nt" aria-hidden="true">♪</span><i aria-hidden="true" />
+                        </button>
                         <button
                             ref={noticeBtnRef}
                             type="button"

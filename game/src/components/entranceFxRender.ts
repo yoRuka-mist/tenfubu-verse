@@ -49,9 +49,9 @@ export const seaScale = (ms: number): number => {
 export const CUT_SPLIT_MS: Readonly<Record<CutTheme, number>> = { DARK_CUT: 700, SPACE_CUT: 1100 };
 /** 闇の一太刀の傾き（右へ行くほど上がる。ラジアン）。割れるカードの切り口も同じ向き */
 export const CUT_ANGLE = 0.48;
-/** カードごとの時刻（出し始めからの ms）。burst = 山場, show = 演出の下にカードを置く（まだ隠れている）, clear = 晴れ始める, end = 終わり */
-export const ENTRANCE_TIME: Readonly<Record<ScreenFxTheme, { burst: number; show: number; clear: number; end: number }>> = {
-    SENKA: { burst: 1300, show: 1450, clear: 1880, end: 2420 },
+/** カードごとの時刻（出し始めからの ms）。burst = 山場, show = 演出の下にカードを置く（まだ隠れている）, clear = 晴れ始める, end = 終わり, rest = 晴れた後も残る飾りの終わり（盞華の家紋） */
+export const ENTRANCE_TIME: Readonly<Record<ScreenFxTheme, { burst: number; show: number; clear: number; end: number; rest?: number }>> = {
+    SENKA: { burst: 1300, show: 1450, clear: 1880, end: 2420, rest: 3170 },
     AJA: { burst: 1450, show: 1460, clear: 1600, end: 2450 },
     GOD_AJA: { burst: 1450, show: 1460, clear: 1600, end: 2500 },
     YORUKA: { burst: 1300, show: 2080, clear: 2120, end: 2680 },
@@ -174,11 +174,37 @@ void main() {
   vec3 c = tint * dark * (1.0 - max(col.r, max(col.g, col.b))) + col;
   float al = clamp(max(dark, max(c.r, max(c.g, c.b))), 0.0, 1.0);
   gl_FragColor = vec4(min(c, vec3(al)), al);
+#ifdef OVER
+  vec4 top_ = OVER(p); gl_FragColor = top_ + gl_FragColor * (1.0 - top_.a);
+#endif
 }`;
 
 const PAINT: Record<ScreenFxTheme, string> = {
     // 盞華: 夕焼けに紅葉が舞い、カードの場所から大きな火柱が上がる。火柱が消えるとカードがある
     SENKA: `
+#define OVER crest
+uniform sampler2D uCrest;   // 天下布舞の家紋。R くっきり G 少しぼかし B 大きくぼかし
+// 火柱が引くと、カードの上にうっすら家紋が浮かぶ。広がりながらぼけて薄くなり、紙が燃えるように縁から焼けて消える
+vec4 crest(vec2 p) {
+  float t = uT - CLR - 0.12, L = 1.16; if (uFront < 0.5 || t < 0.0 || t > L) return vec4(0.0);
+  float k = smoothstep(0.26, L, t), grow = k * (1.6 - 0.6 * k), R = 0.46 + 0.03 * smoothstep(0.0, 0.3, t) + 1.65 * grow;
+  vec2 q = p / R, uv = q * 0.3516 + 0.5; if (abs(uv.x - 0.5) > 0.5 || abs(uv.y - 0.5) > 0.5) return vec4(0.0);
+  vec3 m = texture2D(uCrest, uv).rgb; float soft = smoothstep(0.15, 0.95, k), shape = soft < 0.5 ? mix(m.r, m.g, soft * 2.0) : mix(m.g, m.b, soft * 2.0 - 1.0);
+  // 焼けていく順番。左下の縁から火が付き、むらのある線で進む
+  float n = fbm(q * 2.6 + uSeed) * 0.55 + fbm(q * 8.0 + 3.0) * 0.20 + 0.30 * length(q - vec2(-0.62, -0.70)) - 0.04 * sin(uT * 30.0) * noise(q * 14.0);
+  float left = n - mix(0.10, 1.12, smoothstep(0.44, 0.98 * L, t)), keep = smoothstep(0.0, 0.022, left);
+  float fire = exp(-abs(left) * 34.0), glow = exp(-abs(left) * 9.0), burnt = smoothstep(0.17, 0.03, left) * keep, on = smoothstep(0.44, 0.60, t);
+  float a = shape * keep * smoothstep(0.0, 0.24, t) * mix(0.50, 0.34, k) * (0.80 + 0.35 * fbm(q * 1.7 + vec2(0.0, -uT * 0.9)));
+  vec3 c = mix(mix(vec3(1.0, 0.94, 0.78), vec3(1.0, 0.74, 0.38), fbm(q * 2.2 + 5.0)), vec3(0.16, 0.05, 0.02), burnt * on);
+  float shade = m.b * keep * smoothstep(0.0, 0.24, t) * 0.30 * (1.0 - 0.7 * k);   // 明るい絵の上でも読めるように、下に淡い影
+  vec3 lit = (vec3(1.0, 0.72, 0.30) * fire * 1.15 + vec3(1.0, 0.26, 0.03) * glow * 0.60) * max(shape, m.g * 0.8) * on * (1.0 - smoothstep(0.90 * L, L, t));
+  lit += vec3(1.0, 0.62, 0.22) * max(m.g - m.r * 0.7, 0.0) * keep * smoothstep(0.0, 0.24, t) * 0.55 * (1.0 - k);   // ふちの淡い光
+  // 焼けた所から舞う火の粉
+  vec2 sp = q * 13.0 + vec2(sin(uT * 3.0 + q.y * 5.0) * 0.5, -uT * 3.5), id = floor(sp); float h = hash(id + 9.0), behind = smoothstep(0.02, -0.06, left) * smoothstep(-0.42, -0.06, left);
+  lit += vec3(1.0, 0.48, 0.12) * smoothstep(0.05 + 0.13 * hash(id + 2.0), 0.01, length(fract(sp) - 0.5 - 0.72 * (vec2(hash(id + 6.0), hash(id + 4.0)) - 0.5))) * step(0.62, h) * behind * m.b * on * 1.6;
+  float al = a + shade * (1.0 - a); lit = 1.0 - exp(-lit);
+  return vec4(min(c * a + lit, vec3(1.0)), clamp(max(al, max(lit.r, max(lit.g, lit.b))), 0.0, 1.0));
+}
 const vec3 C0 = vec3(0.30, 0.02, 0.0), C1 = vec3(0.92, 0.13, 0.02), C2 = vec3(1.0, 0.50, 0.07), C3 = vec3(1.0, 0.93, 0.66);
 // 手前へ噴き上がる火柱を真上から見る。x = 熱さ, y = 体（不透明さ）。炎は中心から外（手前）へ流れる
 vec2 pillar(vec2 p, float u, float wide, float seed) {
@@ -825,8 +851,8 @@ interface Gear {
     mote: WebGLProgram;
     quadBuf: WebGLBuffer;
     moteBuf: WebGLBuffer;
-    /** 爆発の連番の絵（読み終わるまでは透明） */
-    blast?: WebGLTexture;
+    /** シェーダーに渡す絵（読み終わるまでは透明） */
+    art: Partial<Record<ScreenFxTheme, WebGLTexture>>;
 }
 const MOTES = 520;
 let gear: Gear | null | undefined;
@@ -869,18 +895,24 @@ function openGear(): Gear | null {
     gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from({ length: MOTES * 4 }, rnd), gl.STATIC_DRAW);
     gl.enable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
-    gear = { canvas, gl, quads: {}, started: {}, mote: finishProgram(gl, startProgram(gl, MOTE_VS, MOTE_FS)), quadBuf, moteBuf };
+    gear = { canvas, gl, quads: {}, started: {}, art: {}, mote: finishProgram(gl, startProgram(gl, MOTE_VS, MOTE_FS)), quadBuf, moteBuf };
     return gear;
 }
 
 /** まささんの登場に使う絵 */
 export const MOAI_ART = { moai: 'fx/moai.webp', shards: 'fx/moai_shards.webp', blast: 'fx/blast.webp' };
+/** シェーダーに渡す絵と、一緒に読んでおく絵 */
+const FX_ART: Partial<Record<ScreenFxTheme, { file: string; uniform: string; also: string[] }>> = {
+    MASASAN: { file: MOAI_ART.blast, uniform: 'uBlast', also: [MOAI_ART.moai, MOAI_ART.shards] },
+    SENKA: { file: 'fx/crest.webp', uniform: 'uCrest', also: [] },
+};
 const artUrl = (file: string) => import.meta.env.BASE_URL + file;
 export const moaiUrl = artUrl;
 const held: HTMLImageElement[] = [];
-function loadBlast(mine: Gear): void {
-    if (mine.blast) return;
-    const { gl } = mine, texture = mine.blast = gl.createTexture()!;
+function loadArt(mine: Gear, theme: ScreenFxTheme): void {
+    const art = FX_ART[theme];
+    if (!art || mine.art[theme]) return;
+    const { gl } = mine, texture = mine.art[theme] = gl.createTexture()!;
     const put = (source?: HTMLImageElement) => {
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -889,11 +921,11 @@ function loadBlast(mine: Gear): void {
         for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
     };
     put();
-    for (const file of [MOAI_ART.blast, MOAI_ART.moai, MOAI_ART.shards]) {
+    for (const file of [art.file, ...art.also]) {
         const image = new Image();
         image.src = artUrl(file);
         held.push(image);
-        void image.decode().then(() => { if (file === MOAI_ART.blast && gear === mine) afterScreenFx(() => put(image)); }).catch(() => { /* 絵が読めない時は、光と粒だけで見せる */ });
+        void image.decode().then(() => { if (file === art.file && gear === mine) afterScreenFx(() => put(image)); }).catch(() => { /* 絵が読めない時は、光と粒だけで見せる */ });
     }
 }
 
@@ -908,7 +940,7 @@ export function prepareEntranceFx(theme: ScreenFxTheme): void {
     try {
         const mine = openGear();
         if (!mine || mine.quads[theme] || mine.started[theme]) return;
-        if (theme === 'MASASAN') loadBlast(mine);
+        loadArt(mine, theme);
         // ほかの演出を描いている間は始めない・仕上げない（引っかかる）
         if (busy()) { afterScreenFx(() => prepareEntranceFx(theme)); return; }
         const ext = mine.gl.getExtension('KHR_parallel_shader_compile');
@@ -928,7 +960,7 @@ export function warmEntranceFx(theme: ScreenFxTheme): boolean {
     try {
         openGear();
         if (!gear) return false;
-        if (theme === 'MASASAN') loadBlast(gear);
+        loadArt(gear, theme);
         if (!gear.quads[theme]) {
             gear.quads[theme] = finishProgram(gear.gl, gear.started[theme] ?? startProgram(gear.gl, QUAD_VS, quadSource(theme)));
             // 本当の準備は最初に描いた時に走る端末があるので、小さく 1 回描いておく
@@ -976,7 +1008,8 @@ export function drawEntrance(theme: ScreenFxTheme, back: HTMLCanvasElement, fron
             gl.uniform2f(u('uRes'), w, h);
             gl.uniform2f(u('uPos'), x, h - y);
             gl.uniform2f(u('uPos2'), second?.x ?? x, h - (second?.y ?? y));
-            if (theme === 'MASASAN' && prog !== mote && gear!.blast) { gl.bindTexture(gl.TEXTURE_2D, gear!.blast); gl.uniform1i(u('uBlast'), 0); }
+            const art = gear!.art[theme];
+            if (art && prog !== mote) { gl.bindTexture(gl.TEXTURE_2D, art); gl.uniform1i(u(FX_ART[theme]!.uniform), 0); }
             if (prog === mote) {
                 gl.uniform3fv(u('uShapes'), look.shapes);
                 gl.uniform3fv(u('uSizes'), look.sizes);

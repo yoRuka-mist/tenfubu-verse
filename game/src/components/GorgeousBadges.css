@@ -423,3 +423,11 @@
         opacity: 0.34;
     }
 }
+
+/* 予約（先行入力）の順番と、ターン終了の予約 */
+.reserved-badge { border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #06263a; font-weight: 900; line-height: 1;
+  background: radial-gradient(circle at 35% 28%, #f4feff, #7fe0ff 52%, #1f8fc4); border: 1.5px solid #eafcff; box-shadow: 0 0 10px rgba(90, 205, 255, .95), 0 2px 5px rgba(0, 0, 0, .6);
+  animation: reservedIn .26s cubic-bezier(.2, 1.5, .4, 1) both; }
+@keyframes reservedIn { from { transform: translateY(-60%) scale(.3); opacity: 0; } to { transform: none; opacity: 1; } }
+.g-turn-circle.is-reserved .g-turn-label { fill: #9fe8ff; animation: reservedGlow 1s ease-in-out infinite alternate; }
+@keyframes reservedGlow { from { opacity: .65; } to { opacity: 1; } }

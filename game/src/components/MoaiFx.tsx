@@ -7,6 +7,8 @@ export interface MoaiHandle { frame: (ms: number, canDraw: boolean) => void }
 /** モアイの高さ（カードの高さに対する倍率）と、絵の縦横比 */
 const TALL = 2.35;
 const RATIO = 368 / 560;
+/** この倍の大きさで描いて縮めて使う（小さく描いて伸ばすと粗く見える） */
+const SHARP = 2;
 const { burst, end } = ENTRANCE_TIME.MASASAN;
 
 /** 破片。sheet = 絵の番号, angle = 飛ぶ向き, far = 距離（カードの高さ）, size, spin = 回転（度 / 秒）, up = 手前へ跳ねる高さ */
@@ -37,8 +39,8 @@ export const MoaiFx = React.forwardRef<MoaiHandle, { land: { x: number; y: numbe
                     // 突き刺さった瞬間につぶれて戻り、爆発の前は震えながら赤く膨らむ
                     const press = after > 0 ? Math.exp(-after / 45) : 0, heat = easeBetween(MOAI_LAND_MS + 60, burst, ms), shake = heat * 3.5;
                     const size = near + 0.10 * heat * heat - 0.10 * press;
-                    stone.style.transform = `translate(${(Math.sin(ms * 0.9) * shake + lean.x * (near - 1)).toFixed(1)}px, ${(Math.cos(ms * 1.3) * shake + lean.y * (near - 1)).toFixed(1)}px) rotate(${(-20 * high).toFixed(2)}deg) scale(${size.toFixed(3)})`;
-                    stone.style.filter = `brightness(${(1 + 1.5 * heat * heat).toFixed(2)}) sepia(${(0.75 * heat).toFixed(2)}) saturate(${(1 + 3.2 * heat).toFixed(2)}) blur(${(high * 2.5).toFixed(1)}px)`;
+                    stone.style.transform = `translate(${(Math.sin(ms * 0.9) * shake + lean.x * (near - 1)).toFixed(1)}px, ${(Math.cos(ms * 1.3) * shake + lean.y * (near - 1)).toFixed(1)}px) rotate(${(-20 * high).toFixed(2)}deg) scale(${(size / SHARP).toFixed(4)})`;
+                    stone.style.filter = `brightness(${(1 + 1.5 * heat * heat).toFixed(2)}) sepia(${(0.75 * heat).toFixed(2)}) saturate(${(1 + 3.2 * heat).toFixed(2)}) blur(${(high * 2.5 * SHARP).toFixed(1)}px)`;
                 }
             }
             const t = (ms - burst) / 1000, life = (end - burst - 100) / 1000;
@@ -53,7 +55,7 @@ export const MoaiFx = React.forwardRef<MoaiHandle, { land: { x: number; y: numbe
             });
         },
     }), [height, onLand, land.x, land.y]);
-    const tall = height * TALL, wide = tall * RATIO;
+    const tall = height * TALL * SHARP, wide = tall * RATIO;
     return (
         <div aria-hidden style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
             <img ref={moai} src={moaiUrl(MOAI_ART.moai)} alt="" draggable={false} style={{ position: 'absolute', left: land.x - wide / 2, top: land.y - tall / 2, width: wide, height: tall, opacity: 0, willChange: 'transform' }} />

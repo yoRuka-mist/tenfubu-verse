@@ -1,6 +1,7 @@
 import React, { useState, useSyncExternalStore } from 'react';
 import type { AudioSettings } from '../core/types';
 import { AudioSettingRows, Switch } from '../ui/AudioSettingRows';
+import { ConfirmEndTurnRow } from '../ui/ConfirmEndTurnRow';
 import { Icon } from '../ui/Icon';
 import { SupportButton } from '../ui/SupportButton';
 import { CreditsModal } from './CreditsModal';
@@ -40,6 +41,7 @@ export const SettingsPanel: React.FC<{
                         <div className="lab">ターンのタイマー<small>CPU 戦・ルームマッチ（ランダムマッチは常にあり）</small></div>
                         <Switch on={timerEnabled} label="ターンのタイマー" onChange={on => onTimerEnabledChange?.(on)} />
                     </div>
+                    <ConfirmEndTurnRow />
                 </section>
                 <div className="v-setcol">
                 <section className="v-setbox v-panel v-rise" style={{ animationDelay: '.06s' }}>
