@@ -61,6 +61,12 @@ export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
                     'ユウリ-NT：進化前と進化後の絵を変更。',
                 ],
             },
+            {
+                heading: 'ひとりで遊ぶ',
+                items: [
+                    '「ふつう」「オニ」のあじゃが、あじゃや〈ゴッド〉あじゃのために超進化を残すようになりました。',
+                ],
+            },
         ],
     },
     {

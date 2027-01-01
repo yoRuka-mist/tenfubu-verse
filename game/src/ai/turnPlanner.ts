@@ -520,6 +520,9 @@ function leaderEffectValue(p: Player, effId: string, isSelf: boolean): number {
     return 3;
 }
 
+/** 超進化を残すか考える時に、先に引けると見込む枚数 */
+const HOLD_DRAWS = 6;
+
 function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false, rootTurnCount = state.turnCount): number {
     if (state.winnerId) return state.winnerId === me ? 1_000_000 : -1_000_000;
     const foeId = otherId(me);
@@ -553,6 +556,13 @@ function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false, 
         EP_RESERVE[epLeft] + Math.min(epLeft, evolvePayoffs) * 0.9 +
         SEP_RESERVE[sepLeft] + Math.min(sepLeft, superPayoffs) * 2.2
     );
+    // 本命（あじゃ等）がまだ山札にあるうちは、つなぎのカードに超進化を切らない。山札の分は、この先の数ターンで引けそうな枚数だけ数える。
+    // 本命に使った分は減点しない（超進化したカードは自分のターン中は倒れないので、攻撃の損得には響かない）
+    if (policy.superEvolveHold) {
+        const soon = a.deck.filter(isSuperPayoff).length * Math.min(1, HOLD_DRAWS / Math.max(1, a.deck.length));
+        const spentWell = mine.filter(c => c.hasEvolved && isSuperPayoff(c) && hasPassive(c, 'IMMUNE_TO_DAMAGE_MY_TURN')).length;
+        v += policy.superEvolveHold * (Math.min(sepLeft, superPayoffs + soon) + spentWell);
+    }
 
     // リーダー効果
     v += sum(a.leaderEffects ?? [], e => leaderEffectValue(a, e.id, true));

@@ -7,6 +7,8 @@ export type ClassPolicy = {
   whiteTsubakiAnswer: number;
   baneBarrierStripValue: number;
   baneSetupLethalValue: number;
+  /** 超進化時の効果を持つカードが手札・山札に残っている間、超進化 1 回を残しておく価値の上乗せ（終盤まで粘るデッキ用） */
+  superEvolveHold?: number;
 };
 
 type OpponentAwarePolicy = {
@@ -40,6 +42,7 @@ const POLICY_PROFILES: Record<ClassType, OpponentAwarePolicy> = {
       whiteTsubakiAnswer: 1.1,
       baneBarrierStripValue: 30,
       baneSetupLethalValue: 26,
+      superEvolveHold: 22,
     },
     vs: {
       SENKA: { faceBias: 0.86, tradeBias: 1.24, whiteTsubakiPriority: 0.95, whiteTsubakiAnswer: 1.2 },

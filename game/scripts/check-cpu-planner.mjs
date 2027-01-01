@@ -954,6 +954,33 @@ try {
         }
     }
 
+    // あじゃ（終盤まで粘るデッキ）は、本命が山札に残るうちは、なゆたに超進化を切らない
+    {
+        const make = (deckIds) => {
+            const s = setup('AJA', 'YORUKA', false);
+            s.turnCount = 6;
+            Object.assign(s.players.p1, { pp: 0, maxPp: 6, hp: 19, sep: 2, evolutionsUsed: 2, canEvolveThisTurn: true });
+            s.players.p1.extraPpUsedEarly = s.players.p1.extraPpUsedLate = true;
+            s.players.p1.hand = [hand('c_ruiyu')];
+            s.players.p1.deck = Array.from({ length: 28 }, (_, i) => hand(deckIds[i % deckIds.length]));
+            s.players.p1.board = [unit('c_nayuta', { canAttack: false }), unit('c_nayuta', { canAttack: false })];
+            s.players.p2.hp = 17;
+            s.players.p2.board = [unit('c_y')];
+            return s;
+        };
+        const supers = (s, diff) => planCpuTurn(s, { difficulty: diff, seed: 77 }).steps.filter(x => x.move.type === 'EVOLVE' && x.move.useSep);
+        for (const diff of ['NORMAL', 'HARD']) {
+            assert.equal(supers(make(['c_azya', 'c_god_aja', 'c_tsubumaru', 'c_mono']), diff).length, 0, `${diff}: 本命が山札にあるのに、なゆたに超進化を切った`);
+            // 本命がもう無いなら、しまい込まずに使う
+            assert.ok(supers(make(['c_tsubumaru', 'c_mono']), diff).length > 0, `${diff}: 本命が無いのに超進化を使わない`);
+            // 本命が場に出たら使う
+            const s = make(['c_azya', 'c_tsubumaru', 'c_mono']);
+            s.turnCount = 8;
+            s.players.p1.board = [unit('c_azya', { canAttack: false })];
+            assert.equal(supers(s, diff)[0]?.move.followerDefId, 'c_azya', `${diff}: あじゃに超進化を使わない`);
+        }
+    }
+
     // setEngineSimulationMode の切替確認
     {
         const s = setup();
