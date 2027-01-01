@@ -1,6 +1,6 @@
 // ボイス（リーダーの声）。鳴らす仕組みは効果音と同じ（se.ts）。音は public/se/voice/
 import type { AudioSettings, ClassType, StampId } from '../core/types';
-import { CARD_VOICES, type CardLine } from './cardVoice';
+import { cardLinesOf, type CardLine } from './cardVoice';
 import { playSe, preloadSe, seDurationMs, stopSe } from './se';
 
 export { CARD_VOICE_FILES } from './cardVoice';
@@ -89,8 +89,8 @@ export function playStampVoice(cls: ClassType, stampId: StampId, settings: Voice
 }
 
 /** 同じカードが前のセリフを言っている途中なら、そこで止めて言い直す（1 人の声を重ねない） */
-export function playCardVoice(cardId: string | undefined, line: CardLine, settings: VoiceSettings, delay = 0): void {
-    const lines = cardId ? CARD_VOICES[cardId] : undefined;
+export function playCardVoice(card: Parameters<typeof cardLinesOf>[0], line: CardLine, settings: VoiceSettings, delay = 0): void {
+    const lines = cardLinesOf(card);
     const name = lines?.[line];
     if (!lines || !name || !audible(settings)) return;
     const say = () => {

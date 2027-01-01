@@ -9,7 +9,7 @@ import type { GameState } from '../core/types';
  */
 export type CardLine = 'play' | 'attack' | 'evolve' | 'superEvolve' | 'destroy' | 'revive';
 
-/** カードごとのセリフ（カードの id で引く）。書いていないカード・場面は鳴らさない */
+/** カードごとのセリフ（元のカード定義の id で引く。実物のカードからは cardLinesOf を使う）。書いていないカード・場面は鳴らさない */
 export const CARD_VOICES: Readonly<Record<string, Partial<Record<CardLine, string>>>> = {
     c_yoruka: {
         play: 'voice/card_yoruka_play', attack: 'voice/card_yoruka_super_evolve', superEvolve: 'voice/card_yoruka_super_evolve',
@@ -31,6 +31,10 @@ export const CARD_VOICES: Readonly<Record<string, Partial<Record<CardLine, strin
     s_michizure_onibi: { play: 'voice/card_michizure_onibi' },
     s_night_parade: { play: 'voice/card_night_parade' },
 };
+
+/** 実物のカードのセリフ。デッキに入ったカードは id が p1_c0 のように上書きされるので、defId を先に見る */
+export const cardLinesOf = (card: { id: string; defId?: string } | null | undefined): Partial<Record<CardLine, string>> | undefined =>
+    card ? CARD_VOICES[card.defId ?? card.id] : undefined;
 
 /** 先読み用。共通のカードはどのデッキからも出るので、クラスで分けずに全部読む */
 export const CARD_VOICE_FILES: readonly string[] = [...new Set(Object.values(CARD_VOICES).flatMap(lines => Object.values(lines)))];

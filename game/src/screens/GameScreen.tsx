@@ -42,7 +42,7 @@ import { createMatchRecordId, getClassRating, updateRatingAfterMatch, saveMatchR
 import { getCurrentUser } from '../firebase/auth';
 import { buildRoomMatchRecordParams } from '../core/matchAnalytics';
 import { BATTLE_SE, playSe, preloadSe } from '../audio/se';
-import { CARD_VOICES, necromanceSummon, willRevive } from '../audio/cardVoice';
+import { cardLinesOf, necromanceSummon, willRevive } from '../audio/cardVoice';
 import { CARD_VOICE_FILES, LEADER_LINES, leaderLineMs, playCardVoice, playHitVoice, playLeaderLine, playStampVoice, preloadLeaderVoices } from '../audio/voice';
 import { CardShatter, DamageNumber, DamageWhiteout, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
 import { AttackFxSprite, warmAttackFx } from '../components/AttackFxSprite';
@@ -3461,7 +3461,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     const revived = necromanceSummon(gameState.logs, i);
                     if (revived) {
                         const back = gameState.players[triggerPlayerId]?.board.find(c => c?.name === revived);
-                        playCardVoice(back?.id, 'revive', audioSettingsRef.current);
+                        playCardVoice(back, 'revive', audioSettingsRef.current);
                     }
 
                     // Add necromance effect
@@ -5086,9 +5086,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             });
             if (pid === currentPlayerId) mineBroken = true;
             // ネクロマンスで戻ってくるカードは、ここでは黙って、戻った時に言う
-            const cost = CARD_VOICES[card.id]?.revive
+            const cost = cardLinesOf(card)?.revive
                 && card.triggers?.find((t: any) => t.trigger === 'LAST_WORD')?.effects.find((e: any) => e.necromance)?.necromance;
-            if (!cost || !willRevive(gameState, pid, card, cost, isSpectator)) brokenCards.add(card.id);
+            if (!cost || !willRevive(gameState, pid, card, cost, isSpectator)) brokenCards.add(defIdOf(card)!);
         });
         scan(visualPlayerBoard, playerBoardRefs.current, currentPlayerId);
         scan(visualOpponentBoard, opponentBoardRefs.current, opponentPlayerId);
@@ -5112,7 +5112,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         setActiveEffects(prev => [...prev, ...added]);
         // 自分のカードが壊された時は大きく鳴らす
         sfx('destroy', mineBroken ? 0.7 : 0.55);
-        brokenCards.forEach(id => playCardVoice(id, 'destroy', audioSettingsRef.current, 100));
+        brokenCards.forEach(id => playCardVoice({ id }, 'destroy', audioSettingsRef.current, 100));
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [visualPlayerBoard, visualOpponentBoard]);
 
@@ -5288,7 +5288,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // 自分のカードは、つかんだ時にもう言っている。相手がつかむ所は見えないので、攻撃した時に言う（観戦は両方とも）
         if (!mine || isSpectator) {
             const attackerBoard = mine ? visualPlayerBoardRef.current : visualOpponentBoardRef.current;
-            playCardVoice(attackerBoard.find((c: any) => c && c.instanceId === attack.attackerInstanceId)?.id, 'attack', audioSettingsRef.current);
+            playCardVoice(attackerBoard.find((c: any) => c && c.instanceId === attack.attackerInstanceId), 'attack', audioSettingsRef.current);
         }
         const targetPid = mine ? opponentPlayerId : currentPlayerId;
         const effectType = attack.effectType || 'SLASH';
@@ -6560,7 +6560,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // --- カードのセリフ: 使った時（自分・相手・CPU・観戦のどれも、この演出を通る） ---
     useEffect(() => {
-        if (playingCardAnim) playCardVoice(playingCardAnim.card.id, 'play', audioSettingsRef.current, 150);
+        if (playingCardAnim) playCardVoice(playingCardAnim.card, 'play', audioSettingsRef.current, 150);
     }, [playingCardAnim]);
 
     // 描いた直後（位置を測るほかの effect より先）にそろえる
@@ -6670,7 +6670,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             // Animation complete - Execute Evolve Action
             const currentAnim = evolveAnimationRef.current;
             if (currentAnim && !gameStateRef.current.winnerId) {
-                playCardVoice(currentAnim.card.id, currentAnim.useSep ? 'superEvolve' : 'evolve', audioSettingsRef.current);
+                playCardVoice(currentAnim.card, currentAnim.useSep ? 'superEvolve' : 'evolve', audioSettingsRef.current);
             }
             if (currentAnim && !currentAnim.isRemote) {
                 const executePlayerId = currentAnim.sourcePlayerId || currentPlayerId;
@@ -8684,7 +8684,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             };
             setDragState(newState);
             dragStateRef.current = newState;
-            if (!isTapEcho) playCardVoice(currentCard?.id, 'attack', audioSettingsRef.current);
+            if (!isTapEcho) playCardVoice(currentCard, 'attack', audioSettingsRef.current);
         }
     };
 

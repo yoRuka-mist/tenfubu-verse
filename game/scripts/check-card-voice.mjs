@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { CARD_VOICES, CARD_VOICE_FILES, necromanceSummon, willRevive } from '../src/audio/cardVoice.ts';
+import { CARD_VOICES, CARD_VOICE_FILES, cardLinesOf, necromanceSummon, willRevive } from '../src/audio/cardVoice.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const bundle = await build({
@@ -24,6 +24,13 @@ for (const [id, lines] of Object.entries(CARD_VOICES)) {
 }
 
 const log = console.log; console.log = () => {};
+// デッキから引いたカードは id が p1_c0 のように変わる。それでもセリフを引けるか（Ver 2.28 の作成中に、ここで全部無言になっていた）
+const dealt = Object.values(initializeGame('A', 'YORUKA', 'B', 'YORUKA', 1234, true).players).flatMap(p => [...p.hand, ...p.deck]);
+for (const id of ['c_yoruka', 'c_y', 'c_haruka', 'c_yuka', 'c_setsuna']) {
+    const cards = dealt.filter(c => c.name === getCardDefinition(id).name);
+    assert.ok(cards.length > 0 && cards.every(c => c.id !== id), `${id}: デッキのカードで試せていない`);
+    for (const card of cards) assert.equal(cardLinesOf(card), CARD_VOICES[id], `${card.name}（${card.id}）のセリフが引けない`);
+}
 let cases = 0, revives = 0;
 try {
     const boardCard = (id, instanceId) => {
