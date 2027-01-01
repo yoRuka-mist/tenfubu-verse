@@ -563,6 +563,15 @@ try {
             const f = gameReducer(r, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: r.players.p1.board.findIndex(c => c?.instanceId === b.instanceId), targetIndex: -1, targetIsLeader: true } }); assert.equal(f.players.p2.hp, r.players.p2.hp - 3, '疾走でリーダーを攻撃できる');
         }
         const n6 = setup(); n6.players.p1.comboCount = 5; n6.players.p1.board = []; assert.equal(play(n6, 'c_norinorisu').players.p1.board.filter(Boolean).length, 1, 'ノリノリス: 味方がいなくてもコンボ 6 で出せる');
+        assert.equal(getCardDefinition('c_shintsubu').cost, 3); assert.ok(isCardAllowedInClass('c_shintsubu', 'TSUBUMARU') && !isCardAllowedInClass('c_shintsubu', 'GENEI'));
+        for (const [combo, all] of [[0, false], [2, false], [3, true], [6, true]]) { // 新つぶまる: コンボ 4 から全体
+            const big = () => ({ ...unit('c_dog'), health: 9, currentHealth: 9, maxHealth: 9 }), g = setup(); g.players.p1.comboCount = combo; const a = big(), b = big(); g.players.p2.board = [a, b];
+            assert.equal(selectEffectsOf(withActivePlayTargets(g, 'p1', getCardDefinition('c_shintsubu')), 'PLAY').length, all ? 0 : 1);
+            const r = play(g, 'c_shintsubu', all ? {} : { targetId: b.instanceId, targetIds: [b.instanceId] }); assert.deepEqual(r.players.p2.board.map(c => c.currentHealth), all ? [5, 5] : [9, 5], `新つぶまる: コンボ${combo + 1}`); assert.deepEqual(stats(r.players.p1.board.find(Boolean)), [2, 2, 2]);
+        }
+        const sn = setup(); sn.players.p2.board = []; assert.equal(play(sn, 'c_shintsubu').players.p1.board.filter(Boolean).length, 1, '新つぶまる: 相手の場が空でも出せる');
+        for (const useSep of [false, true]) { const g = setup(); g.players.p1.board = [{ ...unit('c_shintsubu'), turnPlayed: g.turnCount, canAttack: false }]; const r = evolve(g, useSep); assert.equal(!!r.players.p1.board[0].passiveAbilities?.includes('STORM'), useSep, '新つぶまる: 超進化だけ疾走');
+            const f = gameReducer(r, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: 0, targetIndex: -1, targetIsLeader: true } }); assert.equal(r.players.p2.hp - f.players.p2.hp, useSep ? 5 : 0, '新つぶまる: 出たターンのリーダー攻撃'); }
         for (const [useSep, mine, want] of [[true, true, 1], [false, true, 2], [true, false, 2]]) { // 犬: 手札で働く（自分の超進化だけ）
             let d = setup(); d.players[mine ? 'p1' : 'p2'].hand = [hand('c_dog')]; d.players[mine ? 'p2' : 'p1'].hand = []; d.players.p1.board = [unit('c_mono')];
             d = evolve(d, useSep); assert.ok(d.players.p1.board[0].hasEvolved); assert.equal(d.players[mine ? 'p1' : 'p2'].hand[0].cost, want, `犬: 超進化 ${useSep} 自分 ${mine}`);

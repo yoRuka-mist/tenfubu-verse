@@ -61,6 +61,7 @@ export const CARD_POOL: Readonly<Record<string, CardAffiliation>> = {
     c_samishika: 'TSUBUMARU',       // サミシカ
     c_doyagi: 'TSUBUMARU',          // ドヤギ
     c_moukaeru: 'TSUBUMARU',        // モウカエル
+    c_shintsubu: 'TSUBUMARU',       // 新つぶまる【仮】
     // --- GENEI（幻影の陣）専用（cardsGenei.ts）。死ぬなよ～！（TOKEN_SHINANAIYO）はトークンなので載せない ---
     c_soushippu: 'GENEI',           // 双疾風
     c_masasan: 'GENEI',             // まささん

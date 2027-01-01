@@ -193,6 +193,18 @@ export const APPROVED_CARDS: Card[] = [
         ] }]
     },
     {
+        // 名前は仮（ユーザーが決めたら差し替える）。コンボ 4 からは、選ぶ 1 体の代わりに全員へ
+        id: 'c_shintsubu', name: '新つぶまる【仮】', cost: 3, type: 'FOLLOWER', attack: 2, health: 2, attackEffectType: 'SLASH',
+        imageUrl: '/cards/shintsubu.webp', evolvedImageUrl: '/cards/shintsubu_2.webp',
+        description: 'ファンファーレ：相手のフォロワーを1体選び、4ダメージ。\nコンボ 4：1体ではなく、相手のフォロワーすべてに4ダメージ。\n超進化時：[疾走]を得る。',
+        triggers: [{ trigger: 'FANFARE', effects: [
+            { type: 'DAMAGE', value: 4, targetType: 'SELECT_FOLLOWER', conditions: { maxCombo: 3 } },
+            { type: 'AOE_DAMAGE', value: 4, targetType: 'ALL_FOLLOWERS', conditions: { combo: 4 } }
+        ] }, { trigger: 'SUPER_EVOLVE', effects: [
+            { type: 'GRANT_PASSIVE', targetPassive: 'STORM', targetType: 'SELF' }
+        ] }]
+    },
+    {
         id: 'c_moukaeru', name: 'モウカエル', cost: 3, type: 'FOLLOWER', attack: 1, health: 2, attackEffectType: 'IMPACT',
         imageUrl: '/cards/moukaeru.webp', evolvedImageUrl: '/cards/moukaeru_2.webp',
         description: 'ファンファーレ：自分の他のフォロワーすべてを手札に戻す。自分を+X/+Xする。相手のランダムなフォロワー1体に2ダメージ。これをX回行う。Xは手札に戻したフォロワーの数。\n進化時：相手のフォロワー1体に3ダメージ。',
