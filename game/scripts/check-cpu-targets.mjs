@@ -70,6 +70,12 @@ try {
         }
     }
     assert.ok(checked > 50, `回した数 ${checked}`);
+    // 激オコジョ: 進化した後の攻撃力（+2／超進化 +3）で倒せる相手を選ぶ
+    for (const [kind, damage] of [['EVOLVE', 6], ['SUPER_EVOLVE', 7]]) {
+        const oko = { ...unit('c_gekiokojo', 'cpu_self'), currentAttack: 4 };
+        const g = setup([{ ...unit('c_dog', 'e_big'), currentAttack: 6, currentHealth: damage + 1 }, { ...unit('c_dog', 'e_kill'), currentAttack: 5, currentHealth: damage }], [oko]);
+        assert.equal(pickCpuTargets(g, 'p2', oko, kind, { best: true }).targetId, 'e_kill', `激オコジョ ${kind}`);
+    }
     // しゑこ（他の味方を選ぶ進化）は味方から選ぶ。相手が空でも対象なしにならない
     const shieko = { ...unit('c_shieko', 'cpu_self') };
     if (selectEffectsOf(shieko, 'EVOLVE').some(e => e.targetType === 'SELECT_OTHER_ALLY_FOLLOWER')) {

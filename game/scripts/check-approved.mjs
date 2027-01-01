@@ -540,7 +540,19 @@ try {
             const gk = g.players.p1.board.find(Boolean); assert.deepEqual(stats(gk), [v, v, v], `激オコジョ: コンボ${combo + 1}`); assert.ok(gk.passiveAbilities.includes('RUSH') && gk.canAttack);
             const fx = g.statFxEvents.filter(e => e.reason === 'COMBO'); assert.deepEqual([fx[0].atkDelta, fx[0].hpDelta], [combo + 1, combo + 1]);
         }
-        const sm = play(setup(), 'c_samishika'); assert.equal(sm.players.p1.hand.filter(ham).length, 2); assert.ok(sm.players.p1.hand.every(c => c.cost === 1), 'サミシカ: ハムチャンのコストは元のまま');
+        for (const [useSep, atk, dmg] of [[false, 1, 3], [false, 4, 6], [true, 4, 7]]) { // 激オコジョ: 進化した後の攻撃力ぶん
+            const g = setup(), hit = { ...unit('c_dog'), health: 9, currentHealth: 9, maxHealth: 9 }, other = { ...unit('c_dog'), health: 9, currentHealth: 9, maxHealth: 9 };
+            g.players.p1.board = [{ ...unit('c_gekiokojo'), currentAttack: atk }]; g.players.p2.board = [other, hit];
+            const r = evolve(g, useSep, { targetId: hit.instanceId, targetIds: [hit.instanceId] });
+            assert.deepEqual(r.players.p2.board.map(c => c.currentHealth), [9, 9 - dmg], `激オコジョ: 進化時 ${dmg} ダメージ`); assert.equal(getCardDefinition('c_gekiokojo').triggers[1].effects[0].value, undefined);
+            const empty = setup(); empty.players.p1.board = [unit('c_gekiokojo')]; empty.players.p2.board = []; assert.ok(evolve(empty, useSep).players.p1.board[0].hasEvolved, '激オコジョ: 相手の場が空でも進化できる');
+        }
+        for (const [useSep, mine, want] of [[true, true, 1], [false, true, 2], [true, false, 2]]) { // 犬: 手札で働く（自分の超進化だけ）
+            let d = setup(); d.players[mine ? 'p1' : 'p2'].hand = [hand('c_dog')]; d.players[mine ? 'p2' : 'p1'].hand = []; d.players.p1.board = [unit('c_mono')];
+            d = evolve(d, useSep); assert.ok(d.players.p1.board[0].hasEvolved); assert.equal(d.players[mine ? 'p1' : 'p2'].hand[0].cost, want, `犬: 超進化 ${useSep} 自分 ${mine}`);
+        }
+        let dz = setup(); dz.players.p1.hand = [{ ...hand('c_dog'), cost: 0, baseCost: 0 }]; dz.players.p1.board = [unit('c_mono')]; dz = evolve(dz, true); assert.equal(dz.players.p1.hand[0].cost, 0, '犬: 0 より下がらない');
+        const sm = play(setup(), 'c_samishika'); assert.deepEqual(stats(sm.players.p1.board.find(Boolean)), [2, 1, 1], 'サミシカ: 2/1'); assert.equal(sm.players.p1.hand.filter(ham).length, 2); assert.ok(sm.players.p1.hand.every(c => c.cost === 1), 'サミシカ: ハムチャンのコストは元のまま');
         for (const [combo, hp] of [[1, 6], [2, 1]]) {
             let y = setup(); y.players.p1.comboCount = combo; const foe = { ...unit('c_dog'), health: 6, currentHealth: 6, maxHealth: 6 }; y.players.p2.board = [foe];
             y = play(y, 'c_doyagi', { targetId: foe.instanceId, targetIds: [foe.instanceId] });

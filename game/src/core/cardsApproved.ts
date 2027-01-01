@@ -160,14 +160,16 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 'c_gekiokojo', name: '激オコジョ', cost: 2, type: 'FOLLOWER', attack: 1, health: 1, attackEffectType: 'SLASH',
         imageUrl: '/cards/gekiokojo.webp', evolvedImageUrl: '/cards/gekiokojo_2.webp',
-        description: '[突進]\nファンファーレ：コンボ X：自分を+X/+Xする。',
+        description: '[突進]\nファンファーレ：コンボ X：自分を+X/+Xする。\n進化時：相手のフォロワーを1体選び、Xダメージ。Xはこのフォロワーの攻撃力。',
         passiveAbilities: ['RUSH'],
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'COMBO_BUFF_SELF', value: 1, value2: 1 }
+        ] }, { trigger: 'EVOLVE', effects: [
+            { type: 'DAMAGE', targetType: 'SELECT_FOLLOWER', valueFromAttack: true }
         ] }]
     },
     {
-        id: 'c_samishika', name: 'サミシカ', cost: 2, type: 'FOLLOWER', attack: 1, health: 1, attackEffectType: 'IMPACT',
+        id: 'c_samishika', name: 'サミシカ', cost: 2, type: 'FOLLOWER', attack: 2, health: 1, attackEffectType: 'IMPACT',
         imageUrl: '/cards/samishika.webp', evolvedImageUrl: '/cards/samishika_2.webp',
         description: 'ファンファーレ：「ハムチャン」を2枚手札に加える。',
         relatedCards: ['TOKEN_HAMUCHAN'],

@@ -1012,7 +1012,8 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_dog', name: '犬', cost: 2, type: 'FOLLOWER',
         attack: 2, health: 2,
-        description: 'ファンファーレ：自分の他のフォロワー1体を選び、手札に戻す。\n超進化時：自分のPPを3回復。',
+        description: '手札で働く：自分のフォロワーが超進化した時、このカードのコストを-1する。\nファンファーレ：自分の他のフォロワー1体を選び、手札に戻す。\n超進化時：自分のPPを3回復。',
+        handEffect: { trigger: 'ON_SUPER_EVOLVE', effect: 'COST_REDUCTION', value: 1 },
         imageUrl: '/cards/dog.webp',
         evolvedImageUrl: '/cards/dog_2.webp',
         attackEffectType: 'SLASH',
@@ -4293,7 +4294,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             // Append to NEW array
             let newPendingEffects = [...(newState.pendingEffects || [])];
-            effectsToQueue.forEach(e => {
+            effectsToQueue.forEach(queued => {
+                const e: AbilityEffect = queued.valueFromAttack ? { ...queued, value: follower.currentAttack } : queued;
                 // Check Conditions（出した時と同じ条件。残夢は解決の直前）
                 if (!queueConditionsMet(e, newState, player, follower.instanceId)) return;
                 // Resolution of targets for visualization (EVOLVE)
@@ -4351,9 +4353,10 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
             console.log(`[Engine] EVOLVE: Queued ${effectsToQueue.length} effects. Total pending: ${newPendingEffects.length}`);
 
-            // 手札で働く効果: ON_EVOLVE（味方フォロワーが進化/超進化した時、手札カードのコストを減少）
+            // 手札で働く効果: ON_EVOLVE（味方フォロワーが進化/超進化した時）・ON_SUPER_EVOLVE（超進化した時だけ）、手札カードのコストを減少
             player.hand = player.hand.map((handCard: any) => {
-                if (handCard.handEffect?.trigger === 'ON_EVOLVE' && handCard.handEffect.effect === 'COST_REDUCTION') {
+                const handTrigger = handCard.handEffect?.trigger;
+                if ((handTrigger === 'ON_EVOLVE' || (useSep && handTrigger === 'ON_SUPER_EVOLVE')) && handCard.handEffect.effect === 'COST_REDUCTION') {
                     const newCost = Math.max(0, handCard.cost - handCard.handEffect.value);
                     if (newCost !== handCard.cost) {
                         newState.logs.push(`${handCard.name} のコストが${handCard.handEffect.value}下がった（手札で働く）`);

@@ -49,6 +49,7 @@ export interface AbilityEffect {
     // 対象の絞り込み: tag・characterIn（人物名）・passive（その能力を持つものだけ）。召喚: keepFreeSlots（場にこの数の空きを残す）
     conditions?: { [key: string]: any }; // Flexible conditions
     necromance?: number; // ネクロマンス: 墓地のカードを消費して発動（指定数以上必要）
+    valueFromAttack?: boolean; // 進化時・超進化時の効果: value の代わりに、進化した後のこのフォロワーの攻撃力を使う（効果を並べる時に value へ写す）
     hitDamage?: number; // RECALL_ALLIES: 手札に戻した数だけ、相手のランダムなフォロワー1体にこのダメージ
     minCost?: number; // REDUCE_ALL_HAND_COST用: コスト減少の下限
     // 対象を複数選ぶ（targetType の SELECT_* の中から、順番つきで min〜max 体）。選べる数が足りなければ min・max も選べる数まで下がる。
@@ -106,7 +107,7 @@ export interface Card {
 
     // 手札で働く効果（条件を満たすとコスト減少等）
     handEffect?: {
-        trigger: 'ON_EVOLVE' | 'ON_ENEMY_FOLLOWER_DESTROY' | 'ON_ALLY_LEAVE_BOARD'; // 発動条件
+        trigger: 'ON_EVOLVE' | 'ON_SUPER_EVOLVE' | 'ON_ENEMY_FOLLOWER_DESTROY' | 'ON_ALLY_LEAVE_BOARD'; // 発動条件
         effect: 'COST_REDUCTION'; // 効果
         value: number; // 減少値
     };

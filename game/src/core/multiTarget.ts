@@ -197,7 +197,8 @@ export function pickCpuTargets(
         (e.conditions?.allyCount === undefined || allies >= e.conditions.allyCount)
     );
     const myGraveyard = state.players[playerId].graveyard.length;
-    const hits = activeDamageEffects.map(e =>
+    const evolvedAttack = ((card as BoardCard).currentAttack ?? card.attack ?? 0) + (kind === 'SUPER_EVOLVE' ? 3 : 2); // 進化した後の攻撃力
+    const hits = activeDamageEffects.map(e => e.valueFromAttack ? evolvedAttack :
         e.graveyardOverride && myGraveyard >= e.graveyardOverride.min ? e.graveyardOverride.value : (e.value || 0)
     );
     const leaderHits = activeDamageEffects.map((e, i) => e.leaderValue ?? hits[i]);
