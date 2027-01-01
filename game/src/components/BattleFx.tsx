@@ -66,6 +66,11 @@ const seedOf = (text: string) => {
     return hash >>> 0;
 };
 
+/** 何も描かず、演出が終わるまでの時間だけ場を待たせる */
+export const FxWait = ({ ms, onComplete }: { ms: number; onComplete: () => void }) => {
+    useDone(onComplete, ms);
+    return null;
+};
 export const CardShatter = ({ x, y, width, height, image, seed, scale = 1, light = false, onComplete }: {
     x: number; y: number; width: number; height: number;
     /** カードの絵（無ければ無地の破片） */

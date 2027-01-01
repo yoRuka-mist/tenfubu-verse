@@ -599,6 +599,9 @@ function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false, 
         if (g >= 8) v += 2.0;
         if (g >= 15) v += 2.5;
     }
+    // 相手の墓地は、ネクロマンスの残り回数。倒しても同じ姿で戻ってくる yoRuka でも、ただで殴れるなら倒して墓地を使わせる。
+    // フォロワーの体力 1 点（0.92）より軽くして、損な攻撃はさせない
+    if (b.class === 'YORUKA') v -= b.graveyard.length * 0.06;
 
     // エクストラ PP 温存価値（後攻 5 ターン目は前半権利が失効するため無理に温存しない）
     const isSecond = me !== state.firstPlayerId;

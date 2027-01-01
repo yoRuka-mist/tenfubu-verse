@@ -30,6 +30,7 @@ export const CARD_VOICES: Readonly<Record<string, Partial<Record<CardLine, strin
     c_setsuna: { play: 'voice/card_setsuna_play', attack: 'voice/card_setsuna_attack', destroy: 'voice/card_setsuna_destroy' },
     s_michizure_onibi: { play: 'voice/card_michizure_onibi' },
     s_night_parade: { play: 'voice/card_night_parade' },
+    s_hayakikoto: { play: 'voice/card_hayakikoto' }, // 刹那の声
 };
 
 /** 実物のカードのセリフ。デッキに入ったカードは id が p1_c0 のように上書きされるので、defId を先に見る */

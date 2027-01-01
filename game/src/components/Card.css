@@ -205,6 +205,41 @@
     }
 }
 
+/* ネクロマンスで戻ってくる時（時刻は reviveFxRender.ts の REVIVE_BURST_MS = 560ms に合わせる）:
+   炎の柱の中に黒い影で現れて浮き上がり、燃え尽きる炎の中で色が戻って、場に着く */
+.card-revive {
+    animation: cardRevive 1.3s linear backwards !important;
+}
+
+@keyframes cardRevive {
+    0%, 43% {
+        opacity: 0;
+        filter: brightness(0) drop-shadow(0 0 0 rgba(190, 90, 255, 0));
+        transform: translateY(26%) scale(0.72);
+        animation-timing-function: cubic-bezier(0.1, 0.8, 0.25, 1);
+    }
+    49% {
+        opacity: 1;
+        filter: brightness(0) drop-shadow(0 0 10px rgba(214, 130, 255, 1));
+    }
+    64% {
+        opacity: 1;
+        filter: brightness(0.12) drop-shadow(0 0 14px rgba(200, 100, 255, 1));
+        transform: translateY(-11%) scale(1.16);
+        animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5);
+    }
+    80% {
+        filter: brightness(1.3) saturate(1.2) drop-shadow(0 0 16px rgba(200, 100, 255, 0.9));
+        transform: translateY(1.5%) scale(0.97);
+        animation-timing-function: ease-out;
+    }
+    100% {
+        opacity: 1;
+        filter: brightness(1) drop-shadow(0 0 0 rgba(190, 90, 255, 0));
+        transform: translateY(0) scale(1);
+    }
+}
+
 /* ---- 〈ゴッド〉あじゃ 超進化無敵（immuneToEffects）ふわ〜っと輝く豪華オーラ v3 ---- */
 .card-divine-halo-wrap {
     position: absolute;

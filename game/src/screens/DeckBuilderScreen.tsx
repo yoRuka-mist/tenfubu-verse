@@ -23,7 +23,7 @@ const toList = (counts: ReadonlyMap<string, number>): DeckList =>
 
 /**
  * デッキ構築: PC は 左＝説明・中＝一覧・右＝デッキ。スマホ横向きは 一覧＋デッキ で、説明は長押しで重ねて出す。
- * カードの説明・進化後の絵・フレーバーテキスト・関連カード・「ホームに飾る」（前のギャラリーの役目）もここ。
+ * カードの説明・進化後の絵・フレーバーテキスト・関連カード・「ホーム画面に表示」（前のギャラリーの役目）もここ。
  */
 export const DeckBuilderScreen: React.FC<{
     target: BuilderTarget;
@@ -224,7 +224,7 @@ export const DeckBuilderScreen: React.FC<{
         remove(card.id);
     };
 
-    // カードの拡大ボタン。デッキ枚数を変えずに選択固定し、そのまま拡大画面（進化後・関連カード・ホームに飾る）を開く
+    // カードの拡大ボタン。デッキ枚数を変えずに選択固定し、そのまま拡大画面（進化後・関連カード・ホーム画面に表示）を開く
     const onZoom = (event: React.MouseEvent, card: Card) => {
         event.stopPropagation();
         select(card.id);
@@ -250,8 +250,8 @@ export const DeckBuilderScreen: React.FC<{
     const tagChips = shown && <CardTags card={shown} cls={cls} />;
     const effectText = shown && <CardText card={shown} />;
     const pinButton = shown && onSetHomeCard && (
-        <button type="button" className={`v-btn pin${homeCardId === shown.id ? ' lit' : ''}`} onClick={() => { onSetHomeCard(shown.id); say('ホームに飾りました'); }}>
-            <Icon name="home" />{homeCardId === shown.id ? '飾っています' : 'ホームに飾る'}
+        <button type="button" className={`v-btn pin${homeCardId === shown.id ? ' lit' : ''}`} onClick={() => { onSetHomeCard(shown.id); say('ホーム画面に表示しました'); }}>
+            <Icon name="home" />{homeCardId === shown.id ? 'ホーム画面に表示中' : 'ホーム画面に表示'}
         </button>
     );
     // めくる順番は、今一覧に出ているカード。選んだカードが絞り込みで隠れている時はプール全部

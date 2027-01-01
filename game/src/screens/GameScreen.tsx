@@ -46,8 +46,10 @@ import { buildRoomMatchRecordParams } from '../core/matchAnalytics';
 import { BATTLE_SE, playSe, preloadSe } from '../audio/se';
 import { cardLinesOf, necromanceSummon, willRevive } from '../audio/cardVoice';
 import { CARD_VOICE_FILES, LEADER_LINES, leaderLineMs, playCardVoice, playHitVoice, playLeaderLine, playStampVoice, preloadLeaderVoices } from '../audio/voice';
-import { CardShatter, DamageNumber, DamageWhiteout, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
+import { CardShatter, FxWait, DamageNumber, DamageWhiteout, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
 import { AttackFxSprite, warmAttackFx } from '../components/AttackFxSprite';
+import { ReviveFx } from '../components/ReviveFx';
+import { REVIVE_BURST_MS, REVIVE_MS, warmReviveFx } from '../components/reviveFxRender';
 import { attackFxOf, fxDef, fxDurationMs, fxFromWire, wireFx, type AttackFxId } from '../fx/attackFx';
 import { DAMAGE_SLAM_IN_MS, DAMAGE_TIERS, type DamageKind, type DamageTier, type HitTier, animateFlash, animateHit, animateLeaderHit, animateLunge, damageShakeTier, damageTierSpec, hitTier, planAttack, raiseDuring, reducedMotion, shakeTier } from '../components/battleFxMotion';
 
@@ -2340,6 +2342,17 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
 // isProcessingEffectRef: 効果処理中は死んだカードの削除を遅延して位置ずれを防ぐ
 // holdsRef: 攻撃の演出の間だけ、そのカードの見た目の更新を当たりの時刻まで止める（エンジンの状態は止めない）
 type FxHolds = Map<string, { /** 数値の更新を止める時刻 */ stats: number; /** 破壊を見せ始める時刻 */ death: number }>;
+/** 壊れた時のラストワードで、自分と同じカードを場に出すか（yoRuka） */
+const returnsAsSelf = (card: any): boolean => !!card?.triggers?.some((t: any) =>
+    t.trigger === 'LAST_WORD' && t.effects.some((e: any) => e.type === 'SUMMON_CARD' && e.targetCardId === defIdOf(card)));
+/**
+ * 場の見た目の並び（左から何番目か）。ラストワードで戻ってきたカードは、倒れたカードと同じ place を引き継いで同じ場所に出る
+ * （2 枚並んで見えたり、端まで滑ったりしない）。配列の順番はエンジンの場の順番のままにする
+ */
+const boardSlots = (board: any[]): { slots: number[]; count: number } => {
+    const places = [...new Set(board.map(c => c.place as number))].sort((a, b) => a - b);
+    return { slots: board.map(c => places.indexOf(c.place)), count: places.length };
+};
 const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffectRef?: React.RefObject<boolean>, holdsRef?: React.RefObject<FxHolds>) => {
     const [visualBoard, setVisualBoard] = React.useState<(any & { isDying?: boolean })[]>([]);
     // Track dying cards that need cleanup after effects complete
@@ -2369,6 +2382,8 @@ const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffec
                     // Deep copy passiveAbilities and explicitly copy hasBarrier to ensure React detects changes
                     next.push({
                         ...real,
+                        place: v.place,
+                        revivedFrom: v.revivedFrom,
                         passiveAbilities: real.passiveAbilities ? [...real.passiveAbilities] : [],
                         hasBarrier: real.hasBarrier ?? (real.passiveAbilities?.includes('BARRIER') ?? false),
                         isDying: false
@@ -2383,10 +2398,17 @@ const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffec
             });
 
             // 2. Add new cards (Appended)
+            const claimed = new Set(next.map(c => c.revivedFrom));
             realMap.forEach(real => {
+                const from = returnsAsSelf(real)
+                    ? next.find(c => c.isDying && !claimed.has(c.instanceId) && defIdOf(c) === defIdOf(real as any))
+                    : undefined;
+                if (from) claimed.add(from.instanceId);
                 // Deep copy passiveAbilities and explicitly copy hasBarrier for new cards too
                 next.push({
                     ...real,
+                    place: from ? from.place : 1 + Math.max(-1, ...next.map(c => c.place)),
+                    revivedFrom: from?.instanceId,
                     passiveAbilities: real.passiveAbilities ? [...real.passiveAbilities] : [],
                     hasBarrier: real.hasBarrier ?? (real.passiveAbilities?.includes('BARRIER') ?? false),
                     isDying: false
@@ -3348,7 +3370,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     const revived = necromanceSummon(gameState.logs, i);
                     if (revived) {
                         const back = gameState.players[triggerPlayerId]?.board.find(c => c?.name === revived);
-                        playCardVoice(back, 'revive', audioSettingsRef.current);
+                        playCardVoice(back, 'revive', audioSettingsRef.current, REVIVE_BURST_MS + 120); // 炎の柱から姿を現した時
                     }
 
                     // Add necromance effect
@@ -3398,6 +3420,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const fxHoldsRef = React.useRef<FxHolds>(new Map());
     const visualPlayerBoard = useVisualBoard(gameState.players[currentPlayerId]?.board || [], isProcessingEffectRef, fxHoldsRef);
     const visualOpponentBoard = useVisualBoard(gameState.players[opponentPlayerId]?.board || [], isProcessingEffectRef, fxHoldsRef);
+    const playerSlots = boardSlots(visualPlayerBoard), opponentSlots = boardSlots(visualOpponentBoard);
 
     // --- Visual Board Refs (declared early for use in playEffect) ---
     const visualPlayerBoardRef = React.useRef(visualPlayerBoard);
@@ -3659,7 +3682,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     interface ActiveEffectState {
         // 攻撃エフェクトの種類は src/fx/attackFx.ts の ID（AttackFxId）
-        type: AttackFxId | 'FIREBALL' | 'LIGHTNING' | 'HEAL' | 'BUFF' | 'BANE' | 'HITFLASH' | 'SHATTER';
+        type: AttackFxId | 'FIREBALL' | 'LIGHTNING' | 'HEAL' | 'BUFF' | 'BANE' | 'HITFLASH' | 'SHATTER' | 'REVIVE';
         x: number;
         y: number;
         key: number;
@@ -4874,6 +4897,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     React.useEffect(() => {
         for (const card of [...visualPlayerBoard, ...visualOpponentBoard, ...(ownHand ?? [])]) {
             if (card) warmAttackFx(attackFxOf(card as CardModel));
+            if (returnsAsSelf(card)) warmReviveFx();
         }
     }, [visualPlayerBoard, visualOpponentBoard, ownHand]);
 
@@ -4902,9 +4926,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         collect(visualOpponentBoard, gameState.players[opponentPlayerId]?.board ?? [], gameState.players[opponentPlayerId]?.hand ?? []);
         return ids;
     }, [bounceAnims, visualPlayerBoard, visualOpponentBoard, gameState.players, currentPlayerId, opponentPlayerId]);
-    const dyingClass = (pid: string, c: any) =>
-        !c?.isDying ? '' : isDestroyedCard(pid, c.instanceId) ? 'card-dying card-shatter' : isBouncedCard(pid, c.instanceId) ? 'card-bounced' : 'card-dying';
     const shatteredIdsRef = React.useRef<Set<string>>(new Set());
+    // 砕け始めたカードは、ネクロマンスで墓地から使われた後も「壊れた」まま（消え方が最初からやり直しになり、もう一度姿が出ていた）
+    const dyingClass = (pid: string, c: any) =>
+        !c?.isDying ? (c?.revivedFrom ? 'card-revive' : '') : shatteredIdsRef.current.has(c.instanceId) || isDestroyedCard(pid, c.instanceId) ? 'card-dying card-shatter' : isBouncedCard(pid, c.instanceId) ? 'card-bounced' : 'card-dying';
     React.useLayoutEffect(() => {
         const seen = new Set<string>();
         const seenBounce = new Set<string>();
@@ -5004,6 +5029,19 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // 自分のカードが壊された時は大きく鳴らす
         sfx('destroy', mineBroken ? 0.7 : 0.55);
         brokenCards.forEach(id => playCardVoice({ id }, 'destroy', audioSettingsRef.current, 100));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [visualPlayerBoard, visualOpponentBoard]);
+
+    // --- ネクロマンスで戻ってくる演出（絵は場のカードの枠の中の ReviveFx）: 音と揺れ。終わるまで次の攻撃・効果を待たせる ---
+    const revivedIdsRef = React.useRef<Set<string>>(new Set());
+    React.useEffect(() => {
+        const fresh = [...visualPlayerBoard, ...visualOpponentBoard]
+            .filter(c => c?.revivedFrom && !c.isDying && !revivedIdsRef.current.has(c.instanceId));
+        if (fresh.length === 0) return;
+        fresh.forEach(c => revivedIdsRef.current.add(c.instanceId));
+        setActiveEffects(prev => [...prev, { type: 'REVIVE', x: 0, y: 0, key: Date.now() + Math.random() }]);
+        sfx('revive', 1);
+        fxLater(REVIVE_BURST_MS, () => triggerShake());
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [visualPlayerBoard, visualOpponentBoard]);
 
@@ -10844,9 +10882,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             position: 'relative', width: '100%', height: '100%',
                             display: 'flex', justifyContent: 'center'
                         }}>
+                            {visualOpponentBoard.map((c: any, i: number) => c?.revivedFrom && (
+                                <ReviveFx key={`revive-${c.instanceId}`} offsetX={(opponentSlots.slots[i] - (opponentSlots.count - 1) / 2) * CARD_SPACING * scale}
+                                    height={CARD_HEIGHT * scale} seed={c.instanceId} light={isLightMode} />
+                            ))}
                             {visualOpponentBoard.map((c: any, i: number) => {
-                                const boardSize = visualOpponentBoard.length;
-                                const offsetX = (i - (boardSize - 1) / 2) * CARD_SPACING * scale;
+                                const { slots, count: boardSize } = opponentSlots;
+                                const offsetX = (slots[i] - (boardSize - 1) / 2) * CARD_SPACING * scale;
 
                                 return (
                                     <div key={c?.instanceId || `empty-opp-${i}`}
@@ -10899,7 +10941,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                     backfaceVisibility: 'hidden',
                                                     WebkitBackfaceVisibility: 'hidden'
                                                 }}>
-                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(opponentPlayerId, c)} scale={scale} isLightMode={isLightMode} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (hoveredTarget?.type === 'FOLLOWER' && hoveredTarget.index === i && dragState?.sourceType === 'BOARD') ? '0 0 20px #f56565' : (dragState?.sourceType === 'BOARD' ? '0 0 20px #f6e05e' : undefined) }} isOnBoard={true} isSpecialSummoning={summonedCardIds.has((c as any).instanceId)} /> : <div style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, border: '1px dashed rgba(255,255,255,0.1)', borderRadius: 8 }} />}
+                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(opponentPlayerId, c)} scale={scale} isLightMode={isLightMode} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (hoveredTarget?.type === 'FOLLOWER' && hoveredTarget.index === i && dragState?.sourceType === 'BOARD') ? '0 0 20px #f56565' : (dragState?.sourceType === 'BOARD' ? '0 0 20px #f6e05e' : undefined) }} isOnBoard={true} isSpecialSummoning={!c.revivedFrom && summonedCardIds.has((c as any).instanceId)} /> : <div style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, border: '1px dashed rgba(255,255,255,0.1)', borderRadius: 8 }} />}
                                                 </div>
                                                 {/* Back - Sleeve (opponent's cards use opponent's class sleeve) */}
                                                 {c && (
@@ -11006,9 +11048,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             position: 'relative', width: '100%', height: '100%',
                             display: 'flex', justifyContent: 'center'
                         }}>
+                            {visualPlayerBoard.map((c: any, i: number) => c?.revivedFrom && (
+                                <ReviveFx key={`revive-${c.instanceId}`} offsetX={(playerSlots.slots[i] - (playerSlots.count - 1) / 2) * CARD_SPACING * scale}
+                                    height={CARD_HEIGHT * scale} seed={c.instanceId} light={isLightMode} />
+                            ))}
                             {visualPlayerBoard.map((c: any, i: number) => {
-                                const boardSize = visualPlayerBoard.length;
-                                const offsetX = (i - (boardSize - 1) / 2) * CARD_SPACING * scale;
+                                const { slots, count: boardSize } = playerSlots;
+                                const offsetX = (slots[i] - (boardSize - 1) / 2) * CARD_SPACING * scale;
 
                                 return (
                                     <div key={c?.instanceId || `empty-plr-${i}`}
@@ -11068,7 +11114,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                     backfaceVisibility: 'hidden',
                                                     WebkitBackfaceVisibility: 'hidden'
                                                 }}>
-                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(currentPlayerId, c)} scale={scale} isLightMode={isLightMode} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId && hoveredTarget?.type === 'FOLLOWER') ? '0 0 30px #f56565' : (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? '0 20px 30px rgba(0,0,0,0.6)' : undefined), pointerEvents: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 'none' : 'auto' }} isSelected={selectedCard?.card === c} isOnBoard={true} isSpecialSummoning={summonedCardIds.has((c as any).instanceId)} isMyTurn={gameState.activePlayerId === currentPlayerId} /> : <div style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, border: '1px dashed rgba(255,255,255,0.2)', borderRadius: 8 }} />}
+                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(currentPlayerId, c)} scale={scale} isLightMode={isLightMode} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId && hoveredTarget?.type === 'FOLLOWER') ? '0 0 30px #f56565' : (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? '0 20px 30px rgba(0,0,0,0.6)' : undefined), pointerEvents: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 'none' : 'auto' }} isSelected={selectedCard?.card === c} isOnBoard={true} isSpecialSummoning={!c.revivedFrom && summonedCardIds.has((c as any).instanceId)} isMyTurn={gameState.activePlayerId === currentPlayerId} /> : <div style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale, border: '1px dashed rgba(255,255,255,0.2)', borderRadius: 8 }} />}
                                                 </div>
                                                 {/* Back - Sleeve (only for player's cards) */}
                                                 {c && (
@@ -12912,6 +12958,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 scale={scale}
                                 onComplete={() => setActiveEffects(prev => prev.filter(e => e.key !== effect.key))}
                             />
+                        ) : effect.type === 'REVIVE' ? (
+                            <FxWait key={effect.key} ms={REVIVE_MS - 350} onComplete={() => setActiveEffects(prev => prev.filter(e => e.key !== effect.key))} />
                         ) : effect.type === 'SHATTER' ? (
                             <CardShatter
                                 key={effect.key}

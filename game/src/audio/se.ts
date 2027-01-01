@@ -258,5 +258,5 @@ export const BATTLE_SE: readonly string[] = [
     // 今までの音
     'card', 'gan', 'fon', 'cancel', 'Buon', 'sisiodosi', 'explosion', 'vs', 'coin',
     'slash', 'panch1', 'panch2', 'shot', 'hibi', 'thunder', 'fire', 'ice', 'water', 'ray', 'yami', 'heal',
-    'magic_charge', 'syakin', 'KO',
+    'magic_charge', 'syakin', 'KO', 'revive',
 ];

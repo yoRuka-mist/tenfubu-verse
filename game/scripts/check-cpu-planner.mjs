@@ -1029,6 +1029,26 @@ try {
         }
     }
 
+    // 相手の墓地が多くて yoRuka が同じ姿で戻ってくる場面でも、ただで倒せる攻撃はする。損になる攻撃はしない
+    {
+        const scene = (target = {}, immune = true) => {
+            const s = setup('SENKA', 'YORUKA');
+            s.turnCount = 15;
+            Object.assign(s.players.p1, { hand: [], pp: 0, maxPp: 10, hp: 17, sep: 0, evolutionsUsed: 2, canEvolveThisTurn: false, extraPpUsedEarly: true, extraPpUsedLate: true });
+            s.players.p1.deck = Array.from({ length: 11 }, () => hand('c_shieko'));
+            s.players.p1.board = [unit('c_tenmuho_senka', { currentAttack: 6, currentHealth: 9, maxHealth: 9, hasEvolved: true, turnPlayed: 15 })];
+            if (immune) s.players.p1.board[0].passiveAbilities.push('IMMUNE_TO_DAMAGE_MY_TURN');
+            Object.assign(s.players.p2, { hp: 16, board: [unit('c_yoruka', target)], graveyard: Array.from({ length: 68 }, () => hand('c_setsuna')) });
+            return s;
+        };
+        const attacks = (s, difficulty) => planCpuTurn(s, { difficulty, seed: 7, timeBudgetMs: 5000 }).steps.filter(x => x.move.type === 'ATTACK').length;
+        for (const diff of ['NORMAL', 'HARD']) {
+            assert.equal(attacks(scene(), diff), 2, `${diff}: 戻ってくる yoRuka も、ただで倒せるなら 2 回とも殴る`);
+            assert.equal(attacks(scene({ currentHealth: 1 }), diff), 0, `${diff}: 傷ついた yoRuka を倒して、元気な姿で戻させない`);
+            assert.equal(attacks(scene({}, false), diff), 0, `${diff}: 反撃を受けてまで、戻ってくる yoRuka を殴らない`);
+        }
+    }
+
     // setEngineSimulationMode の切替確認
     {
         const s = setup();

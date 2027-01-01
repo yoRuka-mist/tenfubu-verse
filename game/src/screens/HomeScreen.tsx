@@ -55,7 +55,7 @@ const SHOW_HANDS_KEY = 'spectatorShowHands';
 const readStored = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
 const writeStored = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* 覚えられなくても遊べる */ } };
 
-/** ホームに飾ったカード: ゆっくり回り、つかんで回せる（裏は進化後の絵） */
+/** ホーム画面に表示するカード: ゆっくり回り、つかんで回せる（裏は進化後の絵） */
 const HomeCard: React.FC<{ cardId: string }> = ({ cardId }) => {
     useCardArtVersion(); // 拡張の絵が読めないと分かったら元の絵で描き直す
     const card = cardById(cardId);
