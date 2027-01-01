@@ -43,13 +43,16 @@ import { RatingCalculationResult, calculateWinRating, calculateLossRating, RANK_
 import { createMatchRecordId, getClassRating, updateRatingAfterMatch, saveMatchRecord, SaveMatchRecordParams } from '../firebase/playerData';
 import { getCurrentUser } from '../firebase/auth';
 import { buildRoomMatchRecordParams } from '../core/matchAnalytics';
-import { BATTLE_SE, playSe, preloadSe } from '../audio/se';
+import { BATTLE_SE, playSe, preloadSe, stopSe } from '../audio/se';
 import { cardLinesOf, necromanceSummon, willRevive } from '../audio/cardVoice';
 import { CARD_VOICE_FILES, LEADER_LINES, leaderLineMs, playCardVoice, playHitVoice, playLeaderLine, playStampVoice, preloadLeaderVoices } from '../audio/voice';
 import { CardShatter, FxWait, DamageNumber, DamageWhiteout, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
 import { AttackFxSprite, warmAttackFx } from '../components/AttackFxSprite';
 import { ReviveFx } from '../components/ReviveFx';
 import { REVIVE_BURST_MS, REVIVE_MS, warmReviveFx } from '../components/reviveFxRender';
+import { EntranceFx } from '../components/EntranceFx';
+import { DescentFx } from '../components/DescentFx';
+import { ENTRANCE_SHAKE, ENTRANCE_TIME, entranceOf, entranceSe, warmEntranceFx } from '../components/entranceFxRender';
 import { attackFxOf, fxDef, fxDurationMs, fxFromWire, wireFx, type AttackFxId } from '../fx/attackFx';
 import { DAMAGE_SLAM_IN_MS, DAMAGE_TIERS, type DamageKind, type DamageTier, type HitTier, animateFlash, animateHit, animateLeaderHit, animateLunge, damageShakeTier, damageTierSpec, hitTier, planAttack, raiseDuring, reducedMotion, shakeTier } from '../components/battleFxMotion';
 
@@ -810,6 +813,14 @@ const MultiPickBadge: React.FC<{ n: number; scale: number }> = ({ n, scale }) =>
     }}>{n}</div>
 ) : null;
 
+/** 超進化の後、天から降りてくるカード（〈ゴッド〉あじゃ） */
+const descends = (card: any, useSep?: boolean): boolean => !!useSep && defIdOf(card) === 'c_god_aja';
+/** 超進化した後の見た目（数値と神の光）。演出の終わりに見せる。本物はエンジンが作る */
+const superEvolvedLook = (card: any, divine: boolean) => ({
+    ...card, hasEvolved: true, immuneToEffects: divine, canAttack: false,
+    currentAttack: (card.currentAttack ?? card.attack) + 3, currentHealth: (card.currentHealth ?? card.health) + 3, maxHealth: (card.maxHealth ?? card.health) + 3,
+});
+
 interface EvolutionAnimationProps {
     card: any;
     evolvedImageUrl?: string;
@@ -844,6 +855,7 @@ const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedIm
     const [burstParticles, setBurstParticles] = React.useState<{ id: number; angle: number; dist: number; size: number; delay: number; }[]>([]);
     const [vibrate, setVibrate] = React.useState(false);
     const burstCreatedRef = React.useRef(false); // Track if burst particles have been created
+    const descending = descends(card, useSep);
 
     // Ref for kirakira audio to enable fadeout during FLIP phase
     const kirakiraAudioRef = React.useRef<HTMLAudioElement | null>(null);
@@ -1112,6 +1124,10 @@ const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedIm
                 return () => { if (intervalId) clearInterval(intervalId); };
 
             case 'ZOOM_OUT': {
+                if (descending) { // 元の場所へ戻らず、消えて天から降りてくる（DescentFx が終わりまで受け持つ）
+                    playSERef.current?.('descent_god_aja', 0.9);
+                    return;
+                }
                 // Gradually return to original position, size, and rotation
                 setPosition({ x: startX, y: startY });
 
@@ -1184,9 +1200,29 @@ const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedIm
             position: 'fixed',
             inset: 0,
             zIndex: 10000,
-            background: 'rgba(0,0,0,0.75)',
+            background: descending && phase === 'ZOOM_OUT' ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,0.75)',
+            transition: 'background-color 0.5s',
             pointerEvents: 'none'
         }}>
+            {/* 神の光は描き始めが重いので、白く光っている間に見えない濃さで 1 度描いておく（降臨の途中で引っかからない） */}
+            {descending && (phase === 'WHITE_FADE' || phase === 'FLIP') && (
+                <div aria-hidden style={{ position: 'absolute', left: startX - CARD_WIDTH * scale / 2, top: startY - CARD_HEIGHT * scale / 2, opacity: 0.004 }}>
+                    <Card card={superEvolvedLook(card, true)} isOnBoard={true} isLightMode={isLightMode} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale }} />
+                </div>
+            )}
+            {descending && phase === 'ZOOM_OUT' && (
+                <DescentFx
+                    from={{ x: position.x, y: position.y, width: cardWidth * currentScale, height: cardHeight * currentScale, tilt: 3 }}
+                    land={{ x: startX, y: startY }}
+                    width={CARD_WIDTH * scale}
+                    height={CARD_HEIGHT * scale}
+                    light={isLightMode}
+                    art={<img src={getAssetUrl(resolveCardArt(evolvedImageUrl || card.imageUrl || ''))} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+                    face={<Card card={superEvolvedLook(card, false)} isOnBoard={true} suppressPassives={true} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale }} />}
+                    divineFace={<Card card={superEvolvedLook(card, true)} isOnBoard={true} isLightMode={isLightMode} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale }} />}
+                    onEnd={() => onPhaseChangeRef.current('DONE')}
+                />
+            )}
             {/* 1. Global style block for all particles to avoid thousands of <style> tags */}
             <style>{`
                 ${chargeParticles.map(p => `
@@ -1319,7 +1355,8 @@ const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedIm
                 transition: (phase === 'ZOOM_IN' || phase === 'ZOOM_OUT')
                     ? 'left 0.6s cubic-bezier(0.34, 1.56, 0.64, 1), top 0.6s cubic-bezier(0.34, 1.56, 0.64, 1), transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)'
                     : 'none',
-                transformStyle: 'preserve-3d'
+                transformStyle: 'preserve-3d',
+                display: descending && phase === 'ZOOM_OUT' ? 'none' : undefined
             }}>
                 {/* Consolidated Background Glow - Optimized */}
                 {/* モバイル/軽量モード: filterのblurを削除し、背景グロー自体を非表示 */}
@@ -2349,9 +2386,10 @@ const returnsAsSelf = (card: any): boolean => !!card?.triggers?.some((t: any) =>
  * 場の見た目の並び（左から何番目か）。ラストワードで戻ってきたカードは、倒れたカードと同じ place を引き継いで同じ場所に出る
  * （2 枚並んで見えたり、端まで滑ったりしない）。配列の順番はエンジンの場の順番のままにする
  */
-const boardSlots = (board: any[]): { slots: number[]; count: number } => {
+const boardSlots = (board: any[], /** 登場の演出中のカード。場に出る前から 1 枚ぶん空けておく */ entering?: string): { slots: number[]; count: number } => {
     const places = [...new Set(board.map(c => c.place as number))].sort((a, b) => a - b);
-    return { slots: board.map(c => places.indexOf(c.place)), count: places.length };
+    const extra = entering && !board.some(c => c.instanceId === entering) ? 1 : 0;
+    return { slots: board.map(c => places.indexOf(c.place)), count: places.length + extra };
 };
 const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffectRef?: React.RefObject<boolean>, holdsRef?: React.RefObject<FxHolds>) => {
     const [visualBoard, setVisualBoard] = React.useState<(any & { isDying?: boolean })[]>([]);
@@ -3420,7 +3458,34 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const fxHoldsRef = React.useRef<FxHolds>(new Map());
     const visualPlayerBoard = useVisualBoard(gameState.players[currentPlayerId]?.board || [], isProcessingEffectRef, fxHoldsRef);
     const visualOpponentBoard = useVisualBoard(gameState.players[opponentPlayerId]?.board || [], isProcessingEffectRef, fxHoldsRef);
-    const playerSlots = boardSlots(visualPlayerBoard), opponentSlots = boardSlots(visualOpponentBoard);
+
+    // Card Play Animation State
+    const [playingCardAnim, setPlayingCardAnim] = React.useState<{
+        card: any;
+        sourceIndex: number; // Index in hand (to hide during animation)
+        startX: number; // Screen coordinates
+        startY: number; // Screen coordinates
+        targetX: number; // Screen coordinates (intermediate flying point)
+        targetY: number; // Screen coordinates (intermediate flying point)
+        finalX?: number; // Screen coordinates (Board destination X)
+        finalY?: number; // Screen coordinates (Board destination Y)
+        own: boolean; // 自分が使ったカードか（スリーブの出し分け）
+        onComplete: () => void;
+    } | null>(null);
+
+    // 登場・降臨の演出が終わってから、場の表示に本物が映るまでの間だけ、同じ場所に見せておくカード（hold = 本物が映った後も残す時間）
+    const [landedCard, setLandedCard] = React.useState<{ card: any; own: boolean; x: number; y: number; hold?: number } | null>(null);
+    useEffect(() => {
+        if (!landedCard) return;
+        const shown = [...visualPlayerBoard, ...visualOpponentBoard].some(c => c?.instanceId === landedCard.card.instanceId);
+        const timer = setTimeout(() => setLandedCard(null), landedCard.hold ?? (shown ? 50 : 700));
+        return () => clearTimeout(timer);
+    }, [landedCard, visualPlayerBoard, visualOpponentBoard]);
+    // 切り札の登場演出（場に出るカードだけ）
+    const entrance = playingCardAnim?.finalX !== undefined ? entranceOf(playingCardAnim.card) : undefined;
+    const entering = entrance ? playingCardAnim : landedCard;
+    const enteringId = (own: boolean) => (entering?.own === own ? entering.card.instanceId as string : undefined);
+    const playerSlots = boardSlots(visualPlayerBoard, enteringId(true)), opponentSlots = boardSlots(visualOpponentBoard, enteringId(false));
 
     // --- Visual Board Refs (declared early for use in playEffect) ---
     const visualPlayerBoardRef = React.useRef(visualPlayerBoard);
@@ -4894,12 +4959,20 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // 場に出たカードと自分の手札のカードの攻撃エフェクトの絵と音を先に読む（攻撃・呪文までに間に合わせる）
     const ownHand = gameState.players[currentPlayerId]?.hand;
+    const rivalHand = gameState.players[opponentPlayerId]?.hand;
     React.useEffect(() => {
         for (const card of [...visualPlayerBoard, ...visualOpponentBoard, ...(ownHand ?? [])]) {
             if (card) warmAttackFx(attackFxOf(card as CardModel));
             if (returnsAsSelf(card)) warmReviveFx();
         }
-    }, [visualPlayerBoard, visualOpponentBoard, ownHand]);
+        // 切り札の登場は絵の準備に時間がかかるので、手札にある間に、手の空いた時に 1 つずつ
+        const themes = new Set([...(ownHand ?? []), ...(rivalHand ?? [])].flatMap(card => {
+            const theme = entranceOf(card);
+            return !theme ? [] : theme === 'GOD_AJA' ? [theme, 'DESCENT' as const] : [theme];
+        }));
+        const timers = [...themes].map((theme, i) => setTimeout(() => warmEntranceFx(theme), 350 + i * 250));
+        return () => timers.forEach(clearTimeout);
+    }, [visualPlayerBoard, visualOpponentBoard, ownHand, rivalHand]);
 
     // --- 破壊の演出: 一瞬白く光る → 絵を割った破片が散る＋光の粒、音 destroy ---
     // 墓地へ行ったカードだけ割る（手札へ戻る・消滅は今までどおり薄れて消える）
@@ -5136,6 +5209,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     };
     const triggerShake = (tier: HitTier = 2) => {
         applyShake(`bfx-shake-${tier}`, [1.5, 2.5, 3.5][tier - 1], [220, 320, 460][tier - 1]);
+    };
+    /** フォロワーが場に着いた時の音と揺れ。登場演出のあるカードは、演出の中で済ませている */
+    const landImpact = (card: any) => {
+        if (entranceOf(card)) return;
+        playSE('gan.mp3', 0.6);
+        triggerShake();
     };
     const triggerDamageShake = (level: 0 | DamageTier) => {
         if (level < 2 || reducedMotion()) return;
@@ -6005,8 +6084,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             finalY,
                             own: false,
                             onComplete: () => {
-                                playSE('gan.mp3', 0.6);
-                                triggerShake();
+                                landImpact(card);
                                 setPlayingCardAnim(null);
                             }
                         });
@@ -6327,8 +6405,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     own: mine,
                     onComplete: () => {
                         if (fx.card.type !== 'SPELL') {
-                            playSE('gan.mp3', 0.6);
-                            triggerShake();
+                            landImpact(card);
                         }
                         setPlayingCardAnim(null);
                     }
@@ -6412,20 +6489,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         useSep?: boolean;
     } | null>(null);
 
-    // Card Play Animation State
-    const [playingCardAnim, setPlayingCardAnim] = React.useState<{
-        card: any;
-        sourceIndex: number; // Index in hand (to hide during animation)
-        startX: number; // Screen coordinates
-        startY: number; // Screen coordinates
-        targetX: number; // Screen coordinates (intermediate flying point)
-        targetY: number; // Screen coordinates (intermediate flying point)
-        finalX?: number; // Screen coordinates (Board destination X)
-        finalY?: number; // Screen coordinates (Board destination Y)
-        own: boolean; // 自分が使ったカードか（スリーブの出し分け）
-        onComplete: () => void;
-    } | null>(null);
-
     // Evolution Animation State
     const [evolveAnimation, setEvolveAnimation] = React.useState<{
         card: any;
@@ -6461,13 +6524,15 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         evolveAnimationRef.current = evolveAnimation;
     }, [activeEffects, animatingCards, playingCardAnim, evolveAnimation]);
 
+    // 登場演出の途中（晴れた時）で、もうセリフを言ったカード
+    const entranceVoicedRef = React.useRef<typeof playingCardAnim>(null);
     const finishCardAnimation = useCallback((animation: NonNullable<typeof playingCardAnim>) => {
         if (playingCardAnimRef.current !== animation) return;
         playingCardAnimRef.current = null;
         try {
             animation.onComplete();
             // 出した時のセリフ（自分・相手・CPU・観戦のどれも、ここを通って場に着く）
-            if (animation.card.type !== 'SPELL') playCardVoice(animation.card, 'play', audioSettingsRef.current);
+            if (animation.card.type !== 'SPELL' && entranceVoicedRef.current !== animation) playCardVoice(animation.card, 'play', audioSettingsRef.current);
         } catch (error) {
             console.warn('[GameScreen] Card animation completion failed', error);
         } finally {
@@ -6477,9 +6542,19 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     }, []);
     useEffect(() => {
         if (!playingCardAnim) return;
-        const timeout = setTimeout(() => finishCardAnimation(playingCardAnim), 2500);
+        const timeout = setTimeout(() => finishCardAnimation(playingCardAnim), entrance ? ENTRANCE_TIME[entrance].end + 1500 : 2500);
         return () => clearTimeout(timeout);
-    }, [playingCardAnim, finishCardAnimation]);
+    }, [playingCardAnim, finishCardAnimation, entrance]);
+    // 登場演出の音は、始まりから終わりまでで 1 本
+    useEffect(() => {
+        if (entrance) playSE(entranceSe(entrance), 0.9);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [playingCardAnim]);
+    // 相手が演出を飛ばした・相手の方が早く終わった時: もう場に出ているので、こちらの演出も終える
+    useEffect(() => {
+        if (!entrance || !playingCardAnim) return;
+        if ([...visualPlayerBoard, ...visualOpponentBoard].some(c => c?.instanceId === playingCardAnim.card.instanceId)) finishCardAnimation(playingCardAnim);
+    }, [entrance, playingCardAnim, visualPlayerBoard, visualOpponentBoard, finishCardAnimation]);
 
     // --- Final Cannon Special SE ---
     useEffect(() => {
@@ -6620,6 +6695,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     });
                 }
             }
+            // 神の光が場のカードに灯りきるまで、降りてきたカードを重ねておく
+            if (currentAnim && descends(currentAnim.card, currentAnim.useSep)) {
+                setLandedCard({ card: superEvolvedLook(currentAnim.card, true), own: currentAnim.sourcePlayerId === currentPlayerId, x: currentAnim.startX, y: currentAnim.startY, hold: 900 });
+            }
             // Clear animation
             evolveAnimationRef.current = null;
             setEvolveAnimation(null);
@@ -6631,10 +6710,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const evolvingCard = evolveAnimation?.card;
     useEffect(() => {
         if (!evolvingCard) return;
-        // 保険: 正常は約 5.2 秒（タイマーの遅延で延びる）。約 2 倍
+        // 保険: 正常は約 5.2 秒、降臨は約 8.5 秒（タイマーの遅延で延びる）。約 2 倍
         const timeout = setTimeout(() => {
             if (evolveAnimationRef.current?.card === evolvingCard) handleEvolvePhaseChange('DONE');
-        }, 12_000);
+        }, defIdOf(evolvingCard) === 'c_god_aja' ? 17_000 : 12_000);
         return () => clearTimeout(timeout);
     }, [evolvingCard, handleEvolvePhaseChange]);
 
@@ -6804,8 +6883,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
         const onComplete = () => {
             if (card.type !== 'SPELL') {
-                playSE('gan.mp3', 0.6); // Land sound
-                triggerShake(); // Trigger Shake on Land ONLY if not Spell
+                landImpact(card);
             }
             // Dispatch only once
             // Note: targetId should be retrieved from the current interaction state if applicable
@@ -7861,8 +7939,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         return;
                                     }
                                     if (playedCard.type !== 'SPELL') {
-                                        playSE('gan.mp3', 0.6);
-                                        triggerShake();
+                                        landImpact(playedCard);
                                     }
                                     const curHand = gameStateRef.current.players[opponentPlayerId].hand;
                                     const liveIdx = curHand.findIndex(c => c.instanceId === action.payload.instanceId);
@@ -8042,8 +8119,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         own: false,
                         onComplete: () => {
                             if (bestCard.type !== 'SPELL') {
-                                playSE('gan.mp3', 0.6); // Land sound for CPU card (Follower only)
-                                triggerShake();
+                                landImpact(bestCard);
                             }
                             const chosen = chooseTargets();
                             targetId = chosen.targetId;
@@ -9561,7 +9637,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             // Create onComplete handler that captures necessary values
             const onComplete = () => {
                 const isSpell = animCard.type === 'SPELL';
-                if (!isSpell) triggerShake();
+                if (!isSpell && !entranceOf(animCard)) triggerShake();
                 dispatchAndSend({
                     type: 'PLAY_CARD',
                     playerId: currentPlayerId,
@@ -12627,9 +12703,40 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     </svg>
                 )}
 
+                {landedCard && (
+                    <div aria-hidden style={{ position: 'absolute', left: landedCard.x - CARD_WIDTH * scale / 2, top: landedCard.y - CARD_HEIGHT * scale / 2, zIndex: 11, pointerEvents: 'none' }}>
+                        <Card card={landedCard.card} isOnBoard={true} suppressPassives={!landedCard.hold} isLightMode={isLightMode} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale } as React.CSSProperties} />
+                    </div>
+                )}
+                {/* 切り札の登場演出 */}
+                {playingCardAnim && entrance && (
+                    <EntranceFx
+                        key={`entrance-${playingCardAnim.card.instanceId}`}
+                        theme={entrance}
+                        start={{ x: playingCardAnim.startX, y: playingCardAnim.startY }}
+                        near={{ x: window.innerWidth / 2, y: window.innerHeight / 2 }}
+                        land={{ x: playingCardAnim.finalX!, y: playingCardAnim.finalY! }}
+                        width={CARD_WIDTH * scale}
+                        height={CARD_HEIGHT * scale}
+                        light={isLightMode}
+                        face={<Card card={playingCardAnim.card} isOnBoard={true} suppressPassives={true} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale } as React.CSSProperties} />}
+                        back={<img src={playingCardAnim.own ? mySleeveImg : rivalSleeveImg} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 }} />}
+                        onBurst={() => { const tier = ENTRANCE_SHAKE[entrance]; if (tier) triggerShake(tier); }}
+                        onReveal={() => {
+                            entranceVoicedRef.current = playingCardAnim;
+                            playCardVoice(playingCardAnim.card, 'play', audioSettingsRef.current);
+                        }}
+                        onDone={skipped => {
+                            if (skipped) stopSe(entranceSe(entrance));
+                            setLandedCard({ card: playingCardAnim.card, own: playingCardAnim.own, x: playingCardAnim.finalX!, y: playingCardAnim.finalY! });
+                            finishCardAnimation(playingCardAnim);
+                        }}
+                    />
+                )}
+
                 {/* Play Card Animation Overlay - Now uses game coordinates */}
                 {
-                    playingCardAnim && (
+                    playingCardAnim && !entrance && (
                         <div style={{
                             position: 'absolute',
                             inset: 0,

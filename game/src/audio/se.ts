@@ -259,4 +259,6 @@ export const BATTLE_SE: readonly string[] = [
     'card', 'gan', 'fon', 'cancel', 'Buon', 'sisiodosi', 'explosion', 'vs', 'coin',
     'slash', 'panch1', 'panch2', 'shot', 'hibi', 'thunder', 'fire', 'ice', 'water', 'ray', 'yami', 'heal',
     'magic_charge', 'syakin', 'KO', 'revive',
+    // 切り札の登場
+    'entrance_senka', 'entrance_aja', 'entrance_god_aja', 'entrance_yoruka', 'entrance_tsubumaru', 'entrance_soushippu', 'descent_god_aja',
 ];

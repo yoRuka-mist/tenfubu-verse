@@ -1,0 +1,621 @@
+// 切り札の登場演出を描く（WebGL）。画面いっぱいの絵を、現れるカードの裏と手前の 2 枚に分けて描く。
+// 流れ（出し始めからの ms）: 手札から手前へ（0〜DISSOLVE）→ カードがほどけて消え、画面全体に演出がかかる
+// → 現れる場所に演出が起きてカードを隠す → 演出が消えると、そこにカードがある
+// カードの動きは EntranceFx.tsx の CSS、時刻はここの値を使う。
+
+export type EntranceTheme = 'SENKA' | 'AJA' | 'GOD_AJA' | 'YORUKA' | 'TSUBUMARU' | 'SOUSHIPPU';
+
+/** DESCENT = 〈ゴッド〉あじゃの超進化の降臨（DescentFx.tsx） */
+export type ScreenFxTheme = EntranceTheme | 'DESCENT';
+
+/** 登場演出のあるカード（元のカードの id） */
+export const ENTRANCES: Readonly<Record<string, EntranceTheme>> = {
+    c_senka_knuckler: 'SENKA',
+    c_azya: 'AJA',
+    c_god_aja: 'GOD_AJA',
+    c_yoruka: 'YORUKA',
+    c_tsubumaru_human: 'TSUBUMARU',
+    c_soushippu: 'SOUSHIPPU',
+};
+export const entranceOf = (card: { id: string; defId?: string } | null | undefined): EntranceTheme | undefined =>
+    card ? ENTRANCES[card.defId ?? card.id] : undefined;
+
+/** 手前に来たカードが、ほどけて消え始める時刻 */
+export const ENTRANCE_DISSOLVE_MS = 600;
+/** 降臨: 消えた後に天の光が差し始める時刻と、足が着く時刻 */
+export const DESCENT_LIGHT_MS = 300;
+export const DESCENT_LAND_MS = 2500;
+/** カードごとの時刻（出し始めからの ms）。burst = 山場, show = 演出の下にカードを置く（まだ隠れている）, clear = 晴れ始める, end = 終わり */
+export const ENTRANCE_TIME: Readonly<Record<ScreenFxTheme, { burst: number; show: number; clear: number; end: number }>> = {
+    SENKA: { burst: 1300, show: 1450, clear: 1880, end: 2420 },
+    AJA: { burst: 1450, show: 1460, clear: 1600, end: 2450 },
+    GOD_AJA: { burst: 1450, show: 1460, clear: 1600, end: 2500 },
+    YORUKA: { burst: 1300, show: 2080, clear: 2120, end: 2680 },
+    TSUBUMARU: { burst: 1450, show: 1460, clear: 1600, end: 2450 },
+    SOUSHIPPU: { burst: 1450, show: 1460, clear: 1600, end: 2400 },
+    DESCENT: { burst: 3150, show: 0, clear: 3250, end: 3850 },
+};
+
+/** 揺れの強さ（1〜3）。つぶまると神は静かに着く */
+export const ENTRANCE_SHAKE: Readonly<Record<EntranceTheme, 0 | 1 | 2 | 3>> = { SENKA: 3, AJA: 2, GOD_AJA: 1, YORUKA: 2, TSUBUMARU: 0, SOUSHIPPU: 2 };
+export const entranceSe = (theme: EntranceTheme): string => `entrance_${theme.toLowerCase()}`;
+
+const HEAD = `
+precision highp float;
+uniform float uT, uSeed, uFront, uH;  // 秒, 乱数, 0 = 裏 / 1 = 手前, カードの高さ（画素）
+uniform vec2 uRes, uPos;              // 画面の大きさ, 現れる場所（下が 0 の画素）
+uniform float B, CLR, END;            // 山場, 晴れ始め, 終わり（秒）
+uniform float D0;                     // 画面の演出が始まる時刻
+const float TOUCH = ${(DESCENT_LAND_MS / 1000).toFixed(3)};
+`;
+
+const LIB = `${HEAD}
+const vec2 CARD = vec2(0.372, 0.5);
+const float TAU = 6.2831853;
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.7; a *= 0.5; } return v / 0.9375; }
+float ring2(float x, float per) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash(vec2(mod(i, per), 7.0 + uSeed)), hash(vec2(mod(i + 1.0, per), 7.0 + uSeed)), f); }
+float box(vec2 p, vec2 h, float c) { vec2 q = abs(p) - h + c; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - c; }
+float seg(vec2 p, vec2 a, vec2 b) { vec2 q = p - a, d = b - a; return length(q - d * clamp(dot(q, d) / dot(d, d), 0.0, 1.0)); }
+float line(float d, float w) { return smoothstep(w, 0.0, abs(d)) + 0.35 * exp(-abs(d) / (w * 3.5)); }
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+float ang(vec2 p) { return atan(p.y, p.x) / TAU + 0.5; }
+// カードを包んで噴き上がる炎。x = 熱さ（0〜1）, y = 煙, z = 根元の白さ
+vec3 flame(vec2 p, float u, float tall) {
+  float rise = 1.0 - exp(-u * 17.0), y = p.y + 0.56;
+  float sway = (fbm(vec2(y * 1.1 - uT * 2.4, uSeed)) - 0.5) * 0.36 * smoothstep(0.3, 1.6, y);
+  float wide = mix(0.80, 0.44, smoothstep(0.3, 2.0, y)) * (0.72 + 0.28 * exp(-u * 2.4));
+  float x = (p.x + sway) / wide;
+  vec2 n = vec2((p.x + sway) * 3.1, y * 1.05 - uT * 4.6);
+  vec2 warp = vec2(fbm(n * 0.9 + uSeed), fbm(n * 0.9 + uSeed + 7.3)) - 0.5;
+  float f = fbm(n + warp * 2.2);
+  float ridge = 1.0 - abs(2.0 * fbm(n * vec2(1.5, 0.75) + warp * 3.0 + 11.0) - 1.0) * 2.6;
+  float top = (1.55 + 1.35 * noise(vec2((p.x + sway) * 7.5 + uSeed * 3.0, y * 1.2 - uT * 3.2))) * rise * tall;
+  float body = (1.0 - smoothstep(0.20, 1.10, abs(x) + (f - 0.48) * 1.7)) * smoothstep(top, top * 0.62, y) * smoothstep(-0.16, 0.10, y - 0.16 * x * x + (f - 0.48) * 0.35);
+  float eat = smoothstep(0.26, 1.0, u);
+  float heat = clamp(body * (0.62 + 0.42 * exp(-u * 3.5) + 0.95 * max(ridge, 0.0) * (0.45 + f)) - eat * (1.0 - f * 0.9) * 0.90, 0.0, 1.0);
+  heat *= 0.72 + 0.34 * clamp(ridge, 0.0, 1.0);
+  return vec3(heat, smoothstep(0.0, 0.35, body * (1.0 - eat * 0.8) * (0.5 + f)), exp(-u * 4.5) * (1.0 - smoothstep(0.0, 1.1, y)) + 0.25 * exp(-u * 9.0));
+}
+vec3 pal(vec3 h, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
+  vec3 c = mix(c0, c1, smoothstep(0.06, 0.44, h.x));
+  c = mix(c, c2, smoothstep(0.44, 0.84, h.x));
+  return mix(c, c3, smoothstep(0.55, 1.0, h.x) * clamp(h.z * 1.3, 0.0, 1.0));
+}
+// 現れたカードの外だけ 1（山場の光が引いたら、カードの上には描かない）
+float outside(vec2 p, float u) { return mix(1.0, smoothstep(-0.02, 0.03, box(p, CARD, 0.05)), smoothstep(0.06, 0.30, u)); }
+// 角度で一周してつながる雑音（x = 0〜1 の角度 × per）
+float pnoise(vec2 x, float per) { vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); float a = mod(i.x, per), b = mod(i.x + 1.0, per); return mix(mix(hash(vec2(a, i.y)), hash(vec2(b, i.y)), f.x), mix(hash(vec2(a, i.y + 1.0)), hash(vec2(b, i.y + 1.0)), f.x), f.y); }
+float shock(float d, float u, float r0, float r1, float speed) {
+  if (u <= 0.0) return 0.0;
+  float R = r0 + r1 * (1.0 - exp(-u * speed)), w = 0.16 * exp(-u * 3.0) + 0.02;
+  return smoothstep(w, 0.0, abs(d - R)) * exp(-u * 3.2);
+}
+// 光の魔法陣（sides 角形の星）
+float seal(vec2 q, float open, float sides, float step_, float spin) {
+  float r = length(q), g = 0.0;
+  float sweep = smoothstep(0.0, 0.06, open * 1.08 - fract(ang(q) + 0.25));
+  g += (line(r - 0.95, 0.016) + line(r - 0.82, 0.009)) * sweep;
+  float an = ang(rot(spin) * q);
+  g += smoothstep(0.10, 0.0, abs(fract(an * 24.0) - 0.5) - 0.12) * smoothstep(0.045, 0.02, abs(r - 0.885)) * 0.6 * sweep;
+  vec2 b = rot(-spin * 1.4) * q; float s = 9.0;
+  for (int i = 0; i < 8; i++) {
+    if (float(i) >= sides) break;
+    float t0 = float(i) * TAU / sides, t1 = t0 + step_ * TAU / sides;
+    s = min(s, seg(b, 0.80 * vec2(cos(t0), sin(t0)), 0.80 * vec2(cos(t1), sin(t1))));
+  }
+  g += line(s, 0.011) * smoothstep(0.35, 0.9, open);
+  g += line(r - 0.42, 0.011) * smoothstep(0.3, 0.7, open);
+  return g;
+}
+float fieldEnv() { return smoothstep(D0, D0 + 0.38, uT) * (1.0 - smoothstep(CLR, END - 0.1, uT)); }
+float closeEnv() { return smoothstep(0.95, B, uT); }
+`;
+
+const QUAD_VS = 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }';
+/** それぞれの絵: paint(s = 画面の真ん中が原点・高さ 1, p = 現れる場所が原点・カードの高さ 1, u = BURST からの秒, col に光, tint と dark に画面の色と濃さ) */
+const MAIN = `
+void main() {
+  vec2 s = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y, p = (gl_FragCoord.xy - uPos) / uH;
+  vec3 col = vec3(0.0), tint = vec3(0.0); float dark = 0.0;
+  paint(s, p, uT - B, col, tint, dark);
+  if (uFront < 0.5) dark = max(dark, step(0.5, D0) * 0.45 * smoothstep(0.0, 0.18, uT) * (1.0 - smoothstep(D0, D0 + 0.5, uT)));
+  float out_ = 1.0 - smoothstep(END - 0.3, END, uT); col *= out_; dark *= out_;
+  col = 1.0 - exp(-max(col, 0.0) * 1.3);
+  vec3 c = tint * dark * (1.0 - max(col.r, max(col.g, col.b))) + col;
+  float al = clamp(max(dark, max(c.r, max(c.g, c.b))), 0.0, 1.0);
+  gl_FragColor = vec4(min(c, vec3(al)), al);
+}`;
+
+const PAINT: Record<ScreenFxTheme, string> = {
+    // 盞華: 夕焼けに紅葉が舞い、カードの場所から大きな火柱が上がる。火柱が消えるとカードがある
+    SENKA: `
+const vec3 C0 = vec3(0.30, 0.02, 0.0), C1 = vec3(0.92, 0.13, 0.02), C2 = vec3(1.0, 0.50, 0.07), C3 = vec3(1.0, 0.93, 0.66);
+// 火柱。x = 熱さ, y = 体（不透明さ）
+vec2 pillar(vec2 p, float u, float wide, float seed) {
+  float y = p.y + 0.66, top = 12.0 * (1.0 - exp(-u * 5.5)), gone = smoothstep(CLR - B, CLR - B + 0.50, u);
+  float w = wide * (0.80 + 0.55 * exp(-y * 2.6) + 0.05 * y) * (0.55 + 0.45 * smoothstep(0.0, 0.16, u)) * (1.0 + 0.35 * exp(-u * 9.0));
+  float x = p.x + (noise(vec2(y * 0.55 - uT * 2.6, seed)) - 0.5) * 0.30 * smoothstep(0.2, 2.0, y);
+  vec2 n = vec2(x * 1.9 + seed, y * 0.62 - uT * 5.2);
+  vec2 warp = vec2(fbm(n * 1.1 + 3.0), fbm(n * 1.1 + 9.0)) - 0.5;
+  float f = fbm(n * vec2(1.5, 1.0) + warp * 2.4), lick = fbm(vec2(x * 4.2, y * 1.5 - uT * 8.0) + warp * 1.6);
+  float tongue = fbm(vec2(abs(x) * 2.4 - uT * 1.3 + seed, y * 1.05 - uT * 4.4 + sign(x) * 7.0) + warp * 1.2);
+  float edge = abs(x) / w + (f - 0.5) * 0.95 + (lick - 0.5) * 0.55 + (tongue - 0.52) * 2.0 * smoothstep(0.25, 1.0, abs(x) / w);
+  float cut = smoothstep(top, top * 0.72, y + (lick - 0.5) * 2.4) * smoothstep(-0.10, 0.06, y - 0.10 * x * x + (lick - 0.5) * 0.16);
+  float body = smoothstep(1.02, 0.84, edge + gone * (0.55 + 1.5 * f)) * cut;
+  float strand = 1.0 - abs(2.0 * fbm(n * vec2(2.6, 0.8) + warp * 3.2 + 21.0) - 1.0) * 2.2;
+  float heat = (1.0 - smoothstep(-0.15, 0.95, edge)) * 0.80 + 0.40 * clamp(strand, 0.0, 1.0) * (0.35 + f) + 0.10;
+  return vec2(clamp(heat - gone * 0.45, 0.0, 1.0), body);
+}
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  float e = fieldEnv(), d = length(p), on = step(0.0, u), k = smoothstep(0.95, B, uT), gone = smoothstep(CLR - 0.05, END - 0.15, uT);
+  if (uFront < 0.5) {
+    // 夕焼けの色に染まる
+    tint = mix(vec3(0.20, 0.035, 0.015), vec3(0.085, 0.012, 0.035), smoothstep(-0.4, 0.5, s.y)); dark = 0.74 * e;
+    float haze = fbm(vec2(s.x * 1.5 - uT * 0.35, s.y * 3.4)); col += mix(vec3(0.55, 0.10, 0.02), vec3(0.95, 0.42, 0.10), haze) * smoothstep(0.35, 0.8, haze) * smoothstep(0.55, -0.5, s.y) * 0.50 * e;
+    // 足元が熱くなっていく
+    vec2 g = vec2(p.x, p.y + 0.10); float gl = exp(-dot(g, g) * 1.6);
+    col += vec3(1.0, 0.36, 0.05) * gl * k * k * (1.0 - on) * (0.8 + 0.3 * sin(uT * 60.0));
+    float em = fbm(vec2(p.x * 4.2, p.y * 2.0 - uT * 5.0)), area = exp(-dot(vec2(p.x, (p.y + 0.35) * 1.2), vec2(p.x, (p.y + 0.35) * 1.2)) * 2.6), hot = clamp((em * 1.5 - 0.35) * area * (0.5 + k), 0.0, 1.0); col += pal(vec3(hot, 0.0, hot), C0, C1, C2, C3) * hot * 2.0 * k * (1.0 - on);
+    if (u > 0.0) {
+      // 火柱の照り返しと、広がる火の輪
+      col += vec3(1.0, 0.34, 0.05) * (0.85 * exp(-abs(p.x) * 0.75) + 0.18) * (1.0 - gone) * (0.85 + 0.15 * noise(vec2(uT * 22.0, 1.0)));
+      // 広がる熱の波（線にせず、炎の帯で）
+      float a = ang(p), R = 0.6 + 3.6 * (1.0 - exp(-u * 4.2)), fl = pnoise(vec2(a * 34.0, d * 2.2 - uT * 9.0), 34.0), band = smoothstep(1.5, 0.3, R - d) * smoothstep(R + 0.15, R - 0.85, d + (fl - 0.5) * 1.3);
+      col += mix(C1, C2, fl) * band * fl * exp(-u * 4.2) * 1.7;
+      vec2 q = pillar(p, u, 1.25, 5.0); col += pal(vec3(q.x * 0.72, 0.0, 0.0), C0, C1, C2, C3) * q.y * 1.1;
+    }
+  } else if (u > 0.0) {
+    vec2 q = pillar(p, u, 0.86, 0.0); vec3 c = pal(vec3(q.x, 0.0, 1.0), C0, C1, C2, C3);
+    tint = c; dark = q.y; col += c * q.y * 0.55 * smoothstep(0.35, 0.9, q.x);
+    col += vec3(1.0, 0.85, 0.55) * exp(-u * 24.0) * 1.3 * smoothstep(1.6, 0.0, d);
+  }
+}`,
+    // あじゃ: 月夜と星、氷の風。桃色の魔法陣に 8 本の氷の槍が集まって砕ける
+    AJA: `
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  float e = fieldEnv(), d = length(p), c = closeEnv();
+  if (uFront < 0.5) {
+    tint = mix(vec3(0.015, 0.02, 0.11), vec3(0.06, 0.05, 0.24), smoothstep(-0.5, 0.5, s.y)); dark = 0.84 * e;
+    // 三日月と星
+    vec2 m = s - vec2(0.30, 0.27); float moon = smoothstep(0.100, 0.096, length(m)) * smoothstep(0.086, 0.092, length(m - vec2(-0.040, 0.022)));
+    col += (vec3(0.80, 0.92, 1.0) * moon * 1.7 + vec3(0.20, 0.38, 0.85) * 0.010 / (dot(m, m) + 0.020)) * e;
+    vec2 g = s * 15.0, gi = floor(g), gf = fract(g) - 0.5; float h = hash(gi);
+    vec2 o = gf - (vec2(hash(gi + 3.1), hash(gi + 7.7)) - 0.5) * 0.7; float tw = 0.5 + 0.5 * sin(uT * 9.0 + h * 40.0);
+    col += vec3(0.75, 0.86, 1.0) * step(0.72, h) * tw * (0.0016 / (dot(o, o) + 0.0012) + 0.9 * smoothstep(0.02, 0.0, abs(o.x)) * smoothstep(0.22, 0.0, abs(o.y)) + 0.9 * smoothstep(0.02, 0.0, abs(o.y)) * smoothstep(0.22, 0.0, abs(o.x))) * e;
+    // 氷の風（流れる帯）
+    for (int i = 0; i < 3; i++) { float fi = float(i); float y = s.y + 0.26 - fi * 0.24 + 0.11 * sin(s.x * (2.3 + fi * 0.5) - uT * 3.4 + fi * 2.0) + 0.03 * sin(s.x * 9.0 - uT * 6.0);
+      float th = 0.006 + 0.030 * noise(vec2(s.x * 3.0 - uT * 4.0, fi * 9.0)); float run = smoothstep(0.0, 0.5, (uT - D0) * 3.2 - (s.x + 0.9));
+      col += vec3(0.35, 0.75, 1.0) * (smoothstep(th, 0.0, abs(y)) * 0.75 + 0.20 * exp(-abs(y) * 30.0)) * e * run; }
+    // 魔法陣
+    float open = smoothstep(0.85, 1.25, uT), sz = 1.30 + 0.22 * (1.0 - exp(-max(u, 0.0) * 8.0)) * step(0.0, u), fade = 1.0 - smoothstep(0.65, 1.1, u);
+    float sg = seal(p / sz, open, 8.0, 3.0, uT * 1.3);
+    float pw = 0.9 + 2.0 * exp(-max(u, 0.0) * 7.0) * step(0.0, u);
+    col += mix(vec3(0.95, 0.22, 0.75), vec3(1.0, 0.80, 0.98), clamp(sg * 0.6, 0.0, 1.0)) * sg * pw * fade;
+    col += vec3(0.55, 0.10, 0.50) * smoothstep(1.0, 0.0, d / sz) * open * 0.55 * fade * pw;
+    if (u > 0.0) {
+      col += vec3(0.55, 0.88, 1.0) * (shock(d, u, 0.6, 2.2, 4.5) * 1.3 + shock(d, u - 0.1, 0.4, 1.6, 4.5) * 0.7);
+      float a = ang(p); float mist = fbm(vec2(d * 2.2 - u * 4.5, a * 14.0)) * smoothstep(2.2 * (1.0 - exp(-u * 4.0)), 0.2, d) * exp(-u * 2.2);
+      col += vec3(0.30, 0.60, 0.95) * mist * 1.1 + vec3(0.55, 0.80, 1.0) * exp(-u * 10.0) * 0.45;
+    }
+  } else {
+    // 氷の槍
+    float k = clamp((uT - 1.0) / (B - 1.0), 0.0, 1.0);
+    if (k > 0.0 && u < 0.10) for (int i = 0; i < 8; i++) {
+      float fi = float(i), t = (fi + 0.25) / 8.0 * TAU, kk = clamp(k * 1.25 - mod(fi * 3.0, 8.0) * 0.03, 0.0, 1.0);
+      vec2 q = rot(-t) * p; q.x -= mix(3.6, 1.02, 1.0 - pow(1.0 - min(kk * 1.35, 1.0), 3.0)) - 0.62 * pow(clamp(k * 5.0 - 4.0, 0.0, 1.0), 2.0);
+      float w = 0.085 * (q.x < 0.0 ? 1.0 + q.x / 0.42 : 1.0 - q.x / 0.95), in_ = smoothstep(0.0, 0.012, w - abs(q.y)) * step(-0.42, q.x) * step(q.x, 0.95);
+      vec3 ice = mix(vec3(0.30, 0.62, 1.0), vec3(0.92, 0.99, 1.0), smoothstep(-0.02, 0.03, q.y) * 0.75 + 0.25 * step(0.6, noise(q * 16.0)));
+      float gone = 1.0 - smoothstep(0.0, 0.09, u);
+      col += (ice * in_ * 1.5 + vec3(0.25, 0.6, 1.0) * exp(-max(length(q * vec2(0.5, 1.6)) - 0.1, 0.0) * 9.0) * 0.7) * smoothstep(0.0, 0.15, kk) * gone;
+    }
+    if (u > 0.0) {
+      float a = ang(p), ray = pow(ring2(a * 30.0, 30.0), 4.0);
+      col += vec3(0.65, 0.92, 1.0) * ray * exp(-u * 7.0) * 2.4 * smoothstep(0.40, 0.65, d) * smoothstep(0.8 + 1.5 * (1.0 - exp(-u * 14.0)), 0.5, d) * outside(p, u);
+      col += vec3(0.85, 0.96, 1.0) * exp(-u * 22.0) * 1.8 * smoothstep(1.4, 0.0, d);
+      float o = box(p, CARD, 0.05); col += vec3(0.45, 0.82, 1.0) * exp(-abs(o) * 16.0) * exp(-u * 2.4) * 1.0 * outside(p, u);
+    }
+  }
+}`,
+    // 〈ゴッド〉あじゃ: 天から金の光。光の柱の中を降りてきて、後光が回る
+    GOD_AJA: `
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  float e = fieldEnv(), d = length(p), c = closeEnv();
+  if (uFront < 0.5) {
+    tint = mix(vec3(0.10, 0.055, 0.02), vec3(0.05, 0.06, 0.16), smoothstep(-0.2, 0.6, s.y)); dark = 0.74 * e;
+    vec2 src = vec2((uPos.x - 0.5 * uRes.x) / uRes.y, 0.78), v = s - src; float a = atan(v.x, -v.y);
+    // 天からの光の筋
+    float r = noise(vec2(a * 9.0 + uT * 0.35, 1.0)) * noise(vec2(a * 23.0 - uT * 0.55, 4.0)); r = smoothstep(0.16, 0.62, r);
+    float reach = smoothstep(0.0, 1.0, (uT - D0) * 2.6 - length(v) * 0.5);
+    col += vec3(1.0, 0.74, 0.30) * r * smoothstep(1.55, 0.1, length(v)) * 0.95 * e * reach;
+    col += vec3(1.0, 0.82, 0.45) * 0.045 / (dot(v, v) + 0.06) * e;
+    // 金の雲
+    float cl = fbm(vec2(s.x * 2.3 + uT * 0.30, s.y * 4.2)), low = smoothstep(-0.16, -0.5, s.y + (cl - 0.5) * 0.35);
+    col += mix(vec3(0.55, 0.28, 0.08), vec3(1.0, 0.86, 0.60), smoothstep(0.35, 0.75, cl)) * low * 0.75 * e;
+    // 光の柱
+    float w = mix(0.06, 0.50, c) * (1.0 + 0.7 * exp(-max(u, 0.0) * 5.0) * step(0.0, u)) * (1.0 - 0.75 * smoothstep(0.35, 1.0, u));
+    float beam = smoothstep(w, w * 0.25, abs(p.x)) * smoothstep(-0.62, -0.40, p.y) * smoothstep(0.90, 1.15, uT) * (1.0 - smoothstep(0.45, 1.05, u));
+    col += mix(vec3(1.0, 0.66, 0.20), vec3(1.0, 0.95, 0.80), smoothstep(w, 0.0, abs(p.x))) * beam * (0.55 + 0.45 * noise(vec2(p.x * 14.0, p.y * 0.6 - uT * 5.0))) * 1.35;
+    // 後光（回る日輪）
+    float h = smoothstep(0.0, 0.16, u) * (1.0 - smoothstep(0.70, 1.15, u)) + 0.35 * c * step(u, 0.0); float R = length(p - vec2(0.0, 0.06));
+    float an = ang(rot(uT * 0.7) * (p - vec2(0.0, 0.06))), tooth = abs(fract(an * 24.0) - 0.5) * 2.0, lng = 1.16 + 0.34 * (0.5 + 0.5 * cos(an * TAU * 12.0));
+    col += vec3(1.0, 0.80, 0.34) * (line(R - 0.90, 0.030) * 1.3 + line(R - 1.02, 0.010) + smoothstep(0.0, 0.25, tooth - (R - 1.05) / (lng - 1.05)) * step(1.05, R) * step(R, lng) * 0.9) * h;
+    if (u > 0.0) col += vec3(1.0, 0.84, 0.48) * (shock(d, u, 0.5, 2.8, 3.2) * 1.0 + exp(-u * 7.0) * 0.55);
+  } else {
+    if (u > 0.0) { col += vec3(1.0, 0.95, 0.80) * exp(-u * 14.0) * 1.9 * smoothstep(1.7, 0.0, d);
+      float o = box(p, CARD, 0.05); col += vec3(1.0, 0.80, 0.40) * exp(-max(o, 0.0) * 9.0) * exp(-u * 2.2) * 1.1 * outside(p, u); }
+  }
+}`,
+    // yoRuka: 画面が墨絵になり、黒い霞が立つ。刀が空間を切り、影とも墨ともつかない物がカードの場所へ集まる。それが消えるとカードがある
+    // （画面の色を抜くのは EntranceFx.tsx）
+    YORUKA: `
+const float GATHER = 1.46;
+vec2 swirl(vec2 p, float k) { float d = length(p); return rot(k * 1.5 / (d + 0.35)) * p; }
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  float e = smoothstep(0.50, 0.90, uT) * (1.0 - smoothstep(CLR + 0.02, CLR + 0.50, uT)), g = smoothstep(GATHER, CLR - 0.05, uT), d = length(p);
+  vec2 dir = normalize(vec2(1.0, 0.42)), nrm = vec2(-dir.y, dir.x), mid = vec2(0.0);
+  float sd = dot(s - mid, nrm), al = dot(s - mid, dir), sideC = sd > 0.0 ? 1.0 : -1.0;
+  float slip = u > 0.0 ? sideC * 0.085 * (1.0 - exp(-u * 16.0)) * (1.0 - 0.8 * g) : 0.0;     // 切られた空間がずれる
+  vec2 s2 = s + dir * slip, p2 = p + dir * slip * uRes.y / uH;
+  if (uFront < 0.5) {
+    // 和紙
+    float fib = noise(vec2(s2.x * 260.0, s2.y * 34.0)) * 0.5 + noise(vec2(s2.x * 30.0, s2.y * 240.0)) * 0.5, wash = fbm(s2 * 2.6 + 5.0);
+    vec3 paper = vec3(0.80, 0.77, 0.71) * (0.90 + 0.14 * fib) * (0.82 + 0.26 * wash); float pa = 0.50 * e;
+    // 霞と墨のにじみ
+    vec2 q = s2 * mix(1.0, 1.7, g); q = mix(q, swirl(p2, 1.6 * g) * 0.34, g * 0.75);
+    vec2 w = vec2(fbm(q * 1.7 + vec2(-uT * 0.55, 1.0)), fbm(q * 1.7 + vec2(uT * 0.25, 8.0))) - 0.5;
+    float m = fbm(vec2(q.x * 1.5 - uT * 0.50, q.y * 3.6) + w * 2.1), come = smoothstep(0.66, 1.26, uT);
+    float vig = length(s2 * vec2(0.60, 1.05)), th = mix(1.05, 0.44, come) - 0.34 * smoothstep(0.22, 0.75, vig);
+    float mist = smoothstep(th, th + 0.30, m), rim = smoothstep(0.05, 0.0, abs(m - th - 0.035)) * 0.35 * come;  // にじみの縁は濃い
+    float keep = 1.0 - smoothstep(mix(9.0, 0.7, g) - 1.1, mix(9.0, 0.7, g), d + (m - 0.5) * 2.0);
+    float ink = clamp(mist * 0.93 + rim, 0.0, 1.0) * keep * e;
+    // 集まる筋（墨が吸い寄せられる）
+    float pull = smoothstep(GATHER - 0.04, GATHER + 0.20, uT) * (1.0 - smoothstep(CLR - 0.03, CLR + 0.25, uT)), lg = log(d + 0.25), a = ang(p) + 0.16 * lg + 0.10 * uT;
+    float st = pnoise(vec2(a * 13.0, lg * 1.3 + uT * 4.6), 13.0) * 0.62 + pnoise(vec2(a * 41.0 + 3.0, lg * 2.2 + uT * 6.8), 41.0) * 0.38;
+    float reach = smoothstep(4.6, 1.2, d + 2.4 * g); ink = max(ink, smoothstep(0.50, 0.66, st + 0.16 * reach - 0.05) * reach * pull * 0.96);
+    float halo = smoothstep(1.35, 0.35, d + (st - 0.5) * 0.8) * g * (1.0 - smoothstep(CLR, CLR + 0.35, uT)); ink = max(ink, halo * 0.92);
+    dark = max(pa, ink); tint = mix(paper, vec3(0.018, 0.014, 0.026), smoothstep(0.0, 0.55, ink));
+  } else {
+    // 影とも墨ともつかない塊。晴れる時は、むらに溶けて上へほどける
+    float grow = smoothstep(GATHER + 0.10, CLR - 0.06, uT), gone = clamp((uT - CLR) / 0.52, 0.0, 1.0), t = uT * 1.1;
+    vec2 q = swirl(p, 0.75 * (1.0 - gone)) ; q.y -= 0.35 * gone;
+    vec2 w = vec2(fbm(q * 1.8 + vec2(t, 2.0)), fbm(q * 1.8 + vec2(5.0, -t))) - 0.5; float f = fbm(q * vec2(2.9, 2.1) + w * 2.3 + vec2(0.0, -uT * 1.3));
+    float shp = box(p - vec2(0.0, 0.10 * gone), CARD, 0.06) + (f - 0.52) * 0.62, R = mix(-0.75, 0.30, grow);
+    float mass = smoothstep(R + 0.05, R - 0.09, shp) * step(0.001, grow);
+    float th = mix(0.05, 0.92, gone); mass *= smoothstep(th - 0.05, th + 0.06, 1.0 - f + 0.14 * p.y * (1.0 - gone));
+    float rim = mass * (1.0 - mass) * 4.0;
+    tint = mix(vec3(0.014, 0.010, 0.022), vec3(0.17, 0.14, 0.20), smoothstep(0.50, 0.78, f) * 0.55) + vec3(0.20, 0.06, 0.34) * rim * 0.30 * step(CLR, uT); dark = mass;
+    // 一太刀。真っ黒の中に白い筋が走り、切り口が開いて閉じる
+    float k = uT - (B - 0.07);
+    if (k > 0.0 && u < 0.6) {
+      float asp = 0.5 * uRes.x / uRes.y * 1.12, head = mix(-asp, asp, smoothstep(0.0, 0.065, k)), on = step(al, head), taper = smoothstep(asp, asp * 0.15, abs(al));
+      float black = smoothstep(0.0, 0.03, k) * (1.0 - smoothstep(0.075, 0.13, k)) * 0.88; dark = max(dark, black); tint = mix(tint, vec3(0.008, 0.006, 0.014), black);
+      float open = 0.030 * smoothstep(0.02, 0.10, k) * exp(-max(k - 0.12, 0.0) * 7.5) * taper, gap = smoothstep(open + 0.0015, open - 0.0015, abs(sd)) * step(0.0008, open) * on;
+      dark = max(dark, gap); tint = mix(tint, vec3(0.006, 0.0, 0.016), gap);
+      float wl = 0.0042 * taper * exp(-max(k - 0.10, 0.0) * 4.0) + 0.0003, ed = min(abs(abs(sd) - open), 1.0);
+      col += (vec3(1.0, 0.98, 1.0) * smoothstep(wl, wl * 0.3, ed) * 2.6 + vec3(0.50, 0.26, 0.80) * exp(-ed / (wl * 2.6)) * 0.55) * on * (1.0 - smoothstep(0.24, 0.46, k));
+    }
+  }
+}`,
+    // つぶまる（人の姿）: 雪明かり。大きな雪の結晶が咲く（鳥の群れは粒で描く）
+    TSUBUMARU: `
+float crystal(vec2 q, float grow) {
+  float a = atan(q.y, q.x), r = length(q); a = abs(mod(a + TAU / 12.0, TAU / 6.0) - TAU / 12.0); vec2 v = r * vec2(cos(a), sin(a)); float g = 0.0;
+  g += line(v.y, 0.018) * smoothstep(grow, grow - 0.06, v.x);
+  for (int i = 0; i < 4; i++) { float x = 0.30 + 0.19 * float(i), L = (0.30 - 0.045 * float(i)) * smoothstep(x, x + 0.25, grow); g += line(seg(v, vec2(x, 0.0), vec2(x, 0.0) + L * vec2(0.5, 0.866)), 0.013) * step(0.01, L); }
+  float hx = v.x * 0.966 + v.y * 0.259; g += line(hx - 0.26 * min(grow * 2.0, 1.0), 0.013) * 0.9;
+  return g;
+}
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  float e = fieldEnv(), d = length(p), c = closeEnv();
+  if (uFront < 0.5) {
+    tint = mix(vec3(0.16, 0.22, 0.36), vec3(0.34, 0.42, 0.58), smoothstep(-0.4, 0.5, s.y + 0.15 * fbm(s * 2.0 + uT * 0.2))); dark = 0.72 * e;
+    // 雪明かり（やわらかい玉の光）と、下に積もる雪
+    for (int i = 0; i < 9; i++) { float fi = float(i); vec2 o = vec2((hash(vec2(fi, 1.0)) - 0.5) * 1.8, (hash(vec2(fi, 2.0)) - 0.5) * 1.0 - 0.06 * uT); float R = 0.05 + 0.08 * hash(vec2(fi, 3.0)); col += vec3(0.55, 0.72, 0.95) * smoothstep(R, R * 0.6, length(s - o)) * 0.10 * e; }
+    float snow = s.y + 0.5 - (0.06 + 0.05 * sin(s.x * 3.0) + 0.02 * noise(vec2(s.x * 12.0, 1.0))) * e * 1.5; col += vec3(0.82, 0.90, 1.0) * smoothstep(0.01, -0.01, snow) * 0.95 * e;
+    float grow = 1.45 * (1.0 - pow(1.0 - clamp((uT - 0.95) / (B - 0.95), 0.0, 1.0), 2.0)) + 0.25 * (1.0 - exp(-max(u, 0.0) * 8.0)) * step(0.0, u), fade = 1.0 - smoothstep(0.55, 1.15, u);
+    float g = crystal(rot(0.35 * (uT - B)) * p, grow); float pw = 0.8 + 1.8 * exp(-max(u, 0.0) * 6.0) * step(0.0, u);
+    col += mix(vec3(0.50, 0.78, 1.0), vec3(1.0), clamp(g * 0.6, 0.0, 1.0)) * g * pw * fade * step(0.95, uT);
+    col += vec3(0.50, 0.70, 0.95) * smoothstep(1.5, 0.0, d) * c * 0.50 * fade;
+    if (u > 0.0) col += vec3(0.85, 0.94, 1.0) * (shock(d, u, 0.5, 2.3, 3.6) * 0.9 + shock(d, u - 0.12, 0.4, 1.7, 3.6) * 0.5 + exp(-u * 7.0) * 0.32);
+  } else if (u > 0.0) {
+    col += vec3(0.95, 0.98, 1.0) * exp(-u * 15.0) * 1.7 * smoothstep(1.5, 0.0, d);
+    float o = box(p, CARD, 0.05); col += vec3(0.70, 0.86, 1.0) * exp(-max(o, 0.0) * 10.0) * exp(-u * 2.2) * outside(p, u);
+  }
+}`,
+    // 双疾風: 青い風が走り、2 枚の大きな刃が画面を横切る。両刃が回りながら降りて、十字に斬る
+    SOUSHIPPU: `
+float cres(vec2 q, float r) { float a = length(q) - r, b = length(q - vec2(-0.26 * r, 0.0)) - r * 0.98; return max(a, -b); }
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  float e = fieldEnv(), d = length(p);
+  if (uFront < 0.5) {
+    tint = vec3(0.008, 0.035, 0.10); dark = 0.82 * e;
+    // 風の筋
+    float y = s.y + 0.06 * sin(s.x * 2.2 + uT * 1.6); float st = 0.0;
+    for (int i = 0; i < 3; i++) { float fi = float(i), sc = 26.0 + fi * 22.0, row = floor(y * sc), rn = hash(vec2(row, fi)); float x = fract(s.x * 0.38 - uT * (1.3 + rn * 1.3) + rn * 9.0); st += smoothstep(0.0, 0.5, x) * smoothstep(1.0, 0.93, x) * step(0.62, rn) * smoothstep(0.5, 0.1, abs(fract(y * sc) - 0.5)) * (0.75 - fi * 0.18); }
+    col += vec3(0.25, 0.68, 1.0) * st * 0.55 * e;
+    col += vec3(0.03, 0.16, 0.42) * fbm(vec2(s.x * 1.6 - uT * 2.6, y * 6.0)) * e;
+    // 横切る 2 枚の刃
+    for (int i = 0; i < 2; i++) { float sg = i == 0 ? 1.0 : -1.0, k = (uT - 0.78 - float(i) * 0.16) / 0.42; if (k > 0.0 && k < 1.3) {
+      vec2 c = vec2(mix(-1.5, 1.5, k) * sg, mix(0.34, -0.22, k) * sg), q = (s - c) * vec2(sg, sg); q = rot(0.35) * q; float f = cres(q, 0.34);
+      col += (mix(vec3(0.20, 0.66, 1.0), vec3(0.95, 1.0, 1.0), smoothstep(0.0, -0.05, f)) * smoothstep(0.004, -0.004, f) * 1.7 + vec3(0.15, 0.55, 1.0) * exp(-max(f, 0.0) * 26.0) * 0.8);
+      float tr = smoothstep(0.0, -0.9, q.x) * 0.0 + smoothstep(-1.0, 0.1, q.x) * step(q.x, 0.1) * smoothstep(0.33, 0.22, abs(q.y)); col += vec3(0.10, 0.42, 0.95) * tr * (0.3 + 0.7 * noise(vec2(q.x * 2.0, q.y * 46.0))) * 0.55; } }
+    // 回る両刃（軌跡の輪）
+    float k = clamp((uT - 1.0) / (B - 1.0), 0.0, 1.0), sz = mix(2.6, 1.15, 1.0 - pow(1.0 - k, 2.0)) * (1.0 + 0.9 * (1.0 - exp(-max(u, 0.0) * 6.0)) * step(0.0, u)), R = d / sz;
+    vec2 bq = rot(uT * 21.0) * p / sz; float an = fract((ang(bq) + 0.0) * 2.0), trail = pow(1.0 - an, 2.6) * smoothstep(0.02, 0.35, R) * smoothstep(1.02, 0.80, R);
+    float bl = abs(bq.x) + abs(bq.y) / 0.13 * (1.0 + 0.5 * step(0.0, bq.x * bq.y)) - 1.0, facet = bq.y * sign(bq.x) > 0.0 ? 1.0 : 0.55;
+    float on = smoothstep(0.0, 0.25, k) * (1.0 - smoothstep(0.0, 0.45, u));
+    col += (mix(vec3(0.03, 0.26, 0.85), vec3(0.30, 0.80, 1.0), trail) * trail * 1.3 + mix(vec3(0.20, 0.66, 1.0), vec3(0.94, 1.0, 1.0), facet) * smoothstep(0.03, -0.03, bl) * 2.2 + vec3(0.10, 0.45, 1.0) * exp(-max(bl, 0.0) * 7.0) * 0.6) * on;
+    if (u > 0.0) col += vec3(0.40, 0.82, 1.0) * (shock(d, u, 0.5, 2.6, 5.0) * 1.3 + shock(d, u - 0.1, 0.4, 1.9, 5.0) * 0.7 + exp(-u * 11.0) * 0.38);
+  } else {
+    // 十字斬り（2 太刀）
+    for (int i = 0; i < 2; i++) { float k = uT - (B - 0.10 + float(i) * 0.09); if (k > 0.0) {
+      vec2 dir = normalize(vec2(i == 0 ? 1.0 : -1.0, 0.72)); float al = dot(p, dir), sd = dot(p, vec2(-dir.y, dir.x)) + 0.05 * al * al * 0.3, L = 3.4, head = mix(-L, L, smoothstep(0.0, 0.07, k));
+      float w = 0.085 * smoothstep(0.0, 0.04, k) * exp(-max(k - 0.07, 0.0) * 8.0) * smoothstep(L, L * 0.1, abs(al)) + 0.001, m = mix(1.0, outside(p, u), smoothstep(0.06, 0.14, u));
+      col += (vec3(0.95, 1.0, 1.0) * smoothstep(w, w * 0.4, abs(sd)) * 2.3 + vec3(0.12, 0.58, 1.0) * exp(-abs(sd) / (w * 2.6 + 0.004)) * 1.3) * step(al, head) * exp(-max(k - 0.10, 0.0) * 5.5) * m; } }
+    if (u > 0.0) { col += vec3(0.75, 0.94, 1.0) * exp(-u * 24.0) * 1.5 * smoothstep(1.3, 0.0, d);
+      float a = ang(p) + d * 0.10 - u * 0.5, sw = smoothstep(0.55, 0.95, fbm(vec2(cos(a * TAU), sin(a * TAU)) * 2.6 + vec2(d * 1.2 - u * 6.0, uSeed)) * 1.25); col += vec3(0.20, 0.62, 1.0) * sw * outside(p, u) * smoothstep(1.5, 0.5, d) * exp(-u * 3.0) * 1.5; }
+  }
+}`,
+    // 降臨: 天から光が差し、羽が舞う。着地したら光が集まって、ぴかっと光る
+    DESCENT: `
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  float e = smoothstep(D0, D0 + 0.55, uT) * (1.0 - smoothstep(CLR, END - 0.1, uT)), d = length(p), g = smoothstep(TOUCH + 0.05, B, uT), on = step(0.0, u), land = uT - TOUCH;
+  if (uFront < 0.5) {
+    tint = mix(vec3(0.075, 0.050, 0.045), vec3(0.085, 0.090, 0.19), smoothstep(-0.4, 0.5, s.y)); dark = 0.74 * max(e, smoothstep(0.0, 0.30, uT) * (1.0 - smoothstep(0.5, 0.9, uT)));
+    // 雲の切れ間と、そこから差す光
+    vec2 src = vec2((uPos.x - 0.5 * uRes.x) / uRes.y, 0.66), v = s - src; float a = atan(v.x, -v.y), len = length(v);
+    float r = noise(vec2(a * 7.0 + uT * 0.22, 1.0)) * 0.6 + noise(vec2(a * 19.0 - uT * 0.30, 4.0)) * 0.4; r = smoothstep(0.38, 0.86, r);
+    float reach = smoothstep(0.0, 1.0, (uT - D0) * 1.7 - len * 0.7);
+    col += mix(vec3(1.0, 0.72, 0.34), vec3(1.0, 0.94, 0.80), smoothstep(0.9, 0.1, len)) * r * smoothstep(1.55, 0.05, len) * exp(-a * a * 1.1) * 0.95 * e * reach;
+    float cl = fbm(vec2(s.x * 2.0 + uT * 0.12, s.y * 4.6 - uT * 0.05)), gap = exp(-pow((s.x - src.x) * 2.6, 2.0));
+    float cloud = smoothstep(0.20, 0.52, s.y + (cl - 0.5) * 0.45) * (1.0 - 0.72 * gap);
+    col += mix(vec3(0.30, 0.22, 0.24), vec3(1.0, 0.86, 0.62), smoothstep(0.38, 0.78, cl) * (0.35 + 0.65 * exp(-abs(s.x - src.x) * 1.6))) * cloud * 0.62 * e;
+    col += vec3(1.0, 0.90, 0.66) * 0.040 / (dot(v, v) * 1.6 + 0.05) * e;
+    // 降りてくる道（やわらかい光の柱）
+    float w = 0.62 * (1.0 - 0.72 * g), beam = smoothstep(w, 0.0, abs(p.x)) * smoothstep(-0.72, 0.55, p.y + 0.5 * p.x * p.x);
+    col += mix(vec3(1.0, 0.72, 0.30), vec3(1.0, 0.96, 0.84), smoothstep(w * 0.8, 0.0, abs(p.x))) * beam * (0.62 + 0.38 * noise(vec2(p.x * 9.0, p.y * 0.5 - uT * 1.6))) * 0.72 * e * smoothstep(D0 + 0.10, D0 + 0.75, uT) * (1.0 - smoothstep(0.05, 0.50, u));
+    // 足元: 近づくほど明るく、着いたら静かな輪が広がる
+    vec2 f = vec2(p.x, (p.y + 0.56) * 3.2); float near = smoothstep(TOUCH - 1.1, TOUCH, uT);
+    col += vec3(1.0, 0.82, 0.46) * exp(-dot(f, f) * 1.5) * near * 0.75 * e * (1.0 - 0.6 * g);
+    if (land > 0.0) for (int i = 0; i < 2; i++) { float q = land - float(i) * 0.14; if (q > 0.0) { float R = 0.45 + 1.9 * (1.0 - exp(-q * 3.0)); col += vec3(1.0, 0.86, 0.54) * smoothstep(0.16, 0.0, abs(length(f) - R)) * exp(-q * 3.4) * 0.85; } }
+    // 光が集まる: 吸い込まれる光の筋と、縮む輪
+    float an = ang(p), lg = log(d + 0.2), st = pow(pnoise(vec2(an * 40.0, lg * 1.6 + uT * 5.0), 40.0), 3.0), k = g * (1.0 - on);
+    col += vec3(1.0, 0.86, 0.52) * st * smoothstep(3.4 - 2.0 * g, 0.6, d) * k * 1.5;
+    col += vec3(1.0, 0.88, 0.58) * exp(-d * (3.2 - 1.6 * g)) * k * 1.0;
+    if (u > 0.0) {
+      col += vec3(1.0, 0.86, 0.50) * (shock(d, u, 0.5, 2.6, 3.8) * 1.0 + exp(-u * 8.0) * 0.50);
+      // 一瞬だけ開く後光
+      vec2 h = p - vec2(0.0, 0.05); float R = length(h), sp = ang(rot(uT * 0.5) * h), ray = pow(0.5 + 0.5 * cos(sp * TAU * 16.0), 5.0);
+      col += vec3(1.0, 0.82, 0.42) * (ray * smoothstep(0.50, 0.75, R) * smoothstep(0.9 + 1.5 * (1.0 - exp(-u * 9.0)), 0.6, R) * 1.2 + line(R - 0.92, 0.022) * 0.8) * exp(-u * 3.6);
+    }
+  } else {
+    float gl = box(p, CARD, 0.05), k = g * (1.0 - on);
+    col += vec3(1.0, 0.90, 0.62) * exp(-max(gl, 0.0) * 12.0) * k * k * 0.95;
+    if (u > 0.0) {
+      // ぴかっ: 十字の光
+      float q = exp(-u * 9.0), L = 2.6 * (1.0 - exp(-u * 26.0)); vec2 c = abs(p - vec2(0.0, 0.05));
+      float fl = smoothstep(0.075 * q + 0.004, 0.0, c.y) * smoothstep(L, 0.0, c.x) + smoothstep(0.075 * q + 0.004, 0.0, c.x) * smoothstep(L * 0.8, 0.0, c.y);
+      vec2 x = abs(rot(0.785) * (p - vec2(0.0, 0.05))); fl += 0.5 * (smoothstep(0.05 * q + 0.003, 0.0, x.y) * smoothstep(L * 0.5, 0.0, x.x) + smoothstep(0.05 * q + 0.003, 0.0, x.x) * smoothstep(L * 0.5, 0.0, x.y));
+      col += vec3(1.0, 0.96, 0.84) * (fl * exp(-u * 6.5) * 2.4 + exp(-u * 15.0) * 2.0 * smoothstep(1.6, 0.0, d));
+      col += vec3(1.0, 0.84, 0.48) * exp(-max(gl, 0.0) * 8.0) * exp(-u * 3.5) * 0.7 * outside(p, u);
+    }
+  }
+}`,
+};
+
+// 粒の形: 0 火花・光の筋, 1 紅葉, 2 花びら, 3 羽根, 4 雪, 5 結晶のかけら, 6 墨のしぶき, 7 鳥
+interface Look {
+    /** 画面を流れる粒・集まる粒・弾ける粒の形 */
+    shapes: [number, number, number];
+    /** 大きさ（カードの高さに対する倍率） */
+    sizes: [number, number, number];
+    c1: [number, number, number];
+    c2: [number, number, number];
+    /** 流れる向きと速さ（画面の高さ / 秒） */
+    wind: [number, number];
+    /** 弾けた後に落ちる（正）・昇る（負） */
+    fall: number;
+    /** 山場の粒が、火柱のまわりを回りながら昇る */
+    helix?: boolean;
+}
+const LOOK: Record<ScreenFxTheme, Look> = {
+    SENKA: { shapes: [1, 0, 1], sizes: [0.34, 0.060, 0.34], c1: [0.86, 0.10, 0.04], c2: [1.0, 0.50, 0.10], wind: [0.95, -0.20], fall: 0, helix: true },
+    AJA: { shapes: [2, 5, 5], sizes: [0.13, 0.10, 0.15], c1: [0.62, 0.86, 1.0], c2: [1.0, 0.72, 0.92], wind: [0.75, -0.22], fall: 0.8 },
+    GOD_AJA: { shapes: [3, 0, 3], sizes: [0.22, 0.055, 0.22], c1: [1.0, 0.94, 0.80], c2: [1.0, 0.78, 0.34], wind: [0.06, -0.24], fall: 0.35 },
+    YORUKA: { shapes: [6, 6, 6], sizes: [0.075, 0.15, 0.085], c1: [0.02, 0.012, 0.03], c2: [0.02, 0.012, 0.03], wind: [-0.5, 0.05], fall: -0.25 },
+    TSUBUMARU: { shapes: [7, 4, 7], sizes: [0.34, 0.07, 0.50], c1: [0.97, 0.99, 1.0], c2: [0.78, 0.89, 1.0], wind: [0.95, 0.20], fall: -0.75 },
+    SOUSHIPPU: { shapes: [0, 0, 5], sizes: [0.045, 0.050, 0.17], c1: [0.55, 0.88, 1.0], c2: [0.16, 0.58, 1.0], wind: [2.4, -0.15], fall: 0.25 },
+    DESCENT: { shapes: [3, 0, 0], sizes: [0.27, 0.060, 0.055], c1: [1.0, 0.98, 0.92], c2: [1.0, 0.86, 0.56], wind: [0.05, -0.17], fall: 0.1 },
+};
+
+const MOTE_VS = `${HEAD}
+attribute vec4 a;
+uniform vec3 uShapes, uSizes, uC1, uC2; uniform vec2 uWind; uniform float uFall, uHelix, uGather;
+varying vec2 vDir, vRot; varying vec4 vCol; varying float vLong, vShape, vTurn;
+const float TAU = 6.2831853;
+vec2 at(float t) {
+  if (a.w < 0.42) {
+    float dep = 0.55 + 0.9 * a.z; vec2 span = uRes + 2.0 * uH;
+    vec2 q = vec2(a.x, a.y) * span + uWind * uRes.y * dep * (t - D0);
+    q += vec2(sin(t * 2.3 + a.z * 30.0), cos(t * 1.9 + a.x * 30.0)) * 0.10 * uH;
+    return mod(q, span) - uH;
+  }
+  if (a.w < 0.66) {
+    float b = uGather - 0.60 + a.z * 0.28, k = clamp((t - b) / (uGather - 0.03 - b), 0.0, 1.0), pull = pow(k, 2.3), R = mix(2.2 + 2.6 * a.x, 0.02, pull), g = a.y * TAU + 1.6 * k + 4.5 * pull;
+    return uPos + uH * R * vec2(cos(g), sin(g));
+  }
+  if (uHelix > 0.5) {
+    float u = max(t - B - a.z * 0.45, 0.0), g = a.y * TAU + u * (5.0 + 3.0 * a.x), R = 0.55 + 0.45 * a.x + 0.9 * u;
+    return uPos + uH * vec2(R * cos(g), -0.7 + 0.25 * R * sin(g) + (3.4 + 5.0 * a.x) * u * (0.8 + u));
+  }
+  float u = max(t - uGather - a.z * 0.07, 0.0), go = 1.0 - exp(-u * (2.4 + a.x * 2.4)), g = a.y * TAU, R = 0.30 + (0.8 + 2.3 * a.x * a.x + 0.5 * a.z) * go;
+  return uPos + uH * (R * vec2(cos(g), sin(g)) - vec2(0.0, uFall * u * u * 1.4));
+}
+void main() {
+  float kind = a.w < 0.42 ? 0.0 : a.w < 0.66 ? 1.0 : 2.0;
+  vec2 q = at(uT), m = q - at(uT - 0.022); float speed = length(m), life;
+  float r1 = fract(a.x * 13.7 + a.y * 5.1), r2 = fract(a.y * 17.1 + a.z * 3.3);
+  vShape = kind < 0.5 ? uShapes.x : kind < 1.5 ? uShapes.y : uShapes.z;
+  if (kind < 0.5 && vShape == 7.0 && r1 < 0.62) vShape = 4.0;   // 鳥の間に雪
+  float size = (kind < 0.5 ? uSizes.x : kind < 1.5 ? uSizes.y : uSizes.z) * uH * (0.45 + 0.9 * r1);
+  if (kind < 0.5 && vShape == 4.0) size *= 0.42;
+  if (kind < 0.5) { size *= 0.55 + 0.6 * a.z + 1.6 * smoothstep(0.86, 1.0, a.z); life = smoothstep(D0 + 0.05 + 0.25 * r2, D0 + 0.35 + 0.25 * r2, uT) * (1.0 - smoothstep(CLR + 0.15 * r2, END - 0.1, uT)); }
+  else if (kind < 1.5) { float b = uGather - 0.60 + a.z * 0.28; life = smoothstep(b, b + 0.14, uT) * step(uT, uGather - 0.015); }
+  else { float u = uT - (uHelix > 0.5 ? B + a.z * 0.45 : uGather + a.z * 0.07), L = uHelix > 0.5 ? 0.9 : 0.55 + 0.45 * r2; life = step(0.0, u) * pow(max(1.0 - u / L, 0.0), 0.9); if (vShape > 0.5) life = min(life * 2.2, 1.0); }
+  // 流れる粒は奥行きで、集まる・弾ける粒は半分ずつ、裏と手前に分ける
+  float near = kind < 0.5 ? step(0.62, a.z) : step(0.45, r2);
+  if (kind > 1.5 && uHelix > 0.5) near = step(sin(a.y * TAU + max(uT - B - a.z * 0.45, 0.0) * (5.0 + 3.0 * a.x)), 0.0);
+  if (abs(near - uFront) > 0.5) life = 0.0;
+  vLong = vShape < 0.5 ? clamp(speed / size * 1.7, 0.0, 6.0) : vShape == 6.0 ? clamp(speed / size * 0.8, 0.0, 2.0) : 0.0;
+  vDir = speed > 1e-3 ? m / speed : vec2(0.0, 1.0);
+  float spin = a.y * TAU + uT * (kind < 0.5 ? 2.5 : 6.0) * (r1 - 0.5) * 2.0; if (vShape == 7.0) spin = 0.15 * sin(uT * 3.0 + a.y * 9.0);
+  vRot = vec2(cos(spin), sin(spin));
+  vTurn = vShape == 7.0 ? sin(uT * (26.0 + 9.0 * r1) + a.y * 40.0) : cos(uT * (3.0 + 5.0 * r2) + a.x * 40.0);
+  vCol = vec4(mix(uC1, uC2, vShape == 6.0 ? step(0.72, r2) : r2), life);
+  gl_PointSize = max(size * (1.0 + vLong) * 1.5, 2.0);
+  gl_Position = life > 0.003 ? vec4(q / uRes * 2.0 - 1.0, 0.0, 1.0) : vec4(9.0, 9.0, 0.0, 1.0);
+}`;
+const MOTE_FS = `
+precision highp float;
+varying vec2 vDir, vRot; varying vec4 vCol; varying float vLong, vShape, vTurn;
+float fill(float d, float w) { return smoothstep(w, -w, d); }
+void main() {
+  vec2 c = (gl_PointCoord - 0.5) * 2.0; c.y = -c.y; vec3 col = vec3(0.0); float al = 0.0;
+  if (vShape < 0.5 || vShape == 6.0) {
+    float along = dot(c, vDir) * (1.0 + vLong), side = dot(c, vec2(-vDir.y, vDir.x)) * (1.0 + vLong);
+    float tail = along < 0.0 ? along / (1.0 + vLong * 0.85) : along * 1.25, w = along < 0.0 ? 1.0 + 1.6 * clamp(-along / (1.0 + vLong), 0.0, 1.0) : 1.0, r2 = tail * tail + side * side * w * w;
+    if (vShape < 0.5) { float g = (exp(-r2 * 4.5) + 0.9 * exp(-r2 * 22.0)) * smoothstep(1.0, 0.75, length(c)); col = 1.0 - exp(-(vCol.rgb * g + vec3(1.0) * exp(-r2 * 26.0) * 0.7) * vCol.a * 1.6); al = max(col.r, max(col.g, col.b)); }
+    else { float f = smoothstep(0.62, 0.40, sqrt(r2)); al = f * vCol.a; col = vCol.rgb * al; }
+  } else {
+    vec2 q = mat2(vRot.x, -vRot.y, vRot.y, vRot.x) * c * 1.5; float d, shade = 1.0;
+    if (vShape < 1.5) { q.x /= 0.35 + 0.65 * abs(vTurn); float t = atan(q.x, q.y), r = length(q), k = abs(fract(t / 6.2831853 * 7.0 + 0.5) - 0.5) * 2.0;
+      float R = mix(0.34, 0.98, pow(1.0 - k, 1.5)) * (0.70 + 0.30 * cos(t)) ; if (abs(t) > 2.75) R = 0.26; d = r - R; float stem = max(abs(q.x) - 0.035, abs(q.y + 0.55) - 0.42); d = min(d, stem); shade = 0.72 + 0.28 * smoothstep(0.0, 0.10, k) + 0.25 * vTurn; }
+    else if (vShape < 2.5) { q.x /= 0.30 + 0.70 * abs(vTurn); q.y += 0.15; float w = 0.52 * sqrt(max(1.0 - pow((q.y - 0.10) / 0.80, 2.0), 0.0)) * (0.72 + 0.30 * q.y); d = abs(q.x) - w; d = max(d, 0.10 - length(q - vec2(0.0, 0.95))); d = max(d, abs(q.y - 0.1) - 0.8); shade = 0.80 + 0.25 * q.y; }
+    else if (vShape < 3.5) { q.x += 0.18 * q.y * q.y; q.x /= 0.45 + 0.55 * abs(vTurn); float w = 0.25 * sqrt(max(1.0 - q.y * q.y, 0.0)) * (1.0 - 0.35 * q.y); w *= 1.0 - 0.25 * step(0.80, fract(q.y * 5.0 + abs(q.x) * 3.0)); d = max(abs(q.x) - w, abs(q.y) - 0.98); shade = 0.74 + 0.26 * smoothstep(0.0, 0.05, abs(q.x)); }
+    else if (vShape < 4.5) { d = length(c) * 1.25 - 0.62; shade = 1.0; al = exp(-dot(c, c) * 5.0) * vCol.a; col = vCol.rgb * al; gl_FragColor = vec4(col, al); return; }
+    else if (vShape < 5.5) { q.x /= 0.40 + 0.60 * abs(vTurn); d = abs(q.x) / 0.30 + abs(q.y) / 0.98 - 1.0; d *= 0.25; shade = q.x > 0.0 ? 1.15 : 0.62 + 0.25 * step(0.0, q.y); }
+    else { // 鳥: 羽ばたく 2 枚の翼と体
+      vec2 b = c * 1.12; b.x += 0.10 * b.y; float f = vTurn, w = abs(b.x), arch = 0.02 + f * (0.95 * w - 0.62 * w * w) - 0.10 * w * (1.0 - f), th = 0.235 * pow(max(1.0 - w, 0.0), 0.75) * smoothstep(-0.25, 0.30, w);
+      d = max(abs(b.y - arch + 0.35 * th) - th, w - 0.96); vec2 bd = b - vec2(0.0, -0.05); float body = length(bd * vec2(1.25, 0.72)) - 0.235, tail = max(abs(bd.x) - 0.10 - 0.18 * (-bd.y - 0.3), abs(bd.y + 0.45) - 0.20); d = min(d, min(body, tail)); shade = 0.80 + 0.22 * step(arch, b.y); }
+    float f = fill(d, 0.035); al = f * vCol.a; col = clamp(vCol.rgb * shade, 0.0, 1.0) * al;
+    if (vShape > 4.5 && vShape < 5.5) col = min(col + vec3(0.5) * f * vCol.a * smoothstep(0.86, 1.0, abs(vTurn)), vec3(al));
+  }
+  gl_FragColor = vec4(min(col, vec3(al)), al);
+}`;
+
+interface Gear {
+    canvas: HTMLCanvasElement;
+    gl: WebGLRenderingContext;
+    quads: Partial<Record<ScreenFxTheme, WebGLProgram>>;
+    mote: WebGLProgram;
+    quadBuf: WebGLBuffer;
+    moteBuf: WebGLBuffer;
+}
+const MOTES = 520;
+let gear: Gear | null | undefined;
+
+function program(gl: WebGLRenderingContext, vs: string, fs: string): WebGLProgram {
+    const p = gl.createProgram()!;
+    const logs: string[] = [];
+    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
+        const s = gl.createShader(type)!;
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) logs.push(gl.getShaderInfoLog(s) ?? 'compile');
+        gl.attachShader(p, s);
+    }
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(logs.join('\n') || gl.getProgramInfoLog(p) || 'link');
+    return p;
+}
+
+/** 描く準備（最初だけ時間がかかるので、手札に来たら先に呼ぶ）。描けない端末では false（今までどおりの出し方にする） */
+export function warmEntranceFx(theme: ScreenFxTheme): boolean {
+    try {
+        if (gear === undefined) {
+            gear = null;
+            const canvas = document.createElement('canvas');
+            const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true });
+            if (!gl) return false;
+            canvas.addEventListener('webglcontextlost', () => { gear = undefined; });
+            const quadBuf = gl.createBuffer()!, moteBuf = gl.createBuffer()!;
+            gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+            let s = 20270102;
+            const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+            gl.bindBuffer(gl.ARRAY_BUFFER, moteBuf);
+            gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from({ length: MOTES * 4 }, rnd), gl.STATIC_DRAW);
+            gl.enable(gl.BLEND);
+            gl.disable(gl.DEPTH_TEST);
+            gear = { canvas, gl, quads: {}, mote: program(gl, MOTE_VS, MOTE_FS), quadBuf, moteBuf };
+        }
+        if (!gear) return false;
+        if (!gear.quads[theme]) {
+            gear.quads[theme] = program(gear.gl, QUAD_VS, LIB + PAINT[theme] + MAIN);
+            // 本当の準備は最初に描いた時に走る端末があるので、小さく 1 回描いておく
+            const tiny = [0, 1].map(() => Object.assign(document.createElement('canvas'), { width: 32, height: 18 }));
+            drawEntrance(theme, tiny[0], tiny[1], ENTRANCE_TIME[theme].burst, 16, 9, 3);
+        }
+        return true;
+    } catch (error) {
+        console.warn('[entranceFx] WebGL で描けないので、今までどおりの出し方にします', error);
+        gear = null;
+        return false;
+    }
+}
+
+/** 1 コマ描く。x・y は現れる場所の真ん中（canvas の画素・上が 0）、cardPx はカードの高さ（canvas の画素） */
+export function drawEntrance(theme: ScreenFxTheme, back: HTMLCanvasElement, front: HTMLCanvasElement, ms: number, x: number, y: number, cardPx: number, light = false): void {
+    if (!warmEntranceFx(theme) || !gear) return;
+    const { canvas, gl, quads, mote, quadBuf, moteBuf } = gear;
+    const w = back.width, h = back.height, look = LOOK[theme], time = ENTRANCE_TIME[theme];
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    [back, front].forEach((target, layer) => {
+        gl.viewport(0, 0, w, h);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        for (const [prog, buf, size, mode, count] of [
+            [quads[theme]!, quadBuf, 2, gl.TRIANGLES, 3],
+            [mote, moteBuf, 4, gl.POINTS, light ? MOTES / 2 : MOTES],
+        ] as const) {
+            gl.useProgram(prog);
+            gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+            const at = gl.getAttribLocation(prog, 'a');
+            gl.enableVertexAttribArray(at);
+            gl.vertexAttribPointer(at, size, gl.FLOAT, false, 0, 0);
+            const u = (name: string) => gl.getUniformLocation(prog, name);
+            gl.uniform1f(u('uT'), ms / 1000);
+            gl.uniform1f(u('D0'), (theme === 'DESCENT' ? DESCENT_LIGHT_MS : ENTRANCE_DISSOLVE_MS) / 1000);
+            gl.uniform1f(u('B'), time.burst / 1000);
+            gl.uniform1f(u('CLR'), time.clear / 1000);
+            gl.uniform1f(u('END'), time.end / 1000);
+            gl.uniform1f(u('uSeed'), 3.7);
+            gl.uniform1f(u('uFront'), layer);
+            gl.uniform1f(u('uH'), cardPx);
+            gl.uniform2f(u('uRes'), w, h);
+            gl.uniform2f(u('uPos'), x, h - y);
+            if (prog === mote) {
+                gl.uniform3fv(u('uShapes'), look.shapes);
+                gl.uniform3fv(u('uSizes'), look.sizes);
+                gl.uniform3fv(u('uC1'), look.c1);
+                gl.uniform3fv(u('uC2'), look.c2);
+                gl.uniform2fv(u('uWind'), look.wind);
+                gl.uniform1f(u('uFall'), look.fall);
+                gl.uniform1f(u('uHelix'), look.helix ? 1 : 0);
+                // 粒が集まりきる時刻（yoRuka は切った後に集まる）
+                gl.uniform1f(u('uGather'), (theme === 'YORUKA' ? time.clear : time.burst) / 1000);
+            }
+            gl.blendFunc(gl.ONE, prog === mote ? gl.ONE_MINUS_SRC_ALPHA : gl.ZERO);
+            gl.drawArrays(mode, 0, count);
+        }
+        const ctx = target.getContext('2d');
+        if (!ctx) return;
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(canvas, 0, 0);
+    });
+}

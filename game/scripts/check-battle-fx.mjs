@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { ENTRANCES, ENTRANCE_TIME, entranceSe } from '../src/components/entranceFxRender.ts';
 import { BATTLE_SE, MAX_VOICES, SAME_FILE_GAP_MS, SAME_FILE_MAX, SE_GAIN, admitVoice, seFile, seEnvelope } from '../src/audio/se.ts';
 import {
     ATTACK_FX_LIMIT_MS,
@@ -30,6 +31,13 @@ assert.equal(seFile('hit_leader'), 'hit_leader.mp3');
 // 先読みする音と、掛け目を書いた音は、全部ファイルがある
 const seDir = fileURLToPath(new URL('../public/se/', import.meta.url));
 for (const name of BATTLE_SE) assert.ok(existsSync(seDir + seFile(name)), `missing: ${name}`);
+// 切り札の登場演出: 音が先読みの一覧にあり、隠れている間にカードを置く順番になっている
+for (const theme of Object.values(ENTRANCES)) {
+    assert.ok(BATTLE_SE.includes(entranceSe(theme)), `entrance: no sound ${theme}`);
+    const { burst, show, clear, end } = ENTRANCE_TIME[theme];
+    assert.ok(burst <= show && show <= clear && clear < end && end <= 3000, `entrance: times ${theme}`);
+}
+assert.ok(BATTLE_SE.includes('descent_god_aja'));
 for (const file of Object.keys(SE_GAIN)) assert.ok(existsSync(seDir + file), `missing: ${file}`);
 
 // 同じ音を同じ瞬間に重ねない
