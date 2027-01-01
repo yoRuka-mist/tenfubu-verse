@@ -613,7 +613,7 @@ export const MOCK_CARDS: Card[] = [
         }]
     },
     {
-        id: 's_yucho_of_the_abyss', name: '悠長・オブ・ジ・アビス', cost: 0, type: 'SPELL',
+        id: 's_yucho_of_the_abyss', name: '悠長・オブ・ジ・アビス', cost: 2, type: 'SPELL',
         description: '相手のランダムなフォロワー1体に1ダメージ。これを現在のターン数分行う。',
         flavorText: 'お前それはさすがに悠長・オブ・ジ・アビスやぞ',
         imageUrl: '/cards/yuchooftheabyss.webp',
