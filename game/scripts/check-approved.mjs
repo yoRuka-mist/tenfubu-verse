@@ -554,6 +554,15 @@ try {
             assert.deepEqual(r.players.p2.board.map(c => c.currentHealth), [9, 9 - dmg], `激オコジョ: 進化時 ${dmg} ダメージ`); assert.equal(getCardDefinition('c_gekiokojo').triggers[1].effects[0].value, undefined);
             const empty = setup(); empty.players.p1.board = [unit('c_gekiokojo')]; empty.players.p2.board = []; assert.ok(evolve(empty, useSep).players.p1.board[0].hasEvolved, '激オコジョ: 相手の場が空でも進化できる');
         }
+        for (const [combo, storm] of [[4, false], [5, true]]) { // ノリノリス: コンボ 6 で選んだ 1 体だけ疾走（出たばかりでもリーダーを攻撃できる）
+            const g = setup(); g.players.p1.comboCount = combo; const a = { ...unit('c_dog'), turnPlayed: g.turnCount, canAttack: false }, b = { ...unit('c_dog'), turnPlayed: g.turnCount, canAttack: false }; g.players.p1.board = [a, b];
+            const t = { targetId: b.instanceId, targetIds: [b.instanceId] }, r = play(g, 'c_norinorisu', storm ? t : {}), of = u => r.players.p1.board.find(c => c?.instanceId === u.instanceId);
+            assert.equal(!!of(b).passiveAbilities?.includes('STORM'), storm, `ノリノリス: コンボ${combo + 1}`); assert.equal(!!of(b).canAttack, storm); assert.ok(!of(a).passiveAbilities?.includes('STORM')); assert.deepEqual(stats(of(b)), [3, 3, 3], 'コンボ 3 の強化も残る');
+            assert.equal(selectEffectsOf(withActivePlayTargets(g, 'p1', getCardDefinition('c_norinorisu')), 'PLAY').length, storm ? 1 : 0);
+            if (!storm) continue;
+            const f = gameReducer(r, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: r.players.p1.board.findIndex(c => c?.instanceId === b.instanceId), targetIndex: -1, targetIsLeader: true } }); assert.equal(f.players.p2.hp, r.players.p2.hp - 3, '疾走でリーダーを攻撃できる');
+        }
+        const n6 = setup(); n6.players.p1.comboCount = 5; n6.players.p1.board = []; assert.equal(play(n6, 'c_norinorisu').players.p1.board.filter(Boolean).length, 1, 'ノリノリス: 味方がいなくてもコンボ 6 で出せる');
         for (const [useSep, mine, want] of [[true, true, 1], [false, true, 2], [true, false, 2]]) { // 犬: 手札で働く（自分の超進化だけ）
             let d = setup(); d.players[mine ? 'p1' : 'p2'].hand = [hand('c_dog')]; d.players[mine ? 'p2' : 'p1'].hand = []; d.players.p1.board = [unit('c_mono')];
             d = evolve(d, useSep); assert.ok(d.players.p1.board[0].hasEvolved); assert.equal(d.players[mine ? 'p1' : 'p2'].hand[0].cost, want, `犬: 超進化 ${useSep} 自分 ${mine}`);

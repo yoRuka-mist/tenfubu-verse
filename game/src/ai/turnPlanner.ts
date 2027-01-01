@@ -15,6 +15,7 @@ import {
     restoreSimulationMode,
     selectCandidates,
     selectEffectsOf,
+    withActivePlayTargets,
     slottedSelectEffectsOf,
 } from '../core/engine';
 import { selfDamageAmount, survivesSelfDamage } from '../core/leaderSkills';
@@ -653,6 +654,7 @@ function targetOptions(
     kind: 'PLAY' | 'EVOLVE' | 'SUPER_EVOLVE',
     choice?: number
 ): Array<{ targetId?: string; targetIds?: string[] }> {
+    if (kind === 'PLAY') card = withActivePlayTargets(state, me, card); // コンボなどの条件を満たさない効果の対象は選ばない
     const effects = selectEffectsOf(card, kind, choice);
     if (!effects.length) return [{}];
     const slotted = slottedSelectEffectsOf(effects);
