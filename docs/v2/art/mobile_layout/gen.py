@@ -1,0 +1,17 @@
+"""スマホの対戦画面の配置案を Codex に描かせる（今の画面 now.png を見本に渡す）: python gen.py"""
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+sys.stdout.reconfigure(encoding="utf-8"); sys.path.insert(0, "C:/Dev/tools/codex_image"); import generation
+H = Path(__file__).resolve().parent
+C = """Design mock-up of a phone game screen in landscape, aspect ratio 844:390 (very wide), full-bleed, no phone bezel, no annotation, no arrows, no captions. The attached image is the CURRENT battle screen of a Japanese collectible card game. Redesign ONLY the layout so that the cards become much LARGER and the empty gaps are closed. Keep the same visual style, the same dark navy board, the same card illustrations, gold frames, red heart HP badges, round blue "ターン終了" button, yellow PP counter, and keep every card art recognisable as in the attached image. Five follower cards in the opponent row and five in the player's row, each with cost-less portrait card, attack at lower left, health at lower right. Cards never overlap each other inside a row and never cover the HP badges. Crisp UI, only the Japanese words that already exist in the attached image.
+The player's seven hand cards are the row at the bottom.
+LAYOUT: """
+J = {
+"A": C + "Keep the card information column on the far left but make it narrower (14% of the width). Remove the battle log panel, replace it with one small round icon button. Shrink both leader portrait circles a little: opponent's at the top centre, partly cropped by the top edge; player's at the bottom centre, partly cropped by the bottom edge. The two rows of cards are in the middle, each card 8% of the screen width and 23% of the screen height, with small gaps. The turn button, PP counter at the right edge, slightly smaller. The player's hand is a fan at the lower right, cards larger than now.",
+"B": C + "There is NO information column on the left at all (remove the Nayuta picture and text): the board uses the full width of the screen. Both leader portraits are small circles (18% of screen height visible): opponent's at the top centre, player's at the bottom left of centre. The two rows of follower cards dominate the screen: each card is 9.5% of the screen width and 27% of the screen height, tight gaps, the two rows almost touching. At the far left edge only a slim vertical strip of small round icon buttons (menu, log, help) and the deck piles. At the far right edge the turn button and the PP counter. The player's hand is a wide overlapping row of LARGE cards along the bottom edge from the centre to the right, lower third of the cards cropped by the screen edge.",
+"C": C + "Both leaders are moved OUT of the centre into a narrow column on the left (15% of the width): the opponent's portrait at the top left with its HP badge, the player's portrait at the bottom left with its HP badge, small menu and log icons between them. The whole remaining centre is given to the two rows of follower cards, as large as possible: each card is 11.5% of the screen width and 33% of the screen height, tight gaps, upper row near the top edge. The player's hand is a wide overlapping row of LARGE cards along the bottom edge, lower half cropped by the screen edge. At the right edge the turn button and the PP counter.",
+}
+def draw(j):
+    r = generation.generate("moblayout_" + j, J[j], out_path=H / f"{j}.png", prompts_dir=H / "sent", cwd=H, refs=[H / "now.png"], transparent=False, force=True); print(j, r.status, r.detail[:200], flush=True)
+with ThreadPoolExecutor(3) as ex: list(ex.map(draw, sys.argv[1:] or J))
