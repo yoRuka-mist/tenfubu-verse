@@ -1,18 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { ClassType } from '../core/types';
 import { takeInvalidActiveDecks } from '../core/deckStorage';
 import { deckCloud } from '../firebase/deckData';
-import { CLASS_INFO, isPhoneLayout } from '../ui/classInfo';
+import { useLeave, useV2Zoom } from '../ui/BattleOverlay';
+import { CLASS_INFO } from '../ui/classInfo';
 import { DeckBuilderScreen } from './DeckBuilderScreen';
 import { DeckSelectPanel, type BuilderTarget } from './DeckSelectPanel';
 import '../ui/v2.css';
-
-// v2.css の 1rem（html.v2-rem と同じ式）を、対戦の画面の 1rem=16px に対する倍率にした物。
-// html に v2-rem を付けると後ろの結果画面の文字まで大きさが変わるので、この板だけを拡大する
-const panelZoom = (): number => {
-    const [cols, rows] = isPhoneLayout() ? [84.4, 39] : [100, 56.25];
-    return Math.min(window.innerWidth / cols, window.innerHeight / rows) / 16;
-};
 
 /** 結果画面から開く「デッキを選ぶ」。ホームと同じ板で、選んだデッキはホームの「使うデッキ」にもなる */
 export const ResultDeckPicker: React.FC<{
@@ -26,27 +20,10 @@ export const ResultDeckPicker: React.FC<{
     const [version, setVersion] = useState(0);
     const [builder, setBuilder] = useState<BuilderTarget | null>(null);
     const [notice, setNotice] = useState<{ text: string; key: number }>();
-    const [leaving, setLeaving] = useState(false);
-    const [zoom, setZoom] = useState(panelZoom);
-    const leaveTimer = useRef<ReturnType<typeof setTimeout>>();
-
-    useEffect(() => {
-        const resize = () => setZoom(panelZoom());
-        window.addEventListener('resize', resize);
-        return () => {
-            window.removeEventListener('resize', resize);
-            clearTimeout(leaveTimer.current);
-        };
-    }, []);
+    const zoom = useV2Zoom();
+    const { leaving, close } = useLeave(onClose); // 少し薄れてから消す（ホームの板と同じ長さ）
 
     useEffect(() => deckCloud.subscribeDecks(() => setVersion(value => value + 1)), []);
-
-    // 少し薄れてから消す（ホームの板と同じ長さ）
-    const close = () => {
-        if (leaving) return;
-        setLeaving(true);
-        leaveTimer.current = setTimeout(onClose, 180);
-    };
 
     if (builder) {
         return (

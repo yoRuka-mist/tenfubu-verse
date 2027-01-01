@@ -2,7 +2,7 @@
 import type { GameState } from '../core/types';
 
 /**
- * play: 手札から使った時
+ * play: 手札から出した時（フォロワーは場に着いた時、スペルは使った時）
  * attack: 自分のカードは、攻撃する相手を選ぼうとつかんだ時（つかむたび）。相手のカードは、本当に攻撃した時だけ
  * evolve・superEvolve: 進化の演出が終わって場に戻り、効果が発動する時（効果の無い進化には付けない）
  * destroy: 破壊された時 ／ revive: ネクロマンスで自分を場に戻した時（この時は destroy を言わない）
@@ -35,6 +35,14 @@ export const CARD_VOICES: Readonly<Record<string, Partial<Record<CardLine, strin
 /** 実物のカードのセリフ。デッキに入ったカードは id が p1_c0 のように上書きされるので、defId を先に見る */
 export const cardLinesOf = (card: { id: string; defId?: string } | null | undefined): Partial<Record<CardLine, string>> | undefined =>
     card ? CARD_VOICES[card.defId ?? card.id] : undefined;
+
+const LINE_ORDER: readonly CardLine[] = ['play', 'attack', 'evolve', 'superEvolve', 'destroy', 'revive'];
+
+/** カード一覧で順番に聞く時のセリフ（試合で流れる順。同じ声を使い回す場面は 1 回だけ） */
+export const cardVoiceSequence = (card: Parameters<typeof cardLinesOf>[0]): string[] => {
+    const lines = cardLinesOf(card);
+    return lines ? [...new Set(LINE_ORDER.flatMap(line => lines[line] ?? []))] : [];
+};
 
 /** 先読み用。共通のカードはどのデッキからも出るので、クラスで分けずに全部読む */
 export const CARD_VOICE_FILES: readonly string[] = [...new Set(Object.values(CARD_VOICES).flatMap(lines => Object.values(lines)))];

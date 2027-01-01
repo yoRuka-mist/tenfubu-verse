@@ -8,6 +8,7 @@ import { CostBadge, StatBadge } from '../components/GorgeousBadges';
 import { CLASS_INFO, assetUrl, isPhoneLayout, useV2Rem, leaderFace } from '../ui/classInfo';
 import { canAdd, cardById, countsFromList, fitDeckToRules, cardImage, isClassCard, isExpansion, isRestricted, poolFor, sortedEntries, summarize } from '../ui/deckUtil';
 import { CardTags, CardText } from '../ui/cardInfo';
+import { CardVoiceButton } from '../ui/CardVoiceButton';
 import { Curve } from '../ui/Curve';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { Icon } from '../ui/Icon';
@@ -307,7 +308,7 @@ export const DeckBuilderScreen: React.FC<{
                             <button type="button" className="v-btn big" onClick={() => setViewing(true)}><Icon name="expand" />拡大</button>
                             {pinButton}
                         </div>
-                        <h2 className="t">{shown.name}</h2>
+                        <div className="v-name"><h2 className="t">{shown.name}</h2><CardVoiceButton cardId={shown.id} /></div>
                         <div className="v-tags">{tagChips}</div>
                         <div className="v-fx">{effectText}</div>
                         {(related.length > 0 || viewId) && (

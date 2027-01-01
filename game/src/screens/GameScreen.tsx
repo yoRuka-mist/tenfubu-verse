@@ -20,6 +20,8 @@ import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { BattleIntro } from '../components/BattleIntro';
 import { BattleOutro, OutroPhase } from '../components/BattleOutro';
 import { TurnTimer } from '../components/TurnTimer';
+import { BattleHelp } from '../components/BattleHelp';
+import { BattleMenu } from '../components/BattleMenu';
 import { LeaderStatus } from '../components/LeaderStatus';
 import { survivesSelfDamage } from '../core/leaderSkills';
 import { LeaderIdleVideo, playLeaderHit } from '../components/LeaderIdleVideo';
@@ -608,121 +610,6 @@ const SparkleBurst = ({ x, y }: { x: number, y: number }) => {
                 } as any)}>
                 </div>
             ))}
-        </div>
-    );
-};
-
-// --- Help Modal Component ---
-const HelpModal = ({ onClose }: { onClose: () => void }) => {
-    return (
-        <div
-            style={{
-                position: 'fixed',
-                top: 0,
-                left: 0,
-                width: '100%',
-                height: '100%',
-                background: 'rgba(0,0,0,0.8)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                zIndex: 10000,
-            }}
-            onClick={onClose}
-        >
-            <div
-                style={{
-                    background: 'linear-gradient(135deg, #1a202c 0%, #2d3748 100%)',
-                    borderRadius: 16,
-                    padding: 30,
-                    maxWidth: 700,
-                    maxHeight: '80vh',
-                    overflowY: 'auto',
-                    color: '#fff',
-                    boxShadow: '0 20px 60px rgba(0,0,0,0.5)',
-                    border: '1px solid #4a5568',
-                }}
-                onClick={e => e.stopPropagation()}
-            >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                    <h2 style={{ margin: 0, color: '#63b3ed' }}>ゲームヘルプ</h2>
-                    <button
-                        onClick={onClose}
-                        style={{
-                            background: 'transparent',
-                            border: 'none',
-                            color: '#a0aec0',
-                            fontSize: '1.5rem',
-                            cursor: 'pointer',
-                        }}
-                    >
-                        ✕
-                    </button>
-                </div>
-
-                {/* 基本ルール */}
-                <section style={{ marginBottom: 25 }}>
-                    <h3 style={{ color: '#f6e05e', borderBottom: '1px solid #4a5568', paddingBottom: 8 }}>基本ルール</h3>
-                    <ul style={{ lineHeight: 1.8, paddingLeft: 20, color: '#e2e8f0' }}>
-                        <li>相手リーダーの体力を0にすると勝利となります</li>
-                        <li>毎ターン開始時にカードを1枚ドローし、PP（プレイポイント）が1増加します（最大10）</li>
-                        <li>PPを消費してカードをプレイし、フォロワーを場に出したり、スペルを使用したりします</li>
-                        <li>フォロワーは出したターンには攻撃できません（疾走・突進・進化・超進化を除く）</li>
-                        <li>場に同時に出せるフォロワーは最大5体までです</li>
-                        <li>手札は最大9枚で、超えた分は自動的に墓地へ送られます（つぶまるはリーダースキルで最大10枚）</li>
-                        <li>リーダーは、クラスごとに「リーダースキル」を持っています。対戦中は、リーダーの横の丸い印を押すと内容を見られます</li>
-                    </ul>
-                </section>
-
-                {/* パッシブ効果 */}
-                <section style={{ marginBottom: 25 }}>
-                    <h3 style={{ color: '#f6e05e', borderBottom: '1px solid #4a5568', paddingBottom: 8 }}>パッシブ効果（常時効果）</h3>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                        <div><span style={{ color: '#48bb78', fontWeight: 'bold' }}>[守護]</span>：守護を持つフォロワーがいる間、他のフォロワーやリーダーを攻撃できません</div>
-                        <div><span style={{ color: '#ed8936', fontWeight: 'bold' }}>[疾走]</span>：場に出たターンからリーダーとフォロワーに攻撃できます</div>
-                        <div><span style={{ color: '#4299e1', fontWeight: 'bold' }}>[突進]</span>：場に出たターンからフォロワーにのみ攻撃できます（リーダーは不可）</div>
-                        <div><span style={{ color: '#9f7aea', fontWeight: 'bold' }}>[必殺]</span>：攻撃で相手フォロワーにダメージを与えると、そのフォロワーを破壊します</div>
-                        <div><span style={{ color: '#f56565', fontWeight: 'bold' }}>[ダブル]</span>：1ターンに2回攻撃できます</div>
-                        <div><span style={{ color: '#38b2ac', fontWeight: 'bold' }}>[バリア]</span>：最初に受けるダメージを1回だけ無効化します。破壊効果や手札に戻す効果は無効化できません</div>
-                        <div><span style={{ color: '#718096', fontWeight: 'bold' }}>[隠密]</span>：カードの効果および攻撃対象に選択することができません（ランダム対象の効果やAoEダメージは適用されます）。隠密状態のカードが一度攻撃を行うと、選択不可の効果は解除されます。また、相手の守護を無視して攻撃することができ、この効果は隠密が解除された後も残ります</div>
-                        <div><span style={{ color: '#d69e2e', fontWeight: 'bold' }}>[オーラ]</span>：相手のカードの効果で選択することができません（ランダム対象の効果やAoEダメージは適用されます）。攻撃対象に選択することは可能です</div>
-                    </div>
-                </section>
-
-                {/* トリガー効果 */}
-                <section style={{ marginBottom: 25 }}>
-                    <h3 style={{ color: '#f6e05e', borderBottom: '1px solid #4a5568', paddingBottom: 8 }}>トリガー効果（発動条件）</h3>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                        <div><span style={{ color: '#63b3ed', fontWeight: 'bold' }}>ファンファーレ</span>：カードを手札からプレイした時に発動します</div>
-                        <div><span style={{ color: '#f687b3', fontWeight: 'bold' }}>ラストワード</span>：フォロワーが破壊された時に発動します</div>
-                        <div><span style={{ color: '#faf089', fontWeight: 'bold' }}>進化時</span>：EPを使用してフォロワーを進化させた時に発動します</div>
-                        <div><span style={{ color: '#b794f4', fontWeight: 'bold' }}>超進化時</span>：SEPを使用してフォロワーを超進化させた時に発動します</div>
-                        <div><span style={{ color: '#68d391', fontWeight: 'bold' }}>ターン終了時</span>：自分のターン終了時に発動します</div>
-                    </div>
-                </section>
-
-                {/* 進化システム */}
-                <section style={{ marginBottom: 25 }}>
-                    <h3 style={{ color: '#f6e05e', borderBottom: '1px solid #4a5568', paddingBottom: 8 }}>進化システム</h3>
-                    <ul style={{ lineHeight: 1.8, paddingLeft: 20, color: '#e2e8f0' }}>
-                        <li><span style={{ color: '#faf089' }}>EP（進化ポイント）</span>：先攻は5ターン目から、後攻は4ターン目から使用可能です。1ターンに1回、フォロワーを進化できます（最大2回）</li>
-                        <li><span style={{ color: '#b794f4' }}>SEP（超進化ポイント）</span>：先攻は7ターン目から、後攻は6ターン目から使用可能です。1ターンに1回、フォロワーを超進化できます（最大2回）</li>
-                        <li>進化および超進化は、1ターンにどちらか1回までです。どちらも1ターンに1回ずつ行うということはできません</li>
-                        <li>進化するとフォロワーのステータスが+2/+2され、突進と同じく即座にフォロワーに攻撃可能になります</li>
-                        <li>超進化するとフォロワーのステータスが+3/+3され、突進と同じく即座にフォロワーに攻撃可能になります。また、自分のターン中は超進化したフォロワーはダメージを受けず、破壊もされません（必殺や自分で破壊する効果も無効）</li>
-                    </ul>
-                </section>
-
-                {/* 後攻救済 */}
-                <section>
-                    <h3 style={{ color: '#f6e05e', borderBottom: '1px solid #4a5568', paddingBottom: 8 }}>後攻救済システム</h3>
-                    <ul style={{ lineHeight: 1.8, paddingLeft: 20, color: '#e2e8f0' }}>
-                        <li><span style={{ color: '#ed8936' }}>エクストラPP</span>：後攻プレイヤーのみ使用可能です</li>
-                        <li>1〜5ターン目に1回、6ターン目以降に1回、計2回までPP +1を獲得できます</li>
-                        <li>PPは元のPPから先に使い、+1は足りない時だけ使います。+1を使わずにターンを終えれば、使える回数は減りません</li>
-                    </ul>
-                </section>
-            </div>
         </div>
     );
 };
@@ -4140,7 +4027,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     }, [hoveredTarget, dragState, playSE]);
 
     const bgmRef = React.useRef<HTMLAudioElement | null>(null);
-    const [showSettings, setShowSettings] = React.useState(false);
 
     // BGM Management
     React.useEffect(() => {
@@ -4156,7 +4042,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     }, [audioSettings]);
     const [showMenu, setShowMenu] = React.useState(false);
     const [showHelp, setShowHelp] = React.useState(false);
-    const [showSurrenderConfirm, setShowSurrenderConfirm] = React.useState(false);
 
     // 降参処理
     const handleSurrender = React.useCallback(() => {
@@ -4167,7 +4052,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             isHost,
             adapterExists: !!adapter
         });
-        setShowSurrenderConfirm(false);
         setShowMenu(false);
 
         // Task 4: ランクマッチでの降参タイムスタンプを保存（不正対策）
@@ -4834,6 +4718,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 const diff = curr.hp - prev.hp;
                 const isMe = pid === currentPlayerId;
                 const ref = isMe ? playerLeaderRef.current : opponentLeaderRef.current;
+                // ドレインの回復は、攻撃が当たる瞬間に光と音を出す（効果の回復は、効果を解く所が出す）
+                const hold = leaderHpHoldRef.current[pid];
+                if (hold?.drain && performance.now() < hold.until + 1500) {
+                    hold.drain = false;
+                    fxLater(Math.max(0, hold.until - performance.now()), () => playEffect('HEAL', pid));
+                }
                 if (ref) {
                     const coords = getScreenCoordsFromElement(ref);
                     newDamages.push({
@@ -4843,6 +4733,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         x: coords.x,
                         y: coords.y,
                         kind: 'heal',
+                        at: leaderAt(pid),
                         leaderPid: pid
                     });
                 }
@@ -5249,7 +5140,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         if (victim && victim.hp > 0) playHitVoice(pid, victim.class, audioSettingsRef.current);
     };
     // リーダーの体力の表示を、当たりの瞬間まで前の値のままにする
-    const leaderHpHoldRef = React.useRef<Record<string, { until: number, value: number }>>({});
+    const leaderHpHoldRef = React.useRef<Record<string, { until: number, value: number, /** ドレインで回復する側 */ drain?: boolean }>>({});
     const [, setFxTick] = React.useState(0);
     const heldLeaderHp = (pid: string, hp: number): number => {
         const hold = leaderHpHoldRef.current[pid];
@@ -5285,11 +5176,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             });
         }
         const mine = attack.attackerPid === currentPlayerId;
+        const attackerCard = (mine ? visualPlayerBoardRef.current : visualOpponentBoardRef.current)
+            .find((c: any) => c && c.instanceId === attack.attackerInstanceId);
         // 自分のカードは、つかんだ時にもう言っている。相手がつかむ所は見えないので、攻撃した時に言う（観戦は両方とも）
-        if (!mine || isSpectator) {
-            const attackerBoard = mine ? visualPlayerBoardRef.current : visualOpponentBoardRef.current;
-            playCardVoice(attackerBoard.find((c: any) => c && c.instanceId === attack.attackerInstanceId), 'attack', audioSettingsRef.current);
-        }
+        if (!mine || isSpectator) playCardVoice(attackerCard, 'attack', audioSettingsRef.current);
         const targetPid = mine ? opponentPlayerId : currentPlayerId;
         const effectType = attack.effectType || 'SLASH';
         const effectIndex = attack.targetIsLeader ? -1 : attack.targetIndex;
@@ -5327,15 +5217,19 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         const now = performance.now();
 
         // 表示の更新を当たりの瞬間まで止める（終わった分は片付ける）
+        const holdLeader = (pid: string, drain?: boolean) => {
+            // ここは古い描画の関数から呼ばれる事があるので、今の状態は ref から読む
+            leaderHpHoldRef.current[pid] = { until: now + plan.impact, value: heldLeaderHp(pid, gameStateRef.current.players[pid]?.hp ?? 0), drain };
+            fxLater(plan.impact + 4, () => setFxTick(tick => tick + 1));
+        };
+        if ((attackerCard as any)?.passiveAbilities?.includes('DRAIN')) holdLeader(attack.attackerPid, true);
         const holds = fxHoldsRef.current;
         holds.forEach((hold, id) => { if (hold.stats <= now && hold.death <= now) holds.delete(id); });
         if (attack.attackerInstanceId) {
             holds.set(attack.attackerInstanceId, { stats: now + (plan.counterImpact ?? plan.impact), death: now + plan.settle });
         }
         if (attack.targetIsLeader) {
-            // ここは古い描画の関数から呼ばれる事があるので、今の状態は ref から読む
-            leaderHpHoldRef.current[targetPid] = { until: now + plan.impact, value: heldLeaderHp(targetPid, gameStateRef.current.players[targetPid]?.hp ?? 0) };
-            fxLater(plan.impact + 4, () => setFxTick(tick => tick + 1));
+            holdLeader(targetPid);
         } else if (attack.targetInstanceId) {
             holds.set(attack.targetInstanceId, { stats: now + plan.impact, death: now + plan.settle });
         }
@@ -6534,6 +6428,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         playingCardAnimRef.current = null;
         try {
             animation.onComplete();
+            // 出した時のセリフ（自分・相手・CPU・観戦のどれも、ここを通って場に着く）
+            if (animation.card.type !== 'SPELL') playCardVoice(animation.card, 'play', audioSettingsRef.current);
         } catch (error) {
             console.warn('[GameScreen] Card animation completion failed', error);
         } finally {
@@ -6558,9 +6454,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }
     }, [playingCardAnim, audioSettings]);
 
-    // --- カードのセリフ: 使った時（自分・相手・CPU・観戦のどれも、この演出を通る） ---
+    // --- カードのセリフ: スペルは使った時（場に出ないので）。フォロワーは場に着いた時で、finishCardAnimation で鳴らす ---
     useEffect(() => {
-        if (playingCardAnim) playCardVoice(playingCardAnim.card, 'play', audioSettingsRef.current, 150);
+        if (playingCardAnim?.card.type === 'SPELL') playCardVoice(playingCardAnim.card, 'play', audioSettingsRef.current, 150);
     }, [playingCardAnim]);
 
     // 描いた直後（位置を測るほかの effect より先）にそろえる
@@ -10474,176 +10370,20 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 )}
 
                 {/* --- Help Modal --- */}
-                {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
+                {showHelp && <BattleHelp onClose={() => setShowHelp(false)} />}
 
-                {/* --- Menu Overlay --- */}
+                {/* --- Menu --- */}
                 {showMenu && (
-                    <div style={{
-                        position: 'absolute', inset: 0, zIndex: 4000,
-                        background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(5px)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        padding: '16px',
-                    }} onClick={() => setShowMenu(false)}>
-                        <div style={{
-                            background: '#2d3748',
-                            padding: `${Math.max(16, 24 * scale)}px`,
-                            borderRadius: 16,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: `${Math.max(10, 14 * scale)}px`,
-                            width: Math.min(320, window.innerWidth - 32),
-                            maxHeight: 'calc(100dvh - 32px)',
-                            border: '1px solid rgba(255,255,255,0.1)',
-                        }} onClick={e => e.stopPropagation()}>
-                            <h2 style={{ margin: 0, textAlign: 'center', borderBottom: '1px solid #4a5568', paddingBottom: 8, color: '#fff', fontSize: `${Math.max(1, 1.3 * scale)}rem`, flexShrink: 0 }}>メニュー</h2>
-
-                            {!showSettings ? (
-                                <>
-                                    <button onClick={() => setShowMenu(false)} style={{ padding: `${Math.max(10, 12 * scale)}px`, background: '#4a5568', border: 'none', color: 'white', borderRadius: 8, cursor: 'pointer', fontSize: `${Math.max(0.85, 1 * scale)}rem` }}>再開</button>
-                                    <button onClick={() => setShowSettings(true)} style={{ padding: `${Math.max(10, 12 * scale)}px`, background: '#2b6cb0', border: 'none', color: 'white', borderRadius: 8, cursor: 'pointer', fontSize: `${Math.max(0.85, 1 * scale)}rem` }}>設定</button>
-                                    <button onClick={() => setShowSurrenderConfirm(true)} style={{ padding: `${Math.max(10, 12 * scale)}px`, background: '#e53e3e', border: 'none', color: 'white', borderRadius: 8, cursor: 'pointer', fontSize: `${Math.max(0.85, 1 * scale)}rem` }}>降参</button>
-                                </>
-                            ) : (
-                                <>
-                                    {/* 戻るボタン（上部） */}
-                                    <button onClick={() => setShowSettings(false)} style={{
-                                        padding: `${Math.max(6, 8 * scale)}px ${Math.max(12, 16 * scale)}px`,
-                                        background: '#4a5568', border: 'none', color: 'white',
-                                        borderRadius: 6, cursor: 'pointer',
-                                        fontSize: `${Math.max(0.75, 0.85 * scale)}rem`,
-                                        alignSelf: 'flex-start', flexShrink: 0,
-                                    }}>← 戻る</button>
-
-                                    {/* スクロール可能な設定コンテンツ */}
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: `${Math.max(10, 12 * scale)}px`, overflowY: 'auto', flex: 1, minHeight: 0, WebkitOverflowScrolling: 'touch' }}>
-                                        <h3 style={{ margin: 0, color: '#cbd5e0', fontSize: `${Math.max(0.85, 1 * scale)}rem` }}>音声設定</h3>
-
-                                        {/* BGM Toggle + Volume */}
-                                        <div>
-                                            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'white', marginBottom: 4, fontSize: `${Math.max(0.8, 0.9 * scale)}rem` }}>
-                                                BGM再生
-                                                <input type="checkbox" checked={audioSettings.bgmEnabled} onChange={e => setAudioSettings((prev: any) => ({ ...prev, bgmEnabled: e.target.checked }))}
-                                                    style={{ width: 18, height: 18 }}
-                                                />
-                                            </label>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                                <input type="range" min="0" max="1" step="0.01" value={audioSettings.bgm}
-                                                    onChange={e => setAudioSettings((prev: any) => ({ ...prev, bgm: parseFloat(e.target.value) }))}
-                                                    style={{ flex: 1 }}
-                                                />
-                                                <span style={{ color: '#a0aec0', fontSize: `${Math.max(0.7, 0.8 * scale)}rem`, minWidth: 32, textAlign: 'right' }}>{Math.round(audioSettings.bgm * 100)}%</span>
-                                            </div>
-                                        </div>
-
-                                        {/* 配信モード */}
-                                        <div>
-                                            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'white', marginBottom: 4, fontSize: `${Math.max(0.8, 0.9 * scale)}rem` }}>
-                                                配信モード
-                                                <input type="checkbox" checked={!!audioSettings.streamingMode} onChange={e => setAudioSettings((prev: any) => ({ ...prev, streamingMode: e.target.checked }))}
-                                                    style={{ width: 18, height: 18 }}
-                                                />
-                                            </label>
-                                            <div style={{ color: '#a0aec0', fontSize: `${Math.max(0.7, 0.8 * scale)}rem` }}>動画サイトで権利の確認が入る曲を流しません</div>
-                                        </div>
-
-                                        {/* SE Toggle + Volume */}
-                                        <div>
-                                            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'white', marginBottom: 4, fontSize: `${Math.max(0.8, 0.9 * scale)}rem` }}>
-                                                SE再生
-                                                <input type="checkbox" checked={audioSettings.seEnabled} onChange={e => setAudioSettings((prev: any) => ({ ...prev, seEnabled: e.target.checked }))}
-                                                    style={{ width: 18, height: 18 }}
-                                                />
-                                            </label>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                                <input type="range" min="0" max="1" step="0.01" value={audioSettings.se}
-                                                    onChange={e => setAudioSettings((prev: any) => ({ ...prev, se: parseFloat(e.target.value) }))}
-                                                    style={{ flex: 1 }}
-                                                />
-                                                <span style={{ color: '#a0aec0', fontSize: `${Math.max(0.7, 0.8 * scale)}rem`, minWidth: 32, textAlign: 'right' }}>{Math.round(audioSettings.se * 100)}%</span>
-                                            </div>
-                                        </div>
-
-                                        {/* Voice Volume */}
-                                        <div>
-                                            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'white', marginBottom: 4, fontSize: `${Math.max(0.8, 0.9 * scale)}rem` }}>
-                                                ボイス
-                                                <input type="checkbox" checked={audioSettings.voiceEnabled} onChange={e => setAudioSettings((prev: any) => ({ ...prev, voiceEnabled: e.target.checked }))}
-                                                    style={{ width: 18, height: 18 }}
-                                                />
-                                            </label>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                                <input type="range" min="0" max="1" step="0.01" value={audioSettings.voice}
-                                                    onChange={e => setAudioSettings((prev: any) => ({ ...prev, voice: parseFloat(e.target.value) }))}
-                                                    style={{ flex: 1 }}
-                                                />
-                                                <span style={{ color: '#a0aec0', fontSize: `${Math.max(0.7, 0.8 * scale)}rem`, minWidth: 32, textAlign: 'right' }}>{Math.round(audioSettings.voice * 100)}%</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </>
-                            )}
-                        </div>
-                    </div>
-                )}
-
-                {/* --- Surrender Confirm Dialog --- */}
-                {showSurrenderConfirm && (
-                    <div style={{
-                        position: 'absolute', inset: 0, zIndex: 4100,
-                        background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(5px)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center'
-                    }} onClick={() => setShowSurrenderConfirm(false)}>
-                        <div style={{
-                            background: '#2d3748',
-                            padding: `${Math.max(20, 40 * scale)}px`,
-                            borderRadius: 16,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: `${Math.max(12, 20 * scale)}px`,
-                            minWidth: Math.min(320, window.innerWidth * 0.85),
-                            maxHeight: '85vh',
-                            overflowY: 'auto',
-                            border: '2px solid #e53e3e',
-                            boxShadow: '0 0 30px rgba(229, 62, 62, 0.3)'
-                        }} onClick={e => e.stopPropagation()}>
-                            <h2 style={{ margin: 0, textAlign: 'center', color: '#fff', fontSize: '1.5rem' }}>降参しますか？</h2>
-                            <p style={{ margin: 0, textAlign: 'center', color: '#a0aec0', fontSize: '1rem' }}>
-                                降参すると敗北となります。
-                            </p>
-                            <div style={{ display: 'flex', gap: 15, marginTop: 10 }}>
-                                <button
-                                    onClick={() => setShowSurrenderConfirm(false)}
-                                    style={{
-                                        flex: 1,
-                                        padding: 15,
-                                        background: '#4a5568',
-                                        border: 'none',
-                                        color: 'white',
-                                        borderRadius: 8,
-                                        cursor: 'pointer',
-                                        fontSize: '1.1rem'
-                                    }}
-                                >
-                                    キャンセル
-                                </button>
-                                <button
-                                    onClick={handleSurrender}
-                                    style={{
-                                        flex: 1,
-                                        padding: 15,
-                                        background: '#e53e3e',
-                                        border: 'none',
-                                        color: 'white',
-                                        borderRadius: 8,
-                                        cursor: 'pointer',
-                                        fontSize: '1.1rem'
-                                    }}
-                                >
-                                    降参する
-                                </button>
-                            </div>
-                        </div>
-                    </div>
+                    <BattleMenu
+                        audioSettings={audioSettings}
+                        onAudioSettingsChange={changes => setAudioSettings((prev: any) => ({ ...prev, ...changes }))}
+                        me={{ cls: currentPlayerClass, name: player.name, hp: player.hp }}
+                        foe={{ cls: opponentClass, name: opponent.name, hp: opponent.hp }}
+                        turn={gameState.turnCount}
+                        onHelp={() => setShowHelp(true)}
+                        onSurrender={handleSurrender}
+                        onClose={() => setShowMenu(false)}
+                    />
                 )}
 
                 {/* --- Left Sidebar: Card Info & Menu (Responsive width) --- */}

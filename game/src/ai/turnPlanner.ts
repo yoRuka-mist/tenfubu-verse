@@ -485,6 +485,7 @@ function bodyValue(c: BoardCard): number {
     if (hasPassive(c, 'AURA')) v += 1.0;
     if (hasPassive(c, 'DAMAGE_CAP')) v += 1.8;
     if (hasPassive(c, 'GUTS_ONCE')) v += 1.6;
+    if (hasPassive(c, 'DRAIN')) v += (c.currentAttack ?? 0) * 0.5;
     if (hasPassive(c, 'IMMUNE_TO_FOLLOWER_DAMAGE')) v += 2.2;
     if (hasPassive(c, 'GUTS_MY_TURN')) v += 0.9;
     if (c.immuneToEffects) v += 16;

@@ -457,10 +457,11 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_bucchi', name: 'ぶっちー', cost: 5, type: 'FOLLOWER',
         attack: 1, health: 3,
-        description: 'ファンファーレ：「まなりー」3体を出す。',
+        description: '[隠密]\nファンファーレ：「まなりー」3体を出す。',
         flavorText: 'ぶっちー「やはりてんふぶバースか…私も同行しよう」\n盞華「ぶっち院」',
         imageUrl: '/cards/bucchi.webp',
         evolvedImageUrl: '/cards/bucchi_2.webp',
+        passiveAbilities: ['STEALTH'],
         attackEffectType: 'SLASH',
         relatedCards: ['c_manary'],
         triggers: [{
@@ -493,12 +494,12 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_manary', name: 'まなりー', cost: 2, type: 'FOLLOWER',
         attack: 2, health: 2,
-        description: '[守護]',
+        description: '[守護] [ドレイン]',
         flavorText: 'チム木で足湯すんのきもちえ～^^',
         imageUrl: '/cards/manary.webp',
         evolvedImageUrl: '/cards/manary_2.webp',
         tags: ['Token'],
-        passiveAbilities: ['WARD'],
+        passiveAbilities: ['WARD', 'DRAIN'],
         attackEffectType: 'WATER'
     },
     {
@@ -1688,14 +1689,15 @@ function applyFollowerDamage(card: BoardCard, damage: number, logs: string[], de
  * 2倍（doubler = ダメージを与えるフォロワーの持ち主。相手のリーダーへの時だけ渡す）→ シールド → 上限（LEADER_DAMAGE_CAP のフォロワーで 1・リーダー効果で 3）
  * → 体力を減らす → 自傷では倒れない（selfInflicted・リーダースキル）→ 1度だけ耐える（guts_once）→ 決着。
  * selfInflicted は自分のカード・自分に付いた効果によるダメージ（自傷）。量はリーダースキルで先に減らし、0 になったら何も起きない（シールドも減らない）。target は state.players の物か、ATTACK の写し（呼ぶ側の持っている物）
+ * 返り値は実際に与えたダメージ（シールドなら 0）
  */
 function dealLeaderDamage(state: GameState, target: Player, targetPid: string, damage: number, sourceName: string,
-    options: { doubler?: Player; prefix?: string; who?: string; selfInflicted?: boolean } = {}): void {
+    options: { doubler?: Player; prefix?: string; who?: string; selfInflicted?: boolean } = {}): number {
     const prefix = options.prefix ?? '';
     const who = options.who ?? `${target.name} のリーダー`;
     let amount = options.selfInflicted ? selfDamageAmount(target, damage) : damage;
     if (options.selfInflicted && amount < damage) state.logs.push(`${target.name} のリーダースキルで自傷ダメージが ${amount} になった`);
-    if (options.selfInflicted && amount <= 0) return;
+    if (options.selfInflicted && amount <= 0) return 0;
     if (options.doubler && options.doubler !== target && hasLeaderEffect(options.doubler, 'follower_face_double') && amount > 0) {
         amount *= 2;
         state.logs.push(`${prefix}${sourceName} のダメージはリーダー効果で2倍になった！（${amount}）`);
@@ -1703,7 +1705,7 @@ function dealLeaderDamage(state: GameState, target: Player, targetPid: string, d
     if (target.leaderDamageShield) {
         target.leaderDamageShield = false;
         state.logs.push(`${prefix}${sourceName} は ${who} に ${amount} ダメージを与えようとしたが、シールドにより無効化された！`);
-        return;
+        return 0;
     }
     let actual = amount;
     if (target.board.some(c => c?.passiveAbilities?.includes('LEADER_DAMAGE_CAP'))) actual = Math.min(actual, 1);
@@ -1725,6 +1727,19 @@ function dealLeaderDamage(state: GameState, target: Player, targetPid: string, d
         state.winnerId = getOpponentId(targetPid);
         state.logs.push(`${target.name} のリーダーが倒れた！`);
     }
+    return actual;
+}
+
+/** 自分のリーダーを回復する（効果・ドレイン）。実際に 1 以上回復した 1 回につき 1 回、場のフォロワーごとに ON_LEADER_HEAL を発動 */
+function healLeader(state: GameState, player: Player, amount: number, log: string): void {
+    const before = player.hp;
+    player.hp = Math.min(player.maxHp, player.hp + amount);
+    state.logs.push(log);
+    if (player.hp <= before) return;
+    const healTriggers = player.board.flatMap(c => (c?.triggers ?? [])
+        .filter(t => t.trigger === 'ON_LEADER_HEAL')
+        .flatMap(t => t.effects.map(eff => ({ sourceCard: c!, effect: eff, sourcePlayerId: player.id }))));
+    if (healTriggers.length > 0) state.pendingEffects = [...(state.pendingEffects || []), ...healTriggers];
 }
 
 // パッシブ能力を日本語に変換
@@ -1737,6 +1752,7 @@ function getPassiveJapaneseName(passive: string): string {
         'AURA': 'オーラ',
         'STEALTH': '隠密',
         'BANE': '必殺',
+        'DRAIN': 'ドレイン',
         'DOUBLE_ATTACK': 'ダブル',
         'IMMUNE_TO_FOLLOWER_DAMAGE': '耐性',
         'GUTS_MY_TURN': '根性',
@@ -2193,18 +2209,7 @@ function processSingleEffect(
         case 'HEAL_LEADER': {
             const amount = effect.value || 0;
             const player = newState.players[sourcePlayerId];
-            const before = player.hp;
-            player.hp = Math.min(player.maxHp, player.hp + amount);
-            newState.logs.push(`${player.name} は ${amount} HP回復しました`);
-            // 自分のリーダーが回復するたび（ON_LEADER_HEAL）: 実際に 1 以上回復した 1 回の処理につき 1 回、場のフォロワーごとに発動
-            if (player.hp > before) {
-                const healTriggers = player.board.flatMap(c => (c?.triggers ?? [])
-                    .filter(t => t.trigger === 'ON_LEADER_HEAL')
-                    .flatMap(t => t.effects.map(eff => ({ sourceCard: c!, effect: eff, sourcePlayerId }))));
-                if (healTriggers.length > 0) {
-                    newState.pendingEffects = [...(newState.pendingEffects || []), ...healTriggers];
-                }
-            }
+            healLeader(newState, player, amount, `${player.name} は ${amount} HP回復しました`);
             break;
         }
         case 'DESTROY': {
@@ -4438,13 +4443,20 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 }
             };
 
+            // ドレイン: 攻撃で実際に与えたダメージと同じ量、自分のリーダーを回復する（反撃で与えたダメージでは回復しない）
+            const drain = (dealt: number) => {
+                if (dealt > 0 && attacker!.passiveAbilities?.includes('DRAIN')) {
+                    healLeader(newState, attPlayer, dealt, `　${attacker!.name} のドレインで ${attPlayer.name} は ${dealt} HP回復しました`);
+                }
+            };
+
             // 3. Resolve Damage
             if (targetIsLeader) {
                 const targetName = "相手リーダー";
                 newState.logs.push(`　${attacker.name} は ${targetName} を攻撃！`);
 
                 // シールド・上限・2倍（攻撃したフォロワーの持ち主のリーダー効果）・1度だけ耐える・決着
-                dealLeaderDamage(newState, defPlayer, isAttackerP1 ? 'p2' : 'p1', damage, attacker.name, { doubler: attPlayer, prefix: '　', who: targetName });
+                drain(dealLeaderDamage(newState, defPlayer, isAttackerP1 ? 'p2' : 'p1', damage, attacker.name, { doubler: attPlayer, prefix: '　', who: targetName }));
             } else {
                 const defender = defPlayer.board[targetIndex];
                 if (!defender) {
@@ -4552,6 +4564,8 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     attPlayer.board[resolvedAttackerIndex] = null;
                     newState.logs.push(`　${attacker.name} は破壊されました`);
                 }
+
+                drain(actualDamage);
 
                 // 4b. 両者がボードから削除された後にラストワードをキュー
                 if (defenderDied) {

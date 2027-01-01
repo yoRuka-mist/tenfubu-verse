@@ -3,6 +3,7 @@ import type { Card } from '../core/types';
 import { resolveCardArt } from '../core/cardArt';
 import { assetUrl } from '../ui/classInfo';
 import { cardById, cardImage } from '../ui/deckUtil';
+import { CardVoiceButton } from '../ui/CardVoiceButton';
 import { Icon } from '../ui/Icon';
 import { CostBadge, StatBadge } from './GorgeousBadges';
 
@@ -110,7 +111,7 @@ export const CardViewer: React.FC<{
             </div>
             <div className="side">
                 <button type="button" className="v-btn shut" aria-label="とじる" onClick={close}><Icon name="close" /></button>
-                <h2 className="t">{card.name}</h2>
+                <div className="v-name"><h2 className="t">{card.name}</h2><CardVoiceButton cardId={card.id} /></div>
                 <div className="stats">
                     <div className="v-cost"><CostBadge value={card.cost} fill /></div>
                     {card.type === 'FOLLOWER' && <><div className="v-stat atk"><StatBadge kind="atk" value={card.attack} fill /></div><div className="v-stat hp"><StatBadge kind="def" value={card.health} fill /></div></>}

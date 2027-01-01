@@ -9,7 +9,8 @@ import denoise, image_ops
 H = Path(__file__).parent; OUT = H / "../../../../game/public/ui/status"; OUT.mkdir(parents=True, exist_ok=True)
 SHEETS = {"effects": (4, 2, ["hamu_storm", "hamu_king", "guts", "cap", "double", "curse", "shield", "fortress"]),
           "skills": (2, 2, ["skill_aja", "skill_yoruka", "skill_tsubumaru", "skill_genei"]),
-          "skill_senka": (1, 1, ["skill_senka"])}
+          "skill_senka": (1, 1, ["skill_senka"]), "drain": (1, 1, ["drain"])}
+if len(sys.argv) > 2: SHEETS = {k: SHEETS[k] for k in sys.argv[2:]}  # 足した分だけ作る
 for sheet, (nx, ny, names) in SHEETS.items():
     im = Image.open(H / f"raw/{sheet}.png").convert("RGBA"); W, Hh = im.size
     for i, name in enumerate(names):

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { CARD_VOICES, CARD_VOICE_FILES, cardLinesOf, necromanceSummon, willRevive } from '../src/audio/cardVoice.ts';
+import { CARD_VOICES, CARD_VOICE_FILES, cardLinesOf, cardVoiceSequence, necromanceSummon, willRevive } from '../src/audio/cardVoice.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const bundle = await build({
@@ -22,6 +22,15 @@ for (const [id, lines] of Object.entries(CARD_VOICES)) {
     if (lines.evolve) assert.ok(has('EVOLVE'), `${card.name}: 進化の効果が無い`);
     if (lines.superEvolve) assert.ok(has('EVOLVE') || has('SUPER_EVOLVE'), `${card.name}: 超進化の効果が無い`);
 }
+
+// カード一覧で順番に聞くセリフ: そのカードの声が全部、1 回ずつ。同じ声を使い回す場面は重ねない
+for (const [id, lines] of Object.entries(CARD_VOICES)) {
+    const order = cardVoiceSequence({ id });
+    assert.deepEqual([...order].sort(), [...new Set(Object.values(lines))].sort(), `${id}: 聞けない声・重なる声がある`);
+    assert.equal(order[0], lines.play, `${id}: 出した時のセリフから始まる`);
+}
+assert.deepEqual(cardVoiceSequence({ id: 'c_y' }), ['voice/card_y_play', 'voice/card_y_evolve', 'voice/card_y_destroy']);
+assert.deepEqual(cardVoiceSequence({ id: 'c_mono' }), []);
 
 const log = console.log; console.log = () => {};
 // デッキから引いたカードは id が p1_c0 のように変わる。それでもセリフを引けるか（Ver 2.28 の作成中に、ここで全部無言になっていた）

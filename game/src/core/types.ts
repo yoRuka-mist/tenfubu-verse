@@ -16,7 +16,7 @@ export interface AudioSettings {
 export type CardType = 'FOLLOWER' | 'SPELL';
 
 // Card Abilities
-export type PassiveAbility = 'WARD' | 'STORM' | 'RUSH' | 'BANE' | 'DOUBLE_ATTACK' | 'COST_REDUCTION' | 'STEALTH' | 'IMMUNE_TO_FOLLOWER_DAMAGE' | 'IMMUNE_TO_DAMAGE_MY_TURN' | 'BARRIER' | 'AURA' | 'LEADER_DAMAGE_CAP' | 'GUTS_MY_TURN' | 'GUTS_ONCE' | 'DAMAGE_CAP'; // 守護, 疾走, 突進, 必殺, ダブル, 節約, 隠密, 交戦ダメ無効, 自ターン無敵, バリア, オーラ, リーダーダメージ上限, 根性(自ターン), 1度だけ体力1で耐える, 受けるダメージは最大3
+export type PassiveAbility = 'WARD' | 'STORM' | 'RUSH' | 'BANE' | 'DOUBLE_ATTACK' | 'COST_REDUCTION' | 'STEALTH' | 'IMMUNE_TO_FOLLOWER_DAMAGE' | 'IMMUNE_TO_DAMAGE_MY_TURN' | 'BARRIER' | 'AURA' | 'LEADER_DAMAGE_CAP' | 'GUTS_MY_TURN' | 'GUTS_ONCE' | 'DAMAGE_CAP' | 'DRAIN'; // 守護, 疾走, 突進, 必殺, ダブル, 節約, 隠密, 交戦ダメ無効, 自ターン無敵, バリア, オーラ, リーダーダメージ上限, 根性(自ターン), 1度だけ体力1で耐える, 受けるダメージは最大3, ドレイン
 export type TriggerType = 'FANFARE' | 'LAST_WORD' | 'EVOLVE' | 'SUPER_EVOLVE' | 'END_OF_TURN' | 'START_OF_TURN' | 'ON_ATTACK' | 'ON_LEADER_HEAL'; // ファンファーレ, ラストワード, 進化時, 超進化時, ターン終了時, ターン開始時, 攻撃時, 自分のリーダーが回復するたび
 
 export type EffectType =

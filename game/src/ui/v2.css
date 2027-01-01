@@ -449,6 +449,18 @@ dialog.v-frame-dialog::backdrop {
 .v-detail .art .big { position: absolute; right: .4rem; top: 2.35rem; height: 1.9rem; padding: 0 .7rem; font-size: .72rem; border-radius: 1rem; --c: #c9a24d; }
 .v-detail .art .big svg { width: 1rem; height: 1rem; }
 .v-detail h2 { margin: 0; font-size: 1.5rem; font-weight: 400; line-height: 1.2; overflow-wrap: anywhere; }
+.v-name { display: flex; align-items: center; gap: .5rem; flex: none; min-width: 0; } .v-name h2 { min-width: 0; }
+/* ボイスを聞くボタン: 鳴っている間はマイクが音の波に変わり、下の点が今のセリフの番 */
+.v-name .say { flex: none; margin-left: auto; height: 2.1rem; padding: 0 .75rem 0 .55rem; gap: .35rem; font-size: .8rem; border-radius: 1.1rem; --c: #e8a93a; }
+.v-name .say .mark { position: relative; width: 1.15em; height: 1.15em; flex: none; } .v-name .say .mark > * { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .2s ease, scale .2s var(--ease); }
+.v-name .say .bars { display: flex; align-items: center; justify-content: space-between; opacity: 0; scale: .5; }
+.v-name .say .bars i { width: 24%; height: 100%; border-radius: .1rem; background: currentColor; animation: v-say .62s ease-in-out infinite alternate; } .v-name .say .bars i:nth-child(2) { animation-duration: .43s; } .v-name .say .bars i:nth-child(3) { animation-duration: .54s; animation-delay: -.2s; }
+.v-name .say.lit .bars { opacity: 1; scale: 1; } .v-name .say.lit .mark svg { opacity: 0; scale: .5; }
+@keyframes v-say { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+.v-name .say .dots { display: flex; gap: .22rem; margin-left: .1rem; } .v-name .say .dots i { width: .36rem; height: .36rem; border-radius: 50%; background: currentColor; opacity: .4; transition: opacity .2s, scale .25s var(--ease), box-shadow .2s; }
+.v-name .say .dots i.done { opacity: .85; } .v-name .say .dots i.now { opacity: 1; scale: 1.45; box-shadow: 0 0 .5rem #fff6d0; }
+.v-viewer .v-name { padding-right: 4.4rem; gap: 1.2rem; } .v-viewer .side .v-name h2 { padding-right: 0; } .v-viewer .v-name .say { margin-left: 0; height: 2.9rem; padding: 0 1.1rem 0 .9rem; font-size: 1.05rem; border-radius: 1.5rem; }
+.v-viewer .v-name .say .dots i { width: .45rem; height: .45rem; }
 .v-tags { display: flex; gap: .4rem; flex-wrap: wrap; flex: none; }
 .v-tag { font-size: .74rem; padding: .12rem .6rem; border-radius: 1rem; background: rgba(0,0,0,.5); border: 1px solid rgba(232,200,119,.45); color: #e9dfc8; display: flex; align-items: center; gap: .25rem; white-space: nowrap; }
 .v-tag.cls { border-color: color-mix(in srgb, var(--cc) 70%, #fff); color: color-mix(in srgb, var(--cc) 45%, #fff); }
@@ -695,6 +707,34 @@ dialog.v-frame-dialog::backdrop {
 .v-guestsave { display: flex; align-items: center; justify-content: center; gap: .7rem; margin-top: 1.2rem; font-size: .9rem; color: #cfc6b4; }
 .v-guestsave svg { width: 1.1rem; height: 1.1rem; flex: none; opacity: .8; } .v-guestsave .v-btn { flex: none; height: 2.4rem; padding: 0 1.1rem; font-size: .9rem; --c: #3b8eea; }
 
+/* ---------- 対戦中のメニュー ---------- */
+.bm { position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 9; width: 58rem; max-width: calc(100% - 2rem); display: grid; grid-template-columns: 1.12fr 1fr; }
+.bm .set { padding: 1.7rem 1.9rem 1.8rem; gap: 1.15rem; }
+.bm .side { padding: 1.5rem 1.6rem 1.6rem; display: flex; flex-direction: column; gap: .9rem; border-left: 1px solid rgba(232,200,119,.28); border-radius: 0 .62rem .62rem 0; background: linear-gradient(160deg, rgba(255,226,150,.05), rgba(0,0,0,.3)); min-width: 0; }
+.bm-vs { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: .35rem; min-width: 0; }
+.bm-side { display: flex; align-items: center; gap: .9rem; padding: .45rem 1rem .45rem .5rem; border-radius: 3rem .7rem .7rem 3rem; background: linear-gradient(90deg, color-mix(in srgb, var(--cc) 46%, transparent), color-mix(in srgb, var(--cc) 8%, transparent)); min-width: 0; }
+.bm-side.foe { flex-direction: row-reverse; padding: .45rem .5rem .45rem 1rem; border-radius: .7rem 3rem 3rem .7rem; background: linear-gradient(270deg, color-mix(in srgb, var(--cc) 46%, transparent), color-mix(in srgb, var(--cc) 8%, transparent)); text-align: right; }
+.bm-side .pic { width: 4.2rem; height: 4.2rem; border-radius: 50%; flex: none; border: .14rem solid var(--gold); background-color: #14101c; box-shadow: 0 0 .9rem color-mix(in srgb, var(--cc) 75%, transparent), inset 0 0 .5rem rgba(0,0,0,.5); }
+.bm-side .who { min-width: 0; flex: 1; } .bm-side .who b { display: block; font-size: 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bm-side .who span { display: inline-flex; align-items: center; gap: .3rem; font-size: 1.15rem; font-weight: 800; color: #ffb3bd; font-variant-numeric: tabular-nums; } .bm-side .who svg { width: 1rem; height: 1rem; color: #ff5b72; }
+.bm-vs .mid { display: flex; align-items: center; gap: .8rem; color: var(--gold); font-size: 1.15rem; white-space: nowrap; } .bm-vs .mid i { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, rgba(232,200,119,.7)); } .bm-vs .mid i:last-child { scale: -1 1; }
+.bm .side .v-btn { height: 3.1rem; font-size: 1.1rem; } .bm .back { --c: #e8a93a; height: 3.7rem !important; font-size: 1.25rem !important; }
+.bm .two { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; } .bm .help { --c: #3b8eea; } .bm .give { --c: #d2374d; }
+.v-pop.bm-ask { top: 50%; z-index: 11; width: 30rem; } .v-pop.bm-ask h3 { color: #ffb3bd; } .v-pop.bm-ask .go .v-btn.lit { --c: #d2374d; }
+
+/* ---------- 対戦中のヘルプ ---------- */
+.bh { position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 9; width: 74rem; max-width: calc(100% - 2rem); height: 46rem; max-height: calc(100% - 2.4rem); display: grid; grid-template-columns: 11rem 1fr; }
+.bh-tabs { display: flex; flex-direction: column; gap: .6rem; padding: 1.5rem 0 1.5rem 1.1rem; border-right: 1px solid rgba(232,200,119,.28); background: rgba(0,0,0,.28); border-radius: .62rem 0 0 .62rem; }
+.bh-tabs button { position: relative; display: flex; align-items: center; gap: .7rem; height: 3.7rem; padding: 0 1rem; border: 0; border-radius: .7rem 0 0 .7rem; background: transparent; color: #a59f93; font-size: 1.15rem; cursor: pointer; transition: background .22s, color .22s, translate .22s var(--ease); }
+.bh-tabs button svg { width: 1.5rem; height: 1.5rem; } .bh-tabs button:hover { color: #f1ece0; background: rgba(255,255,255,.05); }
+.bh-tabs button.on { color: #fff1c2; background: linear-gradient(90deg, rgba(232,169,58,.5), rgba(232,169,58,.1)); box-shadow: inset .2rem 0 0 #ffe08a; translate: .1rem 0; }
+.bh-body { padding: 1.4rem 4.6rem 1.6rem 1.6rem; overflow-y: auto; overscroll-behavior: contain; min-height: 0; -webkit-overflow-scrolling: touch; scrollbar-width: thin; scrollbar-color: #8a6426 transparent; }
+.bh-body .row { display: grid; grid-template-columns: 13.5rem 1fr; gap: 1.2rem; align-items: center; padding: .72rem 0; border-bottom: 1px solid rgba(255,255,255,.07); animation: v-rise .3s var(--ease) backwards; }
+.bh-body .row:last-child { border-bottom: 0; }
+.bh-body .row b { word-break: auto-phrase; display: flex; align-items: center; gap: .5rem; padding: .42rem .8rem; border-radius: .5rem; font-size: 1.05rem; line-height: 1.25; color: color-mix(in srgb, var(--c) 72%, #fff); background: linear-gradient(90deg, color-mix(in srgb, var(--c) 30%, transparent), color-mix(in srgb, var(--c) 7%, transparent)); box-shadow: inset .2rem 0 0 var(--c); }
+.bh-body .row b img { width: 2rem; height: 2rem; flex: none; margin: -.3rem 0; } .bh-body .row p { margin: 0; font-size: 1.05rem; line-height: 1.6; font-weight: 500; text-wrap: pretty; word-break: auto-phrase; }
+.v2 .bh-shut { position: absolute; right: 1rem; top: 1rem; width: 2.8rem; height: 2.8rem; --c: #888; z-index: 1; }
+
 /* ---------- デッキの中身を見る（画面全体） ---------- */
 .v-deckview { display: flex; flex-direction: column; }
 .v-deckview .top { position: relative; flex: none; display: flex; align-items: center; gap: 1.4rem; padding: 1rem 1.6rem .8rem; border-bottom: 1px solid rgba(232,200,119,.4); background: linear-gradient(180deg, rgba(0,0,0,.45), transparent); }
@@ -876,6 +916,13 @@ dialog.v-frame-dialog::backdrop {
     .v-switch { width: 5.4rem; height: 2.8rem; border-radius: 1.4rem; } .v-switch::after { width: 2.2rem; height: 2.2rem; } .v-switch.on::after { left: 2.8rem; }
     .v-guestsave { font-size: 1.15rem; } .v-guestsave .v-btn { height: 3.6rem; font-size: 1.15rem; }
     .v-acct { font-size: 1.2rem; } .v-setbox .fine { font-size: 1rem; } .v-setbox .v-rowbtns .v-btn { height: 4.2rem; }
+    .bm { width: 80rem; } .bm .set { padding: 1.1rem 1.5rem 1.3rem; gap: .75rem; justify-content: space-between; } .bm .side { padding: 1rem 1.4rem 1.2rem; }
+    .bm-side .pic { width: 5rem; height: 5rem; } .bm-side .who b { font-size: 1.4rem; } .bm-side .who span { font-size: 1.5rem; } .bm-side .who svg { width: 1.3rem; height: 1.3rem; } .bm-vs .mid { font-size: 1.5rem; }
+    .bm .side .v-btn { height: 4.4rem; font-size: 1.45rem; } .bm .back { height: 5rem !important; font-size: 1.6rem !important; } .v-pop.bm-ask { width: 38rem; }
+    .bh { width: 82rem; height: 37rem; max-height: calc(100% - 1rem); grid-template-columns: 11.5rem 1fr; } .bh-tabs { padding: 1rem 0 1rem .8rem; gap: .5rem; } .bh-tabs button { flex: 1; font-size: 1.5rem; height: auto; } .bh-tabs button svg { width: 1.9rem; height: 1.9rem; }
+    .bh-body { padding: .9rem 6.2rem 1rem 1.3rem; } .bh-body .row { grid-template-columns: 15.5rem 1fr; gap: 1.2rem; } .bh-body .row b { font-size: 1.35rem; } .bh-body .row b img { width: 2.6rem; height: 2.6rem; } .bh-body .row p { font-size: 1.35rem; line-height: 1.5; }
+    .v2 .bh-shut { width: 4rem; height: 4rem; }
+    .v-name .say { height: 3.2rem; padding: 0 1.1rem 0 .85rem; font-size: 1.2rem; border-radius: 1.6rem; gap: .5rem; } .v-name .say .dots i { width: .5rem; height: .5rem; }
     .v-setcol { gap: .7rem; } .v2 .v-credits-btn { height: 3.8rem; padding: 0 1.8rem; font-size: 1.2rem; }
 }
 

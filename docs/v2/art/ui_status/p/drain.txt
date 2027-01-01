@@ -1,0 +1,6 @@
+ONE single round status medallion for a card game, centred on a square transparent canvas with a generous empty margin. It must be a perfect sibling of the medallions in the supplied sheet: the SAME plain round thick bright antique-gold rim (no crown, no leaves, no spikes), the same rim thickness, the same glossy enamel, the same lighting from the upper left and the same painting style. Only the enamel colour and the emblem differ.
+
+Field: deep glossy WINE-RED / burgundy enamel (dark red, clearly not magenta and not orange).
+Emblem: ONE large, bold, simple front-facing bat with both wings spread wide, holding one plump glowing heart against its chest (it drinks life and gives it back). The bat is ivory to pale gold with a dark outline, the heart is a bright warm pink-red. The bat and the heart together fill about 75 percent of the field, so the silhouette stays readable when shrunk to 24 pixels. Cute but elegant, no scary face.
+
+No tiny ornaments inside the field, no thin lines. Clean smooth painting, NO grain, NO noise. No letters, no numbers, no text, no watermark. No glow or shadow spilling outside the rim. Transparent background.

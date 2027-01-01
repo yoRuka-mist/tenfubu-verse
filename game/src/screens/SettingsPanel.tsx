@@ -1,23 +1,11 @@
 import React, { useState, useSyncExternalStore } from 'react';
 import type { AudioSettings } from '../core/types';
+import { AudioSettingRows, Switch } from '../ui/AudioSettingRows';
 import { Icon } from '../ui/Icon';
 import { SupportButton } from '../ui/SupportButton';
 import { CreditsModal } from './CreditsModal';
 import type { DeckCloudStatus } from '../core/deckCloud';
 import { deckCloud } from '../firebase/deckData';
-
-const Gauge: React.FC<{ value: number; disabled: boolean; label: string; onChange: (value: number) => void }> = ({ value, disabled, label, onChange }) => (
-    <div className="v-gauge">
-        <input type="range" min={0} max={1} step={0.05} value={value} disabled={disabled} aria-label={label}
-            style={{ '--p': `${Math.round(value * 100)}%` } as React.CSSProperties}
-            onChange={event => onChange(parseFloat(event.target.value))} />
-        <b className="t">{Math.round(value * 100)}</b>
-    </div>
-);
-
-const Switch: React.FC<{ on: boolean; label: string; onChange: (on: boolean) => void }> = ({ on, label, onChange }) => (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} className={`v-switch${on ? ' on' : ''}`} onClick={() => onChange(!on)} />
-);
 
 const DECK_STATUS_TEXT: Readonly<Record<DeckCloudStatus, string>> = {
     off: '',
@@ -46,29 +34,7 @@ export const SettingsPanel: React.FC<{
             <div className="v-settings">
                 <section className="v-setbox v-panel v-rise">
                     <h2 className="t">音・対戦</h2>
-                    <div className="v-setrow">
-                        <div className="ico"><Icon name="note" /></div>
-                        <div className="lab">BGM</div>
-                        <Switch on={audioSettings.bgmEnabled} label="BGM" onChange={on => onAudioSettingsChange({ bgmEnabled: on })} />
-                        <Gauge value={audioSettings.bgm} disabled={!audioSettings.bgmEnabled} label="BGM の大きさ" onChange={value => onAudioSettingsChange({ bgm: value })} />
-                    </div>
-                    <div className="v-setrow">
-                        <div className="ico"><Icon name="sound" /></div>
-                        <div className="lab">効果音</div>
-                        <Switch on={audioSettings.seEnabled} label="効果音" onChange={on => onAudioSettingsChange({ seEnabled: on })} />
-                        <Gauge value={audioSettings.se} disabled={!audioSettings.seEnabled} label="効果音の大きさ" onChange={value => onAudioSettingsChange({ se: value })} />
-                    </div>
-                    <div className="v-setrow">
-                        <div className="ico"><Icon name="voice" /></div>
-                        <div className="lab">ボイス</div>
-                        <Switch on={audioSettings.voiceEnabled} label="ボイス" onChange={on => onAudioSettingsChange({ voiceEnabled: on })} />
-                        <Gauge value={audioSettings.voice} disabled={!audioSettings.voiceEnabled} label="ボイスの大きさ" onChange={value => onAudioSettingsChange({ voice: value })} />
-                    </div>
-                    <div className="v-setrow">
-                        <div className="ico"><Icon name="cast" /></div>
-                        <div className="lab">配信モード<small>権利の確認が入る曲を流さない</small></div>
-                        <Switch on={audioSettings.streamingMode} label="配信モード" onChange={on => onAudioSettingsChange({ streamingMode: on })} />
-                    </div>
+                    <AudioSettingRows settings={audioSettings} onChange={onAudioSettingsChange} />
                     <div className="v-setrow">
                         <div className="ico"><Icon name="timer" /></div>
                         <div className="lab">ターンのタイマー<small>CPU 戦・ルームマッチ（ランダムマッチは常にあり）</small></div>

@@ -7,6 +7,7 @@ import { RegisterScreen } from './screens/RegisterScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { ClassType, AIDifficulty, AudioSettings } from './core/types';
 import { bgmPath, titleBgm } from './audio/bgmCatalog';
+import { loadAudioSettings } from './audio/audioSettings';
 import { NetworkAdapter } from './network/types';
 import { TournamentScreen } from './screens/TournamentScreen';
 import { TournamentHub } from './network/TournamentHub';
@@ -23,37 +24,6 @@ const getAssetUrl = (path: string): string => {
     const base = import.meta.env.BASE_URL || '/';
     const cleanPath = path.startsWith('/') ? path.slice(1) : path;
     return `${base}${cleanPath}`;
-};
-
-
-// Default audio settings
-const defaultAudioSettings: AudioSettings = {
-    bgm: 0.3,
-    se: 0.5,
-    voice: 0.5,
-    bgmEnabled: true,
-    seEnabled: true,
-    voiceEnabled: true,
-    streamingMode: false
-};
-
-// Load audio settings from localStorage
-const loadAudioSettings = (): AudioSettings => {
-    try {
-        const saved = localStorage.getItem('audioSettings');
-        if (saved) {
-            const parsed = JSON.parse(saved);
-            // Migration: if 'enabled' exists, use it for both bgmEnabled and seEnabled
-            if (parsed.enabled !== undefined) {
-                const { enabled, ...rest } = parsed;
-                return { ...defaultAudioSettings, ...rest, bgmEnabled: enabled, seEnabled: enabled };
-            }
-            return { ...defaultAudioSettings, ...parsed };
-        }
-        return defaultAudioSettings;
-    } catch (e) {
-        return defaultAudioSettings;
-    }
 };
 
 type Screen = 'TITLE' | 'LOBBY' | 'MATCHMAKING' | 'GAME' | 'SPECTATE' |

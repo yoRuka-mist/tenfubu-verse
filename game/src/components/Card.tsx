@@ -79,6 +79,7 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
     // 幻影の陣: 1度だけ体力1で耐える（GUTS_ONCE）・受けるダメージは最大で3（DAMAGE_CAP）。場では右上の印で見分ける
     const hasGutsOnce = abilities.includes('GUTS_ONCE');
     const hasDamageCap = abilities.includes('DAMAGE_CAP');
+    const hasDrain = abilities.includes('DRAIN');
     // 〈ゴッド〉あじゃ超進化: すべてのカード効果とダメージを無効化する無敵状態
     const isDivineImmune = (card as any).immuneToEffects === true;
     const showDivineImmune = Boolean(isOnBoard && isDivineImmune && !playSummonAnim && !suppressPassives);
@@ -360,11 +361,12 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
                     );
                 })()}
 
-                {/* 2c'. 幻影の陣の紋章（右上）: 1度だけ体力1で耐える・受けるダメージは最大で3。リーダーの紋章と同じ絵 */}
-                {isOnBoard && card.type === 'FOLLOWER' && (hasGutsOnce || hasDamageCap) && !suppressPassives && (
+                {/* 2c'. 能力の紋章（右上）: 1度だけ体力1で耐える・受けるダメージは最大で3・ドレイン。リーダーの紋章と同じ絵 */}
+                {isOnBoard && card.type === 'FOLLOWER' && (hasGutsOnce || hasDamageCap || hasDrain) && !suppressPassives && (
                     <div className="card-status" style={{ '--is': `${Math.max(19, 31 * scale)}px`, top: -3 * scale, right: -4 * scale, gap: 3 * scale } as React.CSSProperties}>
                         {hasGutsOnce && <span title="体力が0になるとき、1度だけ体力1で耐える"><img src={statusIconUrl('guts')} alt="1度だけ耐える" /></span>}
                         {hasDamageCap && <span title="受けるダメージは最大で3"><img src={statusIconUrl('cap')} alt="受けるダメージは最大3" /><b>3</b></span>}
+                        {hasDrain && <span title="ドレイン"><img src={statusIconUrl('drain')} alt="ドレイン" /></span>}
                     </div>
                 )}
 
