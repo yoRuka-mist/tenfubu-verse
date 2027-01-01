@@ -8135,10 +8135,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                             // --- AI Azya FANFARE Visuals ---
                             if (bestCard.id === 'c_azya') {
-                                setTimeout(() => {
-                                    playEffect('THUNDER', currentPlayerId, -1);
-                                }, 200);
-
                                 if (targetId) {
                                     const playerBoard = gameStateRef.current.players[currentPlayerId].board;
                                     const targetIdx = playerBoard.findIndex(c => c?.instanceId === targetId);
@@ -9595,15 +9591,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
             // --- あじゃ (c_azya) Visuals ---
             if (animCard.id === 'c_azya') {
-                // 1. Leader damage effect - THUNDER (immediate)
-                playEffect('THUNDER', opponentPlayerId, -1);
-
-                // 2. Target follower destruction effect - ICE (delayed)
+                // 1. Target follower destruction effect - ICE (delayed)
                 setTimeout(() => {
                     playEffect('ICE', targetPlayerId, actualTargetIndex, targetId);
                 }, 300);
 
-                // 3. Random bounce effect - WATER (further delayed)
+                // 2. Random bounce effect - WATER (further delayed)
                 // Note: bounce effect is handled by pendingEffects, but visual effect can be shown
                 setTimeout(() => {
                     const oppBoard = gameStateRef.current.players[opponentPlayerId].board;

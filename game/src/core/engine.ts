@@ -256,7 +256,7 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_azya', name: 'あじゃ', cost: 8, type: 'FOLLOWER',
         attack: 4, health: 4,
-        description: '[オーラ]\nファンファーレ：相手のリーダーに2ダメージ。自分のリーダーを2回復する。相手フォロワーをランダムに1体破壊し、1体を手札に戻す。\n超進化時：「つぶまる」「ゆうなぎ」「なゆた」を1体ずつ出す。自分の他のフォロワーすべてを+1/+1し[守護]と[突進]を付与する。「悠長・オブ・ジ・アビス」「それ俺のやぞ！」を手札に加える。次に自分のリーダーがダメージを受けるとき、そのダメージは0になる。',
+        description: '[オーラ]\nファンファーレ：自分のリーダーを2回復する。相手フォロワーをランダムに1体破壊し、1体を手札に戻す。\n超進化時：「つぶまる」「ゆうなぎ」「なゆた」を1体ずつ出す。自分の他のフォロワーすべてを+1/+1し[守護]と[突進]を付与する。「悠長・オブ・ジ・アビス」「それ俺のやぞ！」を手札に加える。次に自分のリーダーがダメージを受けるとき、そのダメージは0になる。',
         flavorText: 'あじゃ「お前たち、俺を守れ」\nつぶまる&ゆうなぎ&なゆた「ｳｽ」',
         imageUrl: '/cards/azya.webp',
         evolvedImageUrl: '/cards/azya_2.webp',
@@ -267,7 +267,6 @@ export const MOCK_CARDS: Card[] = [
             {
                 trigger: 'FANFARE',
                 effects: [
-                    { type: 'DAMAGE', value: 2, targetType: 'OPPONENT' },
                     { type: 'HEAL_LEADER', value: 2, targetType: 'SELF' },
                     { type: 'RANDOM_DESTROY', value: 1 },
                     { type: 'RANDOM_BOUNCE', value: 1 }

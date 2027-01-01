@@ -184,12 +184,15 @@ try {
     s = attack(s, 'm2');
     const monoAtk = getCardDefinition('c_mono').attack;
     assert.equal(s.players.p2.hp, 20 - monoAtk * 2, 'Mono の攻撃は 2 倍');
-    // フォロワーの効果のダメージも 2 倍（あじゃのファンファーレ 2 → 4）。スペルは 2 倍にしない（すみませんが… 5 → 5）
+    // フォロワーの効果のダメージも 2 倍（あじゃのファンファーレのダメージは Ver 2.28 で外したので、ここで付けて仕組みを見る。2 → 4）。スペルは 2 倍にしない（すみませんが… 5 → 5）
     let base = setup({ mine: [boardCard('c_mono', 'm2')] });
     base.players.p1.leaderEffects = [{ id: 'follower_face_double', description: '' }];
-    h = handCard('c_azya');
+    h = { ...handCard('c_azya'), triggers: [{ trigger: 'FANFARE', effects: [{ type: 'DAMAGE', value: 2, targetType: 'OPPONENT' }] }] };
     s = play(structuredClone({ ...base, players: { ...base.players, p1: { ...base.players.p1, hand: [h] } } }), h.instanceId);
-    assert.equal(s.players.p2.hp, 16, 'あじゃのファンファーレ 2 → 4');
+    assert.equal(s.players.p2.hp, 16, 'フォロワーのファンファーレ 2 → 4');
+    h = handCard('c_azya');
+    s = play(structuredClone({ ...base, players: { ...base.players, p1: { ...base.players.p1, hp: 10, hand: [h] } } }), h.instanceId);
+    assert.deepEqual([s.players.p1.hp, s.players.p2.hp], [12, 20], 'あじゃ: 自分のリーダーを 2 回復するだけで、相手のリーダーは減らない');
     h = handCard('TOKEN_SORRY_THE_END');
     s = play(structuredClone({ ...base, players: { ...base.players, p1: { ...base.players.p1, hand: [h] } } }), h.instanceId);
     assert.equal(s.players.p2.hp, 15, 'スペルのダメージは 2 倍にしない');

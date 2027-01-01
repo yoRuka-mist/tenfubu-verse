@@ -449,13 +449,13 @@ try {
         }
     }
 
-    // 16) 回帰テスト（サイクル2 #2）: 未実行のランダム効果（c_azya で 2点先に倒れる）は確定リーサルを否定せず、実行時はランダム検知する
+    // 16) 回帰テスト（サイクル2 #2）: 未実行のランダム効果（2 点先に倒れる。c_azya のダメージは Ver 2.28 で外したので、ここで付ける）は確定リーサルを否定せず、実行時はランダム検知する
     {
         const sKill = setup('AJA', 'TSUBUMARU', true);
         sKill.turnCount = 10;
         sKill.players.p1.pp = 8;
         sKill.players.p1.canEvolveThisTurn = false;
-        sKill.players.p1.hand = [hand('c_azya'), hand('c_yuri')];
+        sKill.players.p1.hand = [hand('c_azya', { triggers: [{ trigger: 'FANFARE', effects: [{ type: 'DAMAGE', value: 2, targetType: 'OPPONENT' }, { type: 'RANDOM_DESTROY', value: 1 }] }] }), hand('c_yuri')];
         sKill.players.p2.hp = 2;
         sKill.players.p2.board = [unit('c_tsubumaru'), unit('c_yuki')];
         const r = planCpuTurn(sKill, { difficulty: 'HARD', seed: 1, timeBudgetMs: 20, maxNodes: 500 });
