@@ -303,6 +303,9 @@ dialog.v-notice-dialog.v-leave::backdrop { opacity: 0; transition: opacity .18s 
 .v-side .v-btn { height: 2.3rem; padding: 0 1rem; font-size: .9rem; margin: .3rem auto 0; }
 .v-vs { font-size: 2.6rem; color: #ff6b7f; text-shadow: 0 0 1rem #a31c33; }
 .v-oppick { display: flex; gap: .6rem; justify-content: center; margin-top: 1rem; }
+/* 対戦前の確認: 下の顔が自分のデッキではなく相手だと分かるように */
+.v-opphead { display: flex; align-items: center; gap: .8rem; margin-top: 1rem; font-size: .95rem; color: var(--gold); }
+.v-opphead::before, .v-opphead::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, rgba(232,200,119,.6)); } .v-opphead::after { scale: -1 1; } .v-opphead + .v-oppick { margin-top: .6rem; }
 .v-oppick button { --cc: #888; width: 5.4rem; height: 5.4rem; border-radius: .6rem; border: .125rem solid transparent; cursor: pointer; position: relative; overflow: hidden; color: #fff; font-size: 2rem;
     background: linear-gradient(180deg, color-mix(in srgb, var(--cc) 30%, #15111c), #0c0a11) padding-box, var(--gold-rim) border-box; filter: saturate(.5) brightness(.65); transition: filter .2s, transform .2s var(--ease), box-shadow .2s; }
 .v-oppick button .pic { position: absolute; inset: 0; --fu: .21; --fy: .56; }
@@ -805,6 +808,7 @@ dialog.v-frame-dialog::backdrop {
     .v-side { flex-direction: row; gap: .9rem; justify-content: center; } .v-side .pic { width: 9rem; } .v-side .txt { text-align: left; }
     .v-side .l1 { font-size: 1.5rem; max-width: 13rem; } .v-side .l2 { font-size: 1.1rem; } .v-side .v-btn { height: 3.6rem; font-size: 1.2rem; margin: .4rem 0 0; }
     .v-oppick { margin-top: .6rem; } .v-oppick button { width: 6.4rem; height: 6.4rem; }
+    .v-opphead { margin-top: .5rem; font-size: 1.2rem; } .v-opphead + .v-oppick { margin-top: .45rem; }
     .v-input { height: 4.4rem; font-size: 1.5rem; } .v-note { font-size: 1.1rem; margin-top: .4rem; }
     .v-join { width: 46rem; } .v-tourney { width: 64rem; } .v-tourney h4 { font-size: 1.4rem; } .v-tourney .col { gap: .6rem; }
     .v-rowbtns .v-btn { height: 4.4rem; font-size: 1.4rem; } .v-toggle { height: 4rem; font-size: 1.2rem; }

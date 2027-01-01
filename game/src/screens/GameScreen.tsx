@@ -10377,8 +10377,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     <BattleMenu
                         audioSettings={audioSettings}
                         onAudioSettingsChange={changes => setAudioSettings((prev: any) => ({ ...prev, ...changes }))}
-                        me={{ cls: currentPlayerClass, name: player.name, hp: player.hp }}
-                        foe={{ cls: opponentClass, name: opponent.name, hp: opponent.hp }}
+                        me={{ cls: player.class, name: player.name, hp: player.hp }}
+                        foe={{ cls: opponent.class, name: opponent.name, hp: opponent.hp }}
                         turn={gameState.turnCount}
                         onHelp={() => setShowHelp(true)}
                         onSurrender={handleSurrender}

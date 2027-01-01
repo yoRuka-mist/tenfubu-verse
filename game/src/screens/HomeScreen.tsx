@@ -448,6 +448,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                             <div className="txt"><div className="l1 t">{opponentLabel}</div><div className="l2">CPU</div></div>
                         </div>
                     </div>
+                    <div className="v-opphead">相手を選ぶ</div>
                     {oppPicker}
                     <div className="go">
                         <button type="button" className="v-btn gray" onClick={() => closeOverlay()}>もどる</button>

@@ -65,6 +65,12 @@ export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
                     'フォロワーを出した時のボイスが、場に出た瞬間に流れるようになりました。',
                 ],
             },
+            {
+                heading: 'ひとりで遊ぶ',
+                items: [
+                    '対戦前の確認の画面に「相手を選ぶ」の見出しを追加。',
+                ],
+            },
         ],
     },
     {
