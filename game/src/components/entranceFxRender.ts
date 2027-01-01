@@ -51,7 +51,7 @@ export const CUT_SPLIT_MS: Readonly<Record<CutTheme, number>> = { DARK_CUT: 700,
 export const CUT_ANGLE = 0.48;
 /** カードごとの時刻（出し始めからの ms）。burst = 山場, show = 演出の下にカードを置く（まだ隠れている）, clear = 晴れ始める, end = 終わり, rest = 晴れた後も残る飾りの終わり（盞華の家紋） */
 export const ENTRANCE_TIME: Readonly<Record<ScreenFxTheme, { burst: number; show: number; clear: number; end: number; rest?: number }>> = {
-    SENKA: { burst: 1300, show: 1450, clear: 1880, end: 2420, rest: 3170 },
+    SENKA: { burst: 1300, show: 1450, clear: 1880, end: 2420, rest: 3080 },
     AJA: { burst: 1450, show: 1460, clear: 1600, end: 2450 },
     GOD_AJA: { burst: 1450, show: 1460, clear: 1600, end: 2500 },
     YORUKA: { burst: 1300, show: 2080, clear: 2120, end: 2680 },
@@ -184,24 +184,24 @@ const PAINT: Record<ScreenFxTheme, string> = {
     SENKA: `
 #define OVER crest
 uniform sampler2D uCrest;   // 天下布舞の家紋。R くっきり G 少しぼかし B 大きくぼかし
-// 火柱が引くと、カードの上にうっすら家紋が浮かぶ。広がりながらぼけて薄くなり、紙が燃えるように縁から焼けて消える
+// 火柱が開くのと一緒に、家紋がふわっと開いて止まる（初めが速く、なめらかに止まる。カードより一回り大きい）。その場で左下から、紙のように燃えて消える
 vec4 crest(vec2 p) {
-  float t = uT - CLR - 0.12, L = 1.16; if (uFront < 0.5 || t < 0.0 || t > L) return vec4(0.0);
-  float k = smoothstep(0.26, L, t), grow = k * (1.6 - 0.6 * k), R = 0.46 + 0.03 * smoothstep(0.0, 0.3, t) + 1.65 * grow;
+  float t = uT - CLR + 0.02, L = 1.22; if (uFront < 0.5 || t < 0.0 || t > L) return vec4(0.0);
+  float R = 0.64 - 0.20 * exp(-t * 6.5), seen = smoothstep(0.0, 0.20, t);
   vec2 q = p / R, uv = q * 0.3516 + 0.5; if (abs(uv.x - 0.5) > 0.5 || abs(uv.y - 0.5) > 0.5) return vec4(0.0);
-  vec3 m = texture2D(uCrest, uv).rgb; float soft = smoothstep(0.15, 0.95, k), shape = soft < 0.5 ? mix(m.r, m.g, soft * 2.0) : mix(m.g, m.b, soft * 2.0 - 1.0);
+  vec3 m = texture2D(uCrest, uv).rgb; float shape = mix(m.g, m.r, smoothstep(0.0, 0.30, t));
   // 焼けていく順番。左下の縁から火が付き、むらのある線で進む
-  float n = fbm(q * 2.6 + uSeed) * 0.55 + fbm(q * 8.0 + 3.0) * 0.20 + 0.30 * length(q - vec2(-0.62, -0.70)) - 0.04 * sin(uT * 30.0) * noise(q * 14.0);
-  float left = n - mix(0.10, 1.12, smoothstep(0.44, 0.98 * L, t)), keep = smoothstep(0.0, 0.022, left);
-  float fire = exp(-abs(left) * 34.0), glow = exp(-abs(left) * 9.0), burnt = smoothstep(0.17, 0.03, left) * keep, on = smoothstep(0.44, 0.60, t);
-  float a = shape * keep * smoothstep(0.0, 0.24, t) * mix(0.50, 0.34, k) * (0.80 + 0.35 * fbm(q * 1.7 + vec2(0.0, -uT * 0.9)));
-  vec3 c = mix(mix(vec3(1.0, 0.94, 0.78), vec3(1.0, 0.74, 0.38), fbm(q * 2.2 + 5.0)), vec3(0.16, 0.05, 0.02), burnt * on);
-  float shade = m.b * keep * smoothstep(0.0, 0.24, t) * 0.30 * (1.0 - 0.7 * k);   // 明るい絵の上でも読めるように、下に淡い影
-  vec3 lit = (vec3(1.0, 0.72, 0.30) * fire * 1.15 + vec3(1.0, 0.26, 0.03) * glow * 0.60) * max(shape, m.g * 0.8) * on * (1.0 - smoothstep(0.90 * L, L, t));
-  lit += vec3(1.0, 0.62, 0.22) * max(m.g - m.r * 0.7, 0.0) * keep * smoothstep(0.0, 0.24, t) * 0.55 * (1.0 - k);   // ふちの淡い光
-  // 焼けた所から舞う火の粉
-  vec2 sp = q * 13.0 + vec2(sin(uT * 3.0 + q.y * 5.0) * 0.5, -uT * 3.5), id = floor(sp); float h = hash(id + 9.0), behind = smoothstep(0.02, -0.06, left) * smoothstep(-0.42, -0.06, left);
-  lit += vec3(1.0, 0.48, 0.12) * smoothstep(0.05 + 0.13 * hash(id + 2.0), 0.01, length(fract(sp) - 0.5 - 0.72 * (vec2(hash(id + 6.0), hash(id + 4.0)) - 0.5))) * step(0.62, h) * behind * m.b * on * 1.6;
+  float n = fbm(q * 1.9 + uSeed) * 0.50 + fbm(q * 5.5 + 3.0) * 0.20 + 0.34 * length(q - vec2(-0.62, -0.70)) - 0.05 * sin(uT * 30.0) * noise(q * 9.0);
+  float left = n - mix(0.10, 1.22, smoothstep(0.42, 0.96 * L, t)), keep = smoothstep(0.0, 0.04, left), on = smoothstep(0.42, 0.56, t);
+  float fire = exp(-abs(left) * 20.0), glow = exp(-abs(left) * 6.5), burnt = smoothstep(0.22, 0.04, left) * keep;
+  float a = shape * keep * seen * 0.53 * (0.80 + 0.35 * fbm(q * 1.7 + vec2(0.0, -uT * 0.9)));
+  vec3 c = mix(mix(vec3(1.0, 0.97, 0.88), vec3(1.0, 0.84, 0.56), fbm(q * 2.2 + 5.0)), vec3(0.16, 0.05, 0.02), burnt * on);
+  float shade = smoothstep(0.08, 0.55, m.b) * keep * smoothstep(0.10, 0.42, t) * 0.52, out2 = 1.0 - smoothstep(0.88 * L, L, t);   // 明るい絵の上でも読めるように、下に淡い影
+  vec3 lit = (vec3(1.0, 0.72, 0.30) * fire * 1.7 + vec3(1.0, 0.26, 0.03) * glow * 0.75) * max(shape, m.b * 0.75) * on * out2;
+  lit += vec3(1.0, 0.62, 0.22) * max(m.g - m.r * 0.7, 0.0) * keep * seen * 0.35;   // ふちの淡い光
+  // 焼けた所から、手前（外）へ舞う火の粉
+  vec2 sp = q * 7.5 / (0.75 + 0.75 * t), id = floor(sp); float h = hash(id + 9.0), behind = smoothstep(0.02, -0.06, left) * smoothstep(-0.50, -0.06, left);
+  lit += vec3(1.0, 0.48, 0.12) * smoothstep(0.05 + 0.13 * hash(id + 2.0), 0.01, length(fract(sp) - 0.5 - 0.72 * (vec2(hash(id + 6.0), hash(id + 4.0)) - 0.5))) * step(0.55, h) * behind * smoothstep(0.0, 0.25, m.b) * on * out2 * 1.8;
   float al = a + shade * (1.0 - a); lit = 1.0 - exp(-lit);
   return vec4(min(c * a + lit, vec3(1.0)), clamp(max(al, max(lit.r, max(lit.g, lit.b))), 0.0, 1.0));
 }
