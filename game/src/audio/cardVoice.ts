@@ -2,7 +2,8 @@
 import type { GameState } from '../core/types';
 
 /**
- * play: 手札から使った時 ／ attack: 攻撃する相手を選ぼうと、場のカードをつかんだ時
+ * play: 手札から使った時
+ * attack: 自分のカードは、攻撃する相手を選ぼうとつかんだ時（つかむたび）。相手のカードは、本当に攻撃した時だけ
  * evolve・superEvolve: 進化の演出が終わって場に戻り、効果が発動する時（効果の無い進化には付けない）
  * destroy: 破壊された時 ／ revive: ネクロマンスで自分を場に戻した時（この時は destroy を言わない）
  */
@@ -21,6 +22,10 @@ export const CARD_VOICES: Readonly<Record<string, Partial<Record<CardLine, strin
     c_haruka: {
         play: 'voice/card_haruka_play', attack: 'voice/card_haruka_attack', superEvolve: 'voice/card_haruka_super_evolve',
         destroy: 'voice/card_haruka_destroy',
+    },
+    c_yuka: {
+        play: 'voice/card_yuka_play', attack: 'voice/card_yuka_attack', evolve: 'voice/card_yuka_evolve', superEvolve: 'voice/card_yuka_evolve',
+        destroy: 'voice/card_yuka_destroy',
     },
     c_setsuna: { play: 'voice/card_setsuna_play', attack: 'voice/card_setsuna_attack', destroy: 'voice/card_setsuna_destroy' },
     s_michizure_onibi: { play: 'voice/card_michizure_onibi' },

@@ -5285,6 +5285,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             });
         }
         const mine = attack.attackerPid === currentPlayerId;
+        // 自分のカードは、つかんだ時にもう言っている。相手がつかむ所は見えないので、攻撃した時に言う（観戦は両方とも）
+        if (!mine || isSpectator) {
+            const attackerBoard = mine ? visualPlayerBoardRef.current : visualOpponentBoardRef.current;
+            playCardVoice(attackerBoard.find((c: any) => c && c.instanceId === attack.attackerInstanceId)?.id, 'attack', audioSettingsRef.current);
+        }
         const targetPid = mine ? opponentPlayerId : currentPlayerId;
         const effectType = attack.effectType || 'SLASH';
         const effectIndex = attack.targetIsLeader ? -1 : attack.targetIndex;
