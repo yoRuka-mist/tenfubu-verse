@@ -34,13 +34,13 @@ export const LEADER_LINES: Partial<Record<ClassType, LeaderLines>> = {
     },
 };
 
-/** play: 手札から使った時 ／ evolve・superEvolve: 進化した姿が見える時 */
-export type CardLine = 'play' | 'evolve' | 'superEvolve';
+/** play: 手札から使った時 ／ evolve・superEvolve: 進化した姿が見える時 ／ attack: 攻撃する相手を選ぼうと、場のカードをつかんだ時 */
+export type CardLine = 'play' | 'evolve' | 'superEvolve' | 'attack';
 
 /** カードごとのセリフ（カードの id で引く）。書いていないカード・場面は鳴らさない */
 export const CARD_VOICES: Readonly<Record<string, Partial<Record<CardLine, string>>>> = {
-    c_yoruka: { play: 'voice/card_yoruka_play', superEvolve: 'voice/card_yoruka_super_evolve' },
-    c_y: { play: 'voice/card_y_play', evolve: 'voice/card_y_evolve', superEvolve: 'voice/card_y_evolve' },
+    c_yoruka: { play: 'voice/card_yoruka_play', superEvolve: 'voice/card_yoruka_super_evolve', attack: 'voice/card_yoruka_super_evolve' },
+    c_y: { play: 'voice/card_y_play', evolve: 'voice/card_y_evolve', superEvolve: 'voice/card_y_evolve', attack: 'voice/card_y_evolve' },
     s_michizure_onibi: { play: 'voice/card_michizure_onibi' },
     s_night_parade: { play: 'voice/card_night_parade' },
 };
@@ -53,9 +53,9 @@ export const HIT_VOICE_GAP_MS = 450;
 
 type VoiceSettings = Pick<AudioSettings, 'voice'> & { voiceEnabled?: boolean };
 
-export function playVoice(name: string, settings: VoiceSettings, volume = 1, delay = 0): void {
+export function playVoice(name: string, settings: VoiceSettings, volume = 1, delay = 0, restart = false): void {
     if (settings.voiceEnabled === false) return;
-    playSe(name, settings.voice * volume, { delay });
+    playSe(name, settings.voice * volume, { delay, restart });
 }
 
 /** 直前と同じ声を避けて 1 つ選ぶ */
@@ -99,9 +99,10 @@ export function playStampVoice(cls: ClassType, stampId: StampId, settings: Voice
     return true;
 }
 
+/** 同じセリフが鳴っている間にもう一度呼ぶと、頭から言い直す（つかむたびに鳴るので、声を重ねない） */
 export function playCardVoice(cardId: string | undefined, line: CardLine, settings: VoiceSettings, delay = 0): void {
     const name = cardId && CARD_VOICES[cardId]?.[line];
-    if (name) playVoice(name, settings, 1.3, delay);
+    if (name) playVoice(name, settings, 1.3, delay, true);
 }
 
 /** 対戦する 2 人の声を先に読んでおく */

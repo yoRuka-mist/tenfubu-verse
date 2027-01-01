@@ -51,7 +51,7 @@ export function admitVoice(voices: readonly VoiceInfo[], file: string, now: numb
 
 const seUrl = (file: string) => `${import.meta.env.BASE_URL || '/'}se/${file}`;
 
-interface Voice extends VoiceInfo { source: AudioBufferSourceNode }
+interface Voice extends VoiceInfo { source: AudioBufferSourceNode; gain: GainNode }
 
 let ctx: AudioContext | undefined;
 let out: AudioNode | undefined;
@@ -129,8 +129,20 @@ export function seEnvelope(limitMs: number | undefined, duration: number) {
     return { start: end - Math.min(0.22, end * 0.4), end };
 }
 
-function start(c: AudioContext, file: string, buffer: AudioBuffer, volume: number, rate: number, limitMs?: number): void {
+/** 鳴っている同じ音を、プツッと切れないよう短く絞って止める */
+function stopSame(c: AudioContext, file: string): void {
+    for (let i = voices.length - 1; i >= 0; i--) {
+        if (voices[i].file !== file) continue;
+        const [{ source, gain }] = voices.splice(i, 1);
+        gain.gain.cancelScheduledValues(c.currentTime);
+        gain.gain.setTargetAtTime(0, c.currentTime, 0.01);
+        try { source.stop(c.currentTime + 0.05); } catch { /* もう止まっている */ }
+    }
+}
+
+function start(c: AudioContext, file: string, buffer: AudioBuffer, volume: number, rate: number, limitMs?: number, restart?: boolean): void {
     const now = performance.now();
+    if (restart) stopSame(c, file);
     const verdict = admitVoice(voices, file, now);
     if (!verdict.play) return;
     if (verdict.evict !== undefined && verdict.evict >= 0) {
@@ -143,7 +155,7 @@ function start(c: AudioContext, file: string, buffer: AudioBuffer, volume: numbe
     const gain = c.createGain();
     gain.gain.value = Math.max(0, Math.min(2, volume * (SE_GAIN[file] ?? 1)));
     source.connect(gain).connect(out ?? c.destination);
-    const voice: Voice = { file, start: now, source };
+    const voice: Voice = { file, start: now, source, gain };
     voices.push(voice);
     source.onended = () => {
         const index = voices.indexOf(voice);
@@ -190,12 +202,13 @@ function playWithElement(file: string, volume: number, limitMs?: number): void {
 /**
  * 効果音を鳴らす。volume は設定の SE 音量を掛けた後の値（0 以下は鳴らさない）。
  * rate は再生の速さ（高さも変わる。弱体を低く鳴らす等）。
+ * restart は、鳴っている同じ音を止めて頭から鳴らし直す（声が自分と重ならない）。
  */
-export function playSe(name: string, volume = 1, options: { delay?: number; rate?: number; limitMs?: number } = {}): void {
+export function playSe(name: string, volume = 1, options: { delay?: number; rate?: number; limitMs?: number; restart?: boolean } = {}): void {
     if (!(volume > 0)) return;
-    const { delay = 0, rate = 1, limitMs } = options;
+    const { delay = 0, rate = 1, limitMs, restart } = options;
     if (delay > 0) {
-        setTimeout(() => playSe(name, volume, { rate, limitMs }), delay);
+        setTimeout(() => playSe(name, volume, { rate, limitMs, restart }), delay);
         return;
     }
     const file = seFile(name);
@@ -212,13 +225,13 @@ export function playSe(name: string, volume = 1, options: { delay?: number; rate
     const buffer = buffers.get(file);
     if (buffer === null) return;
     if (buffer) {
-        start(c, file, buffer, volume, rate, limitMs);
+        start(c, file, buffer, volume, rate, limitMs, restart);
         return;
     }
     // まだ読めていない音: 読み終わりが間に合えば鳴らす（遅れた音を後から鳴らさない）
     const asked = performance.now();
     void loadSe(file).then(loaded => {
-        if (loaded && performance.now() - asked < 250 && c.state === 'running') start(c, file, loaded, volume, rate, limitMs);
+        if (loaded && performance.now() - asked < 250 && c.state === 'running') start(c, file, loaded, volume, rate, limitMs, restart);
     });
 }
 

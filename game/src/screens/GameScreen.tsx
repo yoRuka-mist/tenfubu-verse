@@ -8604,9 +8604,14 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // Board Drag (Attack) - supports both mouse and touch
     // CRITICAL: Use instanceId to find the actual board index, since visualPlayerBoard may have different indices
+    const lastBoardTouchAtRef = React.useRef(-Infinity);
     const handleBoardMouseDown = (e: React.MouseEvent | React.TouchEvent, visualIndex: number, instanceId?: string) => {
         if (isSpectator) return; // 観戦者は操作しない
         e.stopPropagation();
+        // タップの後には、ブラウザが同じ場所のマウス操作も送ってくる。セリフを 2 回鳴らさないために見分ける
+        const isTouch = 'touches' in e;
+        const isTapEcho = !isTouch && e.timeStamp - lastBoardTouchAtRef.current < 1000;
+        if (isTouch) lastBoardTouchAtRef.current = e.timeStamp;
 
         // Get clientX/clientY from mouse or touch event
         const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
@@ -8664,6 +8669,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             };
             setDragState(newState);
             dragStateRef.current = newState;
+            if (!isTapEcho) playCardVoice(currentCard?.id, 'attack', audioSettingsRef.current);
         }
     };
 
