@@ -147,7 +147,7 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
                 }}
             >
                 {displayImageUrl ? (
-                    <img src={displayImageUrl} alt={card.name} draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={displayImageUrl} alt={card.name} draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 20%' }} />
                 ) : (
                     <div style={{ fontSize: '1.5rem', opacity: 0.5, color: 'white', fontWeight: 'bold' }}>{card.type}</div>
                 )}

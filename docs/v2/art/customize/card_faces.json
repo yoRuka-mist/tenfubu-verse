@@ -316,10 +316,10 @@
  },
  "/cards/genei/yuri_nt.webp": {
   "name": "ユウリ-NT",
-  "cx": 0.3677,
-  "cy": 0.2232,
-  "r": 0.1143,
-  "px": 234
+  "cx": 0.515,
+  "cy": 0.235,
+  "r": 0.135,
+  "px": 200
  },
  "/cards/genei/jinrai.webp": {
   "name": "迅雷",
