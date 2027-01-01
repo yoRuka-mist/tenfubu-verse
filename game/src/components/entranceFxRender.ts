@@ -3,6 +3,8 @@
 // → 現れる場所に演出が起きてカードを隠す → 演出が消えると、そこにカードがある
 // カードの動きは EntranceFx.tsx の CSS、時刻はここの値を使う。
 
+import { SHARD_ATTRS, SHARD_FS, SHARD_STRIDE, SHARD_VS, buildShards } from './crestShards';
+
 export type EntranceTheme = 'SENKA' | 'AJA' | 'GOD_AJA' | 'YORUKA' | 'TSUBUMARU' | 'SOUSHIPPU' | 'MASASAN' | 'YURI_NT';
 
 /**
@@ -49,10 +51,10 @@ export const seaScale = (ms: number): number => {
 export const CUT_SPLIT_MS: Readonly<Record<CutTheme, number>> = { DARK_CUT: 700, SPACE_CUT: 1100 };
 /** 闇の一太刀の傾き（右へ行くほど上がる。ラジアン）。割れるカードの切り口も同じ向き */
 export const CUT_ANGLE = 0.48;
-/** カードごとの時刻（出し始めからの ms）。burst = 山場, show = 演出の下にカードを置く（まだ隠れている）, clear = 晴れ始める, end = 終わり, rest = 晴れた後も残る飾りの終わり（盞華の家紋） */
+/** カードごとの時刻（出し始めからの ms）。burst = 山場, show = 演出の下にカードを置く（まだ隠れている）, clear = 晴れ始める, end = 終わり, rest = 晴れた後も残る飾りの終わり（盞華とあじゃの家紋） */
 export const ENTRANCE_TIME: Readonly<Record<ScreenFxTheme, { burst: number; show: number; clear: number; end: number; rest?: number }>> = {
     SENKA: { burst: 1300, show: 1450, clear: 1880, end: 2420, rest: 3080 },
-    AJA: { burst: 1450, show: 1460, clear: 1600, end: 2450 },
+    AJA: { burst: 1450, show: 1460, clear: 1600, end: 2450, rest: 3180 },
     GOD_AJA: { burst: 1450, show: 1460, clear: 1600, end: 2500 },
     YORUKA: { burst: 1300, show: 2080, clear: 2120, end: 2680 },
     TSUBUMARU: { burst: 1450, show: 1460, clear: 1600, end: 2450 },
@@ -385,7 +387,7 @@ void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float
       float th = 0.006 + 0.030 * noise(vec2(s.x * 3.0 - uT * 4.0, fi * 9.0)); float run = smoothstep(0.0, 0.5, (uT - D0) * 3.2 - (s.x + 0.9));
       col += vec3(0.35, 0.75, 1.0) * (smoothstep(th, 0.0, abs(y)) * 0.75 + 0.20 * exp(-abs(y) * 30.0)) * e * run; }
     // 魔法陣
-    float open = smoothstep(0.85, 1.25, uT), sz = 1.30 + 0.22 * (1.0 - exp(-max(u, 0.0) * 8.0)) * step(0.0, u), fade = 1.0 - smoothstep(0.65, 1.1, u);
+    float open = smoothstep(0.85, 1.25, uT), sz = 1.30 + 0.22 * (1.0 - exp(-max(u, 0.0) * 8.0)) * step(0.0, u), fade = 1.0 - smoothstep(0.06, 0.42, u);   // 氷の家紋（crestShards.ts）に入れ替わる
     float sg = seal(p / sz, open, 8.0, 3.0, uT * 1.3);
     float pw = 0.9 + 2.0 * exp(-max(u, 0.0) * 7.0) * step(0.0, u);
     col += mix(vec3(0.95, 0.22, 0.75), vec3(1.0, 0.80, 0.98), clamp(sg * 0.6, 0.0, 1.0)) * sg * pw * fade;
@@ -853,6 +855,8 @@ interface Gear {
     moteBuf: WebGLBuffer;
     /** シェーダーに渡す絵（読み終わるまでは透明） */
     art: Partial<Record<ScreenFxTheme, WebGLTexture>>;
+    /** 氷の家紋の欠片（あじゃ） */
+    shards?: { prog: WebGLProgram; buf: WebGLBuffer; count: number };
 }
 const MOTES = 520;
 let gear: Gear | null | undefined;
@@ -905,6 +909,7 @@ export const MOAI_ART = { moai: 'fx/moai.webp', shards: 'fx/moai_shards.webp', b
 const FX_ART: Partial<Record<ScreenFxTheme, { file: string; uniform: string; also: string[] }>> = {
     MASASAN: { file: MOAI_ART.blast, uniform: 'uBlast', also: [MOAI_ART.moai, MOAI_ART.shards] },
     SENKA: { file: 'fx/crest.webp', uniform: 'uCrest', also: [] },
+    AJA: { file: 'fx/crest.webp', uniform: 'uCrest', also: [] },
 };
 const artUrl = (file: string) => import.meta.env.BASE_URL + file;
 export const moaiUrl = artUrl;
@@ -927,6 +932,39 @@ function loadArt(mine: Gear, theme: ScreenFxTheme): void {
         held.push(image);
         void image.decode().then(() => { if (file === art.file && gear === mine) afterScreenFx(() => put(image)); }).catch(() => { /* 絵が読めない時は、光と粒だけで見せる */ });
     }
+}
+
+/** 氷の家紋が現れる時刻と、左下から割れ始める時刻 */
+const ICE_SHOW_MS = 1470, ICE_BREAK_MS = 2130;
+function drawShards(mine: Gear, ms: number, w: number, h: number, x: number, y: number, cardPx: number): void {
+    const { gl } = mine;
+    if (!mine.shards) {
+        const mesh = buildShards(), buf = gl.createBuffer()!;
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW);
+        mine.shards = { prog: finishProgram(gl, startProgram(gl, SHARD_VS, SHARD_FS)), buf, count: mesh.length / SHARD_STRIDE };
+    }
+    const { prog, buf, count } = mine.shards, used: number[] = [];
+    gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    let from = 0;
+    for (const [name, size] of SHARD_ATTRS) {
+        const at = gl.getAttribLocation(prog, name);
+        if (at >= 0) { gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, gl.FLOAT, false, SHARD_STRIDE * 4, from * 4); used.push(at); }
+        from += size;
+    }
+    const u = (name: string) => gl.getUniformLocation(prog, name);
+    gl.uniform1f(u('uT'), ms / 1000);
+    gl.uniform1f(u('uH'), cardPx);
+    gl.uniform1f(u('K0'), ICE_SHOW_MS / 1000);
+    gl.uniform1f(u('K1'), ICE_BREAK_MS / 1000);
+    gl.uniform2f(u('uRes'), w, h);
+    gl.uniform2f(u('uPos'), x, h - y);
+    if (mine.art.AJA) gl.bindTexture(gl.TEXTURE_2D, mine.art.AJA);
+    gl.uniform1i(u('uCrest'), 0);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLES, 0, count);
+    for (const at of used) gl.disableVertexAttribArray(at);
 }
 
 const busy = () => performance.now() - drawnAt < 500;
@@ -1025,6 +1063,8 @@ export function drawEntrance(theme: ScreenFxTheme, back: HTMLCanvasElement, fron
             gl.blendFunc(gl.ONE, prog === mote ? gl.ONE_MINUS_SRC_ALPHA : gl.ZERO);
             gl.drawArrays(mode, 0, count);
         }
+        // 準備の時（w = 32）にも 1 回描いて、出す時に引っかからないようにする
+        if (theme === 'AJA' && layer === 1 && (ms >= ICE_SHOW_MS || w === 32)) drawShards(gear!, ms, w, h, x, y, cardPx);
         const ctx = target.getContext('2d');
         if (!ctx) return;
         ctx.clearRect(0, 0, w, h);
