@@ -12785,7 +12785,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         light={isLightMode}
                         face={<Card card={playingCardAnim.card} isOnBoard={true} suppressPassives={true} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale } as React.CSSProperties} />}
                         back={<img src={playingCardAnim.own ? mySleeveImg : rivalSleeveImg} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 }} />}
-                        onBurst={() => { const tier = ENTRANCE_SHAKE[entrance]; if (tier) triggerShake(tier); }}
+                        onBurst={before => { const tier = before ? 2 : ENTRANCE_SHAKE[entrance]; if (tier) triggerShake(tier); }}
                         onReveal={() => {
                             entranceVoicedRef.current = playingCardAnim;
                             playCardVoice(playingCardAnim.card, 'play', audioSettingsRef.current);

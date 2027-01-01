@@ -3,7 +3,7 @@
 // → 現れる場所に演出が起きてカードを隠す → 演出が消えると、そこにカードがある
 // カードの動きは EntranceFx.tsx の CSS、時刻はここの値を使う。
 
-export type EntranceTheme = 'SENKA' | 'AJA' | 'GOD_AJA' | 'YORUKA' | 'TSUBUMARU' | 'SOUSHIPPU';
+export type EntranceTheme = 'SENKA' | 'AJA' | 'GOD_AJA' | 'YORUKA' | 'TSUBUMARU' | 'SOUSHIPPU' | 'MASASAN' | 'YURI_NT';
 
 /**
  * DESCENT = 〈ゴッド〉あじゃの超進化の降臨（DescentFx.tsx）, SHADOW_SEA = yoRuka の超進化。影の海から上がってくる（ShadowSeaFx.tsx）,
@@ -20,6 +20,8 @@ export const ENTRANCES: Readonly<Record<string, EntranceTheme>> = {
     c_yoruka: 'YORUKA',
     c_tsubumaru_human: 'TSUBUMARU',
     c_soushippu: 'SOUSHIPPU',
+    c_masasan: 'MASASAN',
+    c_yuri_nt: 'YURI_NT',
 };
 export const entranceOf = (card: { id: string; defId?: string } | null | undefined): EntranceTheme | undefined =>
     card ? ENTRANCES[card.defId ?? card.id] : undefined;
@@ -29,6 +31,9 @@ export const ENTRANCE_DISSOLVE_MS = 600;
 /** 降臨: 消えた後に天の光が差し始める時刻と、足が着く時刻 */
 export const DESCENT_LIGHT_MS = 300;
 export const DESCENT_LAND_MS = 2500;
+/** まささん: モアイが落ち始める時刻と、盤面に突き刺さる時刻（爆発は ENTRANCE_TIME の burst） */
+export const MOAI_FALL_MS = 1000;
+export const MOAI_LAND_MS = 1420;
 /** 影の海（盤面を真上から見た水面）: 海が広がり始める時刻、水の下に姿が見え始める時刻、水面を割ってから盤面に落ち着くまでの長さ */
 export const SEA_FLOOD_MS = 250;
 export const SEA_SHOW_MS = 950;
@@ -52,6 +57,8 @@ export const ENTRANCE_TIME: Readonly<Record<ScreenFxTheme, { burst: number; show
     YORUKA: { burst: 1300, show: 2080, clear: 2120, end: 2680 },
     TSUBUMARU: { burst: 1450, show: 1460, clear: 1600, end: 2450 },
     SOUSHIPPU: { burst: 1450, show: 1460, clear: 1600, end: 2400 },
+    MASASAN: { burst: 1680, show: 1780, clear: 2200, end: 2950 },
+    YURI_NT: { burst: 1120, show: 1350, clear: 2060, end: 2750 },
     DESCENT: { burst: 3150, show: 0, clear: 3250, end: 3850 },
     SHADOW_SEA: { burst: 1450, show: 1450, clear: 2550, end: 3200 },
     DARK_CUT: { burst: 380, show: 0, clear: 760, end: 1300 },
@@ -59,7 +66,7 @@ export const ENTRANCE_TIME: Readonly<Record<ScreenFxTheme, { burst: number; show
 };
 
 /** 揺れの強さ（1〜3）。つぶまると神は静かに着く */
-export const ENTRANCE_SHAKE: Readonly<Record<EntranceTheme, 0 | 1 | 2 | 3>> = { SENKA: 3, AJA: 2, GOD_AJA: 1, YORUKA: 2, TSUBUMARU: 0, SOUSHIPPU: 2 };
+export const ENTRANCE_SHAKE: Readonly<Record<EntranceTheme, 0 | 1 | 2 | 3>> = { SENKA: 3, AJA: 2, GOD_AJA: 1, YORUKA: 2, TSUBUMARU: 0, SOUSHIPPU: 2, MASASAN: 3, YURI_NT: 1 };
 export const entranceSe = (theme: EntranceTheme): string => `entrance_${theme.toLowerCase()}`;
 
 const HEAD = `
@@ -112,6 +119,22 @@ vec3 pal(vec3 h, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
 float outside(vec2 p, float u) { return mix(1.0, smoothstep(-0.02, 0.03, box(p, CARD, 0.05)), smoothstep(0.06, 0.30, u)); }
 // 角度で一周してつながる雑音（x = 0〜1 の角度 × per）
 float pnoise(vec2 x, float per) { vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); float a = mod(i.x, per), b = mod(i.x + 1.0, per); return mix(mix(hash(vec2(a, i.y)), hash(vec2(b, i.y)), f.x), mix(hash(vec2(a, i.y + 1.0)), hash(vec2(b, i.y + 1.0)), f.x), f.y); }
+// しぶき: 真上から見た、外へ飛び散る雫。角度で n 個に分けて 1 つずつ。x = 濃さ, y = 光
+vec2 drops(float r, float th, float u, float n, float reach, float seed) {
+  float s = th * n, id = floor(s), h1 = hash(vec2(id, seed)), h2 = hash(vec2(id, seed + 2.0)), h3 = hash(vec2(id, seed + 5.0)), L = (u - 0.05 * h3) / (0.40 + 0.34 * h1);
+  if (L <= 0.0 || L >= 1.0 || h3 > 0.80) return vec2(0.0);
+  float at_ = 0.42 + reach * (0.25 + 0.75 * h1) * (1.0 - pow(1.0 - L, 2.4)), x = (fract(s) - 0.5 - 0.5 * (h2 - 0.5)) * TAU / n * at_, w = (0.022 + 0.060 * h2 * h2) * min(L * 9.0, 1.0) * pow(1.0 - L, 0.45);
+  vec2 q = vec2(x, (r - at_) / (1.0 + 2.6 * pow(1.0 - L, 2.0))) / max(w, 0.001); float d = length(q) - 1.0;   // 速い間は外向きに伸びる
+  return vec2(smoothstep(0.25, -0.25, d), exp(-dot(q - vec2(-0.25, 0.35), q - vec2(-0.25, 0.35)) * 3.5));
+}
+// 角度で一周してつながる、細かい雑音
+float ringFbm(vec2 x, float per) { return pnoise(x, per) * 0.56 + pnoise(x * vec2(2.0, 2.1) + vec2(0.0, 3.7), per * 2.0) * 0.28 + pnoise(x * vec2(4.0, 4.3) + vec2(0.0, 8.1), per * 4.0) * 0.16; }
+// 盤面は真上から見ている。高さ = 手前（画面の上ではない）。盤面から手前へ立つ半径 r の筒をのぞき込む時の、筒の壁の場所。
+// x = 近さ（1 = 盤面, 大きいほど手前 = 画面では外側）, y = 壁の角度（0〜1）。画面の端にあるほど、手前は外へ傾く
+vec2 bore(vec2 p, float r) {
+  vec2 c = (0.5 * uRes - uPos) / uH; c *= min(1.0, 0.27 * r / max(length(c), 0.001)); vec2 m = p - c; float a = dot(c, c) - r * r, b = dot(m, c);
+  float k = (-b - sqrt(max(b * b - a * dot(m, m), 0.0))) / a; return vec2(k, ang(p - c * (1.0 - k)));
+}
 float shock(float d, float u, float r0, float r1, float speed) {
   if (u <= 0.0) return 0.0;
   float R = r0 + r1 * (1.0 - exp(-u * speed)), w = 0.16 * exp(-u * 3.0) + 0.02;
@@ -157,20 +180,15 @@ const PAINT: Record<ScreenFxTheme, string> = {
     // 盞華: 夕焼けに紅葉が舞い、カードの場所から大きな火柱が上がる。火柱が消えるとカードがある
     SENKA: `
 const vec3 C0 = vec3(0.30, 0.02, 0.0), C1 = vec3(0.92, 0.13, 0.02), C2 = vec3(1.0, 0.50, 0.07), C3 = vec3(1.0, 0.93, 0.66);
-// 火柱。x = 熱さ, y = 体（不透明さ）
+// 手前へ噴き上がる火柱を真上から見る。x = 熱さ, y = 体（不透明さ）。炎は中心から外（手前）へ流れる
 vec2 pillar(vec2 p, float u, float wide, float seed) {
-  float y = p.y + 0.66, top = 12.0 * (1.0 - exp(-u * 5.5)), gone = smoothstep(CLR - B, CLR - B + 0.50, u);
-  float w = wide * (0.80 + 0.55 * exp(-y * 2.6) + 0.05 * y) * (0.55 + 0.45 * smoothstep(0.0, 0.16, u)) * (1.0 + 0.35 * exp(-u * 9.0));
-  float x = p.x + (noise(vec2(y * 0.55 - uT * 2.6, seed)) - 0.5) * 0.30 * smoothstep(0.2, 2.0, y);
-  vec2 n = vec2(x * 1.9 + seed, y * 0.62 - uT * 5.2);
-  vec2 warp = vec2(fbm(n * 1.1 + 3.0), fbm(n * 1.1 + 9.0)) - 0.5;
-  float f = fbm(n * vec2(1.5, 1.0) + warp * 2.4), lick = fbm(vec2(x * 4.2, y * 1.5 - uT * 8.0) + warp * 1.6);
-  float tongue = fbm(vec2(abs(x) * 2.4 - uT * 1.3 + seed, y * 1.05 - uT * 4.4 + sign(x) * 7.0) + warp * 1.2);
-  float edge = abs(x) / w + (f - 0.5) * 0.95 + (lick - 0.5) * 0.55 + (tongue - 0.52) * 2.0 * smoothstep(0.25, 1.0, abs(x) / w);
-  float cut = smoothstep(top, top * 0.72, y + (lick - 0.5) * 2.4) * smoothstep(-0.06, 0.20, y - 0.40 * x * x / (w * w) + (lick - 0.5) * 0.62 + (tongue - 0.5) * 0.50);
-  float body = smoothstep(1.02, 0.84, edge + gone * (0.55 + 1.5 * f)) * cut;
-  float strand = 1.0 - abs(2.0 * fbm(n * vec2(2.6, 0.8) + warp * 3.2 + 21.0) - 1.0) * 2.2;
-  float heat = (1.0 - smoothstep(-0.15, 0.95, edge)) * 0.80 + 0.40 * clamp(strand, 0.0, 1.0) * (0.35 + f) + 0.10;
+  vec2 w = bore(p, wide); float d = length(p), gone = smoothstep(CLR - B, CLR - B + 0.52, u), lk = log(max(w.x, 0.03)), top = log(1.0 + 4.4 * (1.0 - exp(-u * 5.0)) * (1.0 + 0.5 * exp(-u * 8.0)));
+  vec2 n = vec2(w.y * 9.0 + seed + lk * 0.5, lk * 2.1 - uT * 4.4); float q1 = ringFbm(n, 9.0), f = ringFbm(n * vec2(1.0, 1.25) + vec2(1.3 * (q1 - 0.5), 3.0 * (q1 - 0.5)) + vec2(0.0, 5.0), 9.0);
+  vec2 cn = p * 2.6 + vec2(uT * 1.1, -uT * 0.8) + seed; float cf = fbm(cn + (fbm(cn * 1.3 - uT * 2.0) - 0.5) * 2.4), near = smoothstep(0.75, 0.25, d); f = mix(f, cf, near);
+  float lick = pnoise(vec2(w.y * 17.0 + seed, lk * 1.2 - uT * 5.5), 17.0), edge = lk / max(top, 0.05) + (f - 0.5) * 1.15 + (lick - 0.5) * 0.75;
+  float body = smoothstep(1.02, 0.86, edge) * smoothstep(1.22, 0.92, lk / max(top, 0.05)), hole = 5.2 * pow(gone, 1.35); body *= smoothstep(hole - 0.25, hole + 0.35, d + (f - 0.5) * 2.2 * step(0.001, gone) + (1.0 - step(0.001, gone)));
+  float strand = 1.0 - abs(2.0 * ringFbm(vec2(w.y * 14.0 + seed * 2.0, lk * 1.3 - uT * 5.0) + (f - 0.5) * 2.0, 14.0) - 1.0) * 2.2; strand = mix(strand, 0.8, near);
+  float heat = (1.0 - smoothstep(-0.1, 1.05, edge)) * 0.95 + 0.42 * clamp(strand, 0.0, 1.0) * (0.35 + f) + 0.30 * (f - 0.5);
   return vec2(clamp(heat - gone * 0.45, 0.0, 1.0), body);
 }
 void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
@@ -178,31 +196,150 @@ void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float
   if (uFront < 0.5) {
     // 夕焼けの色に染まる
     tint = mix(vec3(0.20, 0.035, 0.015), vec3(0.085, 0.012, 0.035), smoothstep(-0.4, 0.5, s.y)); dark = 0.74 * e;
-    float haze = fbm(vec2(s.x * 1.5 - uT * 0.35, s.y * 3.4)); col += mix(vec3(0.55, 0.10, 0.02), vec3(0.95, 0.42, 0.10), haze) * smoothstep(0.35, 0.8, haze) * smoothstep(0.55, -0.5, s.y) * 0.50 * e;
+    float haze = fbm(vec2(s.x * 1.5 - uT * 0.35, s.y * 3.4)); col += mix(vec3(0.55, 0.10, 0.02), vec3(0.95, 0.42, 0.10), haze) * smoothstep(0.35, 0.8, haze) * (0.35 + 0.65 * smoothstep(0.15, 0.75, length(s * vec2(0.6, 1.0)))) * 0.50 * e;
     // 足元が熱くなっていく
-    vec2 g = vec2(p.x, p.y + 0.10); float gl = exp(-dot(g, g) * 1.6);
+    float gl = exp(-d * d * 1.6);
     col += vec3(1.0, 0.36, 0.05) * gl * k * k * (1.0 - on) * (0.8 + 0.3 * sin(uT * 60.0));
-    float em = fbm(vec2(p.x * 4.2, p.y * 2.0 - uT * 5.0)), area = exp(-dot(vec2(p.x, (p.y + 0.35) * 1.2), vec2(p.x, (p.y + 0.35) * 1.2)) * 2.6), hot = clamp((em * 1.5 - 0.35) * area * (0.5 + k), 0.0, 1.0); col += pal(vec3(hot, 0.0, hot), C0, C1, C2, C3) * hot * 2.0 * k * (1.0 - on);
+    float em = ringFbm(vec2(ang(p) * 12.0, log(d + 0.15) * 1.8 - uT * 4.0), 12.0), area = exp(-d * d * 2.0), hot = clamp((em * 1.5 - 0.35) * area * (0.5 + k), 0.0, 1.0); col += pal(vec3(hot, 0.0, hot), C0, C1, C2, C3) * hot * 2.0 * k * (1.0 - on);
     if (u > 0.0) {
       // 火柱の照り返しと、広がる火の輪
-      col += vec3(1.0, 0.34, 0.05) * (0.85 * exp(-abs(p.x) * 0.75) + 0.18) * (1.0 - gone) * (0.85 + 0.15 * noise(vec2(uT * 22.0, 1.0)));
+      col += vec3(1.0, 0.34, 0.05) * (0.85 * exp(-d * 0.45) + 0.18) * (1.0 - gone) * (0.85 + 0.15 * noise(vec2(uT * 22.0, 1.0)));
       // 広がる熱の波（線にせず、炎の帯で）
       float a = ang(p), R = 0.6 + 3.6 * (1.0 - exp(-u * 4.2)), fl = pnoise(vec2(a * 34.0, d * 2.2 - uT * 9.0), 34.0), band = smoothstep(1.5, 0.3, R - d) * smoothstep(R + 0.15, R - 0.85, d + (fl - 0.5) * 1.3);
       col += mix(C1, C2, fl) * band * fl * exp(-u * 4.2) * 1.7;
-      vec2 q = pillar(p, u, 1.25, 5.0); col += pal(vec3(q.x * 0.72, 0.0, 0.0), C0, C1, C2, C3) * q.y * 1.1;
+      vec2 q = pillar(p, u, 0.84, 5.0); col += pal(vec3(q.x * 0.72, 0.0, 0.0), C0, C1, C2, C3) * q.y * 1.1;
     }
   } else if (u > 0.0) {
-    vec2 q = pillar(p, u, 0.86, 0.0); vec3 c = pal(vec3(q.x, 0.0, 1.0), C0, C1, C2, C3);
-    // 根元: 柱の足元を丸く囲んで立ち上る炎（手前ほど下。下の端は地面の照り返しに溶ける）
-    float fx = p.x / (1.02 * smoothstep(-0.06, 0.14, u)), rim = -0.56 - 0.20 * sqrt(max(1.0 - fx * fx, 0.0)), fy = p.y - rim;
-    vec2 fn = vec2(p.x * 3.4, fy * 1.5 - uT * 5.5); float fw = fbm(fn + 31.0), fl = fbm(fn * vec2(1.3, 1.0) + (fw - 0.5) * 2.4);
-    float high = (0.25 + 0.95 * noise(vec2(p.x * 4.6 + 3.0, uT * 3.2))) * (1.0 - 0.45 * fx * fx), foot = (1.0 - smoothstep(0.15, 1.0, fy / high + (fl - 0.5) * 1.5)) * smoothstep(-0.10, 0.16, fy + (fl - 0.5) * 0.42) * (1.0 - smoothstep(0.62, 1.02, abs(fx) + (fl - 0.5) * 0.7));
-    foot *= 1.0 - smoothstep(CLR - B - 0.05, CLR - B + 0.40, u + (fl - 0.5) * 0.5);
-    float fh = clamp(foot * (0.30 + 1.05 * fl) * (1.1 - 0.5 * clamp(fy / high, 0.0, 1.0)), 0.0, 1.0), fb = smoothstep(0.10, 0.50, foot);
-    c = mix(pal(vec3(fh, 0.0, fh), C0, C1, C2, C3), c, q.y * (1.0 - fb * 0.55)); q = vec2(mix(fh, q.x, q.y), max(q.y, fb));
-    vec2 o = vec2(p.x, (p.y + 0.66) * 2.2); col += vec3(1.0, 0.40, 0.06) * exp(-dot(o, o) * 1.1) * 0.9 * (1.0 - smoothstep(CLR - B, CLR - B + 0.4, u));
+    vec2 q = pillar(p, u, 0.62, 0.0); vec3 c = pal(vec3(q.x, 0.0, 1.0), C0, C1, C2, C3);
     tint = c; dark = q.y; col += c * q.y * 0.55 * smoothstep(0.35, 0.9, q.x);
     col += vec3(1.0, 0.85, 0.55) * exp(-u * 24.0) * 1.3 * smoothstep(1.6, 0.0, d);
+  }
+}`,
+    // まささん: 火山の空になり、モアイの影が広がる。モアイが突き刺さって盤面が割れ、一拍おいて大爆発。煙が晴れるとカードがある
+    // （モアイと破片の絵は EntranceFx.tsx。爆発は連番の絵 uBlast: 左 = 火の玉, 右 = 真上から見た爆風。R 陰影 G 炎 B 形）
+    MASASAN: `
+uniform sampler2D uBlast;
+const float LAND = ${(MOAI_LAND_MS / 1000).toFixed(3)}, FALL = ${(MOAI_FALL_MS / 1000).toFixed(3)};
+vec3 cell(vec2 q, float f, float side) { f = clamp(f, 0.0, 31.0); vec2 c = vec2(mod(f, 8.0) + side * 8.0, 3.0 - floor(f / 8.0)); return texture2D(uBlast, (c + clamp(q, 0.008, 0.992)) / vec2(16.0, 4.0)).rgb; }
+vec3 blast(vec2 q, float f, float side) { if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return vec3(0.0); float a = floor(f); return mix(cell(q, a, side), cell(q, a + 1.0, side), f - a); }
+// 段の塗り（出だし）→ なめらか（後半）
+float steps(float x, float n, float soft) { float y = x * n, i = floor(y), f = y - i; return mix((i + smoothstep(0.42, 0.58, f)) / n, x, soft); }
+vec3 fire(float h, float shade, float soft) {
+  h = steps(clamp(h, 0.0, 1.0), 4.0, soft); shade = steps(clamp(shade, 0.0, 1.0), 3.0, soft);
+  vec3 smoke = mix(vec3(0.045, 0.030, 0.030), vec3(0.42, 0.32, 0.28), shade);
+  vec3 c = mix(vec3(0.42, 0.035, 0.01), vec3(1.0, 0.27, 0.02), smoothstep(0.10, 0.38, h)); c = mix(c, vec3(1.0, 0.66, 0.12), smoothstep(0.38, 0.66, h)); c = mix(c, vec3(1.0, 0.96, 0.72), smoothstep(0.66, 0.92, h));
+  return mix(smoke, c, smoothstep(0.04, 0.22, h));
+}
+// 盤面のひび。x = 割れ目, y = まわりの熱
+vec2 cracks(vec2 p, float grow) {
+  float d = length(p), g = 0.0, w = 0.0;
+  for (int i = 0; i < 9; i++) { float n = float(i), a0 = (n + 0.5 * hash(vec2(n, 4.0))) / 9.0 * TAU, L = (1.5 + 2.1 * hash(vec2(n, 8.0))) * grow; vec2 dir = vec2(cos(a0), sin(a0)); float al = dot(p, dir), sd = dot(p, vec2(-dir.y, dir.x));
+    float k = al * 1.9 + n * 1.3, zig = mix(hash(vec2(floor(k), n)), hash(vec2(floor(k) + 1.0, n)), fract(k)) - 0.5; sd += zig * 0.62 * smoothstep(0.1, 0.8, al);   // まっすぐな折れ線
+    float th = (0.055 + 0.085 * hash(vec2(n, 2.0))) * (1.0 - al / max(L, 0.01)) * (0.75 + 0.5 * noise(vec2(al * 6.0, n))) * smoothstep(-0.05, 0.10, al); g = max(g, smoothstep(th, th * 0.55, abs(sd)) * step(al, L) * step(0.004, th)); w = max(w, exp(-abs(sd) * 5.0) * step(0.0, al) * smoothstep(L, L * 0.3, al)); }
+  return vec2(g, w);
+}
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  float e = fieldEnv(), d = length(p), l = uT - LAND, on = step(0.0, u), heat = smoothstep(0.0, B - LAND, l);
+  if (uFront < 0.5) {
+    // 火山の空の色と、流れる火山灰の煙
+    float ash = fbm(vec2(s.x * 1.7 - uT * 0.30, s.y * 2.6 - uT * 0.16) + 0.8 * fbm(s * 2.2 + uT * 0.2));
+    tint = mix(vec3(0.060, 0.020, 0.014), vec3(0.200, 0.060, 0.022), smoothstep(0.35, 0.80, ash)); dark = 0.80 * e;
+    col += vec3(1.0, 0.24, 0.03) * smoothstep(0.58, 0.86, ash) * 0.20 * e;
+    // 落ちてくる物の影（真上から。近づくほど小さく濃くなる）
+    float k = smoothstep(FALL - 0.28, LAND, uT), R = mix(4.6, 0.95, pow(k, 1.6)), sh = smoothstep(R, R * mix(0.25, 0.72, k), length(p * vec2(1.25, 0.86))) * mix(0.25, 0.92, k) * smoothstep(FALL - 0.28, FALL, uT) * (1.0 - on);
+    tint = mix(tint, vec3(0.006, 0.003, 0.003), sh); dark = max(dark, sh); col *= 1.0 - sh;
+    if (l > 0.0) {
+      vec2 c = cracks(p, 1.0 - exp(-l * 16.0)); float pulse = 0.55 + 0.9 * heat + 1.2 * on * exp(-u * 3.0), keep = mix(1.0, 1.0 - smoothstep(0.02, 0.28, u), on);
+      tint = mix(tint, vec3(0.012, 0.004, 0.002), c.x * keep); dark = max(dark, c.x * keep);
+      col += (vec3(1.0, 0.26, 0.02) * c.y * 0.34 + mix(vec3(0.95, 0.20, 0.02), vec3(1.0, 0.74, 0.28), heat) * c.x * (0.35 + 1.1 * heat)) * pulse * keep;
+      // 突き刺さった時の砂ぼこりの輪
+      float n = pnoise(vec2(ang(p) * 22.0, d * 1.6 - l * 5.0), 22.0) * 0.6 + pnoise(vec2(ang(p) * 48.0, d * 3.6 - l * 7.0), 48.0) * 0.4, rr = 0.8 + 3.4 * (1.0 - exp(-l * 5.0)), du = smoothstep(0.9, 0.0, abs(d - rr + (n - 0.5) * 0.9)) * exp(-l * 4.5) * smoothstep(0.25, 0.60, n + 0.15);
+      tint = mix(tint, vec3(0.42, 0.33, 0.28) * (0.6 + 0.7 * n), du * 0.62); dark = max(dark, du * 0.72);
+      // 爆発の前: 中から光がもれる
+      col += vec3(1.0, 0.45, 0.08) * exp(-d * 1.3) * heat * heat * 1.3 * (1.0 - on);
+    }
+    if (u > 0.0) {
+      // 盤面を走る爆風（真上から見た輪）
+      vec3 b = blast(p / 12.5 + 0.5, 31.0 * (1.0 - exp(-u * 2.7)), 1.0); vec3 c = fire(b.g * 1.15 * exp(-u * 0.9), b.r, smoothstep(0.25, 0.7, u)); float a = b.b * (1.0 - smoothstep(0.5, 1.1, u));
+      tint = mix(tint, c, a); dark = max(dark, a); col *= 1.0 - a; col += c * a * smoothstep(0.25, 0.8, b.g) * 0.55;
+      col += vec3(1.0, 0.42, 0.10) * (exp(-d * 0.42) * exp(-u * 2.6) * 1.3);
+    }
+  } else if (u > 0.0) {
+    // 火の玉。上半分と下半分を別のコマで重ねて、盤面から丸く膨らませる
+    float f = 2.0 + 29.0 * (1.0 - exp(-u * 2.9)), soft = smoothstep(0.22, 0.70, u), S = 7.4; vec2 wob = (vec2(fbm(p * 1.1 + uT * 1.6), fbm(p * 1.1 + 9.0 - uT * 1.4)) - 0.5) * 0.30;
+    vec2 q = p + wob; vec3 b = vec3(0.0); float sum = 0.001, near = smoothstep(2.2, 0.0, length(q));
+    for (int i = 0; i < 4; i++) { float n = float(i), a0 = n * TAU / 4.0 + 0.35; vec2 r0 = rot(-a0) * q; float z = S * (1.0 - 0.05 * n); vec3 k = blast(vec2((mod(n, 2.0) < 0.5 ? r0.x : -r0.x) / z + 0.5, (r0.y + 0.75) / z + 0.125), max(f - n * 0.9, 0.0), 0.0);
+      float w = k.b * mix(pow(max(r0.y / max(length(q), 0.01), 0.0), 2.0) + 0.02, 1.0, near); b.rg += k.rg * w; sum += w; b.b = max(b.b, k.b); }
+    b.rg /= sum;
+    float gone = smoothstep(CLR - B - 0.10, END - B - 0.15, u), er = fbm(p * 1.3 + vec2(0.0, -uT * 0.9)), a = b.b * smoothstep(gone * 1.25 - 0.22, gone * 1.25, er + 0.10);
+    float core = exp(-d * d * 0.35) * exp(-u * 4.0); vec3 c = fire(b.g * (1.10 - 0.55 * smoothstep(0.1, 0.8, u)) + core * 0.5, b.r * 1.1, soft);
+    tint = c; dark = a; col += c * a * smoothstep(0.35, 0.9, b.g) * (0.75 - 0.5 * soft);
+    // 一番最初の 2 コマ: 白い閃光と、鋭い光の筋
+    float ray = pow(ring2(ang(p) * 26.0, 26.0), 3.0); col += vec3(1.0, 0.94, 0.78) * (exp(-u * 26.0) * 2.4 * smoothstep(7.0, 0.0, d) + ray * exp(-u * 9.0) * 1.6 * smoothstep(1.0 + 7.0 * (1.0 - exp(-u * 12.0)), 0.6, d));
+  } else if (l > -0.45) {
+    // 落ちてくる時の風の筋と、突き刺さった時の火花の光
+    float k = smoothstep(FALL, LAND, uT) * step(l, 0.0), st = pnoise(vec2(ang(p) * 70.0, log(d + 0.3) * 0.9 + uT * 7.0), 70.0);   // 手前から盤面へ吸い込まれる筋
+    col += vec3(1.0, 0.55, 0.22) * smoothstep(0.66, 0.92, st) * k * smoothstep(0.9, 2.4, d) * 0.60;
+    if (l > 0.0) col += vec3(1.0, 0.72, 0.38) * exp(-l * 20.0) * 1.3 * smoothstep(3.0, 0.6, d);
+  }
+}`,
+    // ユウリ-NT: 盤面に渦が巻き、渦ごと水柱が立ち上がる。水柱が細く締まって、弾けるとカードがある
+    YURI_NT: `
+const vec3 W0 = vec3(0.010, 0.050, 0.140), W1 = vec3(0.030, 0.250, 0.560), W2 = vec3(0.25, 0.72, 0.96), W3 = vec3(0.93, 1.0, 1.0);
+float gone() { return uT - CLR; }
+const float BASE = 0.80;
+// 水柱の口（手前の縁）の近さ。立ち上がって、弾ける前に細く締まる
+float mouth(float th) { return (1.0 + 3.0 * (1.0 - exp(-max(uT - B, 0.0) * 3.4))) * (1.0 - 0.40 * smoothstep(-0.26, -0.01, gone())) * (1.0 + 0.26 * (pnoise(vec2(th * 8.0 - uT * 5.0, uT * 2.2), 8.0) - 0.5) + 0.13 * (pnoise(vec2(th * 21.0 - uT * 8.0, uT * 4.0), 21.0) - 0.5)); }
+// 渦を巻いて手前へ昇る水の壁。x = 明るさ, y = 泡の筋
+vec2 skin(float th, float lk) {
+  vec2 q = vec2(th * 7.0 - lk * 1.5 - uT * 3.4, lk * 2.6 - uT * 2.6); float w = ringFbm(q * vec2(1.0, 0.8) + vec2(0.0, 9.0), 7.0) - 0.5;
+  float r = 1.0 - abs(2.0 * ringFbm(vec2(th * 11.0 - lk * 3.4 - uT * 5.2 + w * 1.6, lk * 0.9 - uT * 1.3), 11.0) - 1.0);
+  return vec2(ringFbm(q + w * 1.4, 7.0), pow(r, 10.0));
+}
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  float e = fieldEnv(), d = length(p), g = gone(), pop = step(0.0, g), live = step(0.0, u) * (1.0 - pop); vec2 wall = bore(p, BASE);
+  if (uFront < 0.5) {
+    float dr = fbm(vec2(s.x * 1.5 + uT * 0.25, s.y * 2.4)); tint = mix(vec3(0.006, 0.020, 0.070), vec3(0.020, 0.085, 0.190), smoothstep(0.35, 0.8, dr)); dark = 0.80 * e;
+    // 盤面の渦（真上から見た水面。中心へ巻き込む）
+    float grow = smoothstep(D0 + 0.05, B + 0.10, uT), calm = 1.0 - smoothstep(0.15, 0.62, g), R = 4.4 * grow, an = ang(p), lg = log(d + 0.10);
+    float arm = an * 5.0 + lg * 2.1 + uT * 2.6, sw = pnoise(vec2(arm * 3.0, lg * 2.2 + uT * 1.6), 15.0) * 0.6 + pnoise(vec2(arm * 7.0, lg * 4.0 + uT * 2.4), 35.0) * 0.4, band = 0.5 + 0.5 * sin(arm * TAU);
+    float area = smoothstep(R, R * 0.55, d + (sw - 0.5) * 1.2) * step(0.05, R) * calm; vec3 wc = mix(W0, W1, smoothstep(0.25, 0.75, sw * 0.6 + band * 0.45)); wc += mix(W1, W3, 0.55) * smoothstep(0.62, 0.84, sw * 0.62 + band * 0.40) * 0.75;
+    wc *= 0.45 + 0.75 * smoothstep(0.0, 1.5, d); tint = mix(tint, wc, area); dark = max(dark, area * 0.95); col += W2 * smoothstep(0.72, 0.92, sw * 0.62 + band * 0.40) * area * 0.35;
+    // 手前へ立つ水柱が、盤面に落とす影と照り返し
+    float out_ = wall.x / mouth(wall.y); float sh = smoothstep(1.75, 0.9, out_) * live; tint = mix(tint, vec3(0.002, 0.012, 0.035), sh * 0.75); dark = max(dark, sh * 0.8); col *= 1.0 - 0.6 * sh;
+    col += W2 * smoothstep(1.16, 1.0, out_) * live * 0.35;
+    if (g > 0.0) for (int i = 0; i < 3; i++) { float t = g - 0.09 * float(i); if (t > 0.0) { float r0 = 0.5 + 6.0 * (1.0 - exp(-t * 2.6)), w = 0.10 + 0.22 * t, x = (d - r0) / w; col += mix(W2, W3, 0.4) * exp(-x * x) * exp(-t * 3.6) * (0.85 - 0.2 * float(i)); } }
+  } else {
+    float body = 0.0, foam = 0.0; vec3 c = W1;
+    if (live > 0.5) {
+      float k = wall.x, th = wall.y, lk = log(max(k, 0.02)), m = mouth(th), deep = clamp((k - 1.0) / max(m - 1.0, 0.05), 0.0, 1.0); body = smoothstep(m, m * 0.965, k);
+      vec2 f = skin(th, lk); float lum = f.x + 0.16 * (deep - 0.5), lit = 0.5 + 0.5 * dot(normalize(p + 0.0001), vec2(0.55, -0.83));   // 光は左上から（内側の壁は右下が明るい）
+      c = mix(W0, W1, smoothstep(0.26, 0.56, lum)); c = mix(c, W2, smoothstep(0.54, 0.76, lum) * 0.85);
+      // 太い流れの帯（渦の腕）
+      float arm = 0.5 + 0.5 * sin(TAU * (th * 3.0 - lk * 1.15 - uT * 1.9) + (f.x - 0.5) * 3.0); c = mix(c, W2, smoothstep(0.62, 0.95, arm) * 0.55);
+      foam = clamp(f.y * 1.2 + smoothstep(0.86, 1.0, arm) * smoothstep(0.45, 0.70, f.x) * 0.9, 0.0, 1.2); c = mix(c, W3, smoothstep(0.42, 0.95, foam) * 0.92);
+      c *= (0.34 + 0.80 * sqrt(deep)) * (0.72 + 0.50 * lit);
+      // 底（盤面）: 光る水の渦。カードはこの下
+      float pit = smoothstep(1.25, 0.75, k), sp = 0.5 + 0.5 * sin(TAU * (ang(p) * 3.0 + log(d + 0.12) * 1.1 + uT * 2.2)); c = mix(c, mix(W1, W3, smoothstep(0.45, 0.95, sp) * 0.75) * (0.55 + 0.6 * smoothstep(0.0, 0.5, u)), pit);
+      // 口の縁: 手前で砕ける泡
+      float lip = smoothstep(0.80, 0.97, k / m), fr = ringFbm(vec2(th * 16.0 - uT * 6.0, lk * 5.0 - uT * 4.0), 16.0); c = mix(c, W3, lip * smoothstep(0.34, 0.60, fr)); foam = max(foam, lip * smoothstep(0.45, 0.7, fr));
+      // 縁から手前へ飛ぶしぶき
+      float s0 = 0.0, s1 = 0.0; for (int i = 0; i < 3; i++) { float n = float(i), cyc = (u + 0.19 * n) / 0.56; vec2 q = drops(max(d - BASE * m * 0.92 + 0.42, 0.0), fract(th + n * 0.31 + floor(cyc) * 0.173), fract(cyc) * 0.56, 21.0 + 6.0 * n, 1.7, 2.0 + n * 3.0 + floor(cyc)); s0 = max(s0, q.x); s1 = max(s1, q.x * q.y); }
+      s0 *= smoothstep(0.9, 1.0, k / m); c = mix(c, mix(W2, W3, 0.35 + 0.65 * s1), s0); body = max(body, s0);
+      float tight = smoothstep(-0.20, 0.0, g); c += mix(W2, W3, 0.4) * tight * 0.32;
+    }
+    tint = c; dark = body; col += c * body * 0.14 + W2 * smoothstep(0.55, 1.0, foam) * body * 0.22;
+    if (u > 0.0 && u < 0.3) col += mix(W1, W2, 0.7) * exp(-u * 20.0) * smoothstep(2.2, 0.0, d) * 1.0;
+    if (g > 0.0) {
+      // 弾ける: 水の塊が外へちぎれて飛ぶ
+      vec2 nq = p * 4.4 / (1.0 + g * 4.2) + 2.0; float th = ang(p), rr = 1.5 + 5.2 * (1.0 - exp(-g * 3.0)), tear = noise(nq) * 0.70 + noise(nq * 2.3 + 5.0) * 0.24 + 0.03, n = pnoise(vec2(th * 19.0, 3.0), 19.0), sheet = smoothstep(rr * (0.55 + 0.55 * n) + 0.15, rr * (0.55 + 0.55 * n) - 0.10, d) * smoothstep(4.4 * g - 0.3, 4.4 * g + 0.5, d);
+      float lim = mix(0.30, 0.80, smoothstep(0.0, 0.46, g)), blob = sheet * smoothstep(lim, lim + 0.05, tear), rim = smoothstep(lim + 0.13, lim + 0.02, tear) * blob;
+      vec2 sl = vec2(noise(nq + vec2(0.12, 0.0)), noise(nq + vec2(0.0, 0.12))) - noise(nq); float hi = smoothstep(0.03, 0.10, dot(sl, vec2(0.55, -0.83)));   // 左上からの光
+      vec3 k = mix(W1 * 0.8, W2, smoothstep(0.35, 0.85, tear)) + W3 * hi * 0.55 + W2 * rim * 0.35; float fade = 1.0 - smoothstep(0.34, 0.58, g); blob *= fade; tint = k; dark = blob; col += W3 * hi * blob * 0.25 * fade;
+      float sp = 0.0, gl = 0.0; for (int i = 0; i < 4; i++) { float m = float(i); vec2 q = drops(d, fract(th + m * 0.137), g - 0.02 * m, 15.0 + 7.0 * m, 5.2 - 0.8 * m, 2.0 + 3.0 * m); sp = max(sp, q.x); gl = max(gl, q.x * q.y); }
+      tint = mix(tint, mix(W1, W2, 0.6), sp); dark = max(dark, sp * 0.92); col += W3 * gl * 0.9;
+      float o = box(p, CARD, 0.05); col += mix(W2, W3, smoothstep(2.4, 0.3, d)) * exp(-g * 15.0) * 1.5 * smoothstep(4.0, 0.0, d) + W2 * exp(-max(o, 0.0) * 8.0) * exp(-g * 3.2) * 1.0 * outside(p, g);
+    }
   }
 }`,
     // あじゃ: 月夜と星、氷の風。桃色の魔法陣に 8 本の氷の槍が集まって砕ける
@@ -257,19 +394,17 @@ void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float
   float e = fieldEnv(), d = length(p), c = closeEnv();
   if (uFront < 0.5) {
     tint = mix(vec3(0.10, 0.055, 0.02), vec3(0.05, 0.06, 0.16), smoothstep(-0.2, 0.6, s.y)); dark = 0.74 * e;
-    vec2 src = vec2((uPos.x - 0.5 * uRes.x) / uRes.y, 0.78), v = s - src; float a = atan(v.x, -v.y);
-    // 天からの光の筋
-    float r = noise(vec2(a * 9.0 + uT * 0.35, 1.0)) * noise(vec2(a * 23.0 - uT * 0.55, 4.0)); r = smoothstep(0.16, 0.62, r);
-    float reach = smoothstep(0.0, 1.0, (uT - D0) * 2.6 - length(v) * 0.5);
-    col += vec3(1.0, 0.74, 0.30) * r * smoothstep(1.55, 0.1, length(v)) * 0.95 * e * reach;
-    col += vec3(1.0, 0.82, 0.45) * 0.045 / (dot(v, v) + 0.06) * e;
-    // 金の雲
-    float cl = fbm(vec2(s.x * 2.3 + uT * 0.30, s.y * 4.2)), low = smoothstep(-0.16, -0.5, s.y + (cl - 0.5) * 0.35);
-    col += mix(vec3(0.55, 0.28, 0.08), vec3(1.0, 0.86, 0.60), smoothstep(0.35, 0.75, cl)) * low * 0.75 * e;
-    // 光の柱
-    float w = mix(0.06, 0.50, c) * (1.0 + 0.7 * exp(-max(u, 0.0) * 5.0) * step(0.0, u)) * (1.0 - 0.75 * smoothstep(0.35, 1.0, u));
-    float beam = smoothstep(w, w * 0.25, abs(p.x)) * smoothstep(-0.62, -0.40, p.y) * smoothstep(0.90, 1.15, uT) * (1.0 - smoothstep(0.45, 1.05, u));
-    col += mix(vec3(1.0, 0.66, 0.20), vec3(1.0, 0.95, 0.80), smoothstep(w, 0.0, abs(p.x))) * beam * (0.55 + 0.45 * noise(vec2(p.x * 14.0, p.y * 0.6 - uT * 5.0))) * 1.35;
+    // 手前から盤面へ注ぐ光を、真上から見る: カードの所に丸い光だまり、まわりに光の筋
+    float a = ang(p), lg = log(d + 0.25), r = pnoise(vec2(a * 22.0 + uT * 0.5, lg * 0.35 + uT * 0.8), 22.0) * pnoise(vec2(a * 57.0 - uT * 0.9, lg * 0.5 + uT * 1.3), 57.0); r = smoothstep(0.16, 0.62, r);
+    float reach = smoothstep(0.0, 1.0, (uT - D0) * 2.6);
+    col += vec3(1.0, 0.74, 0.30) * r * exp(-d * 0.34) * 0.95 * e * reach + vec3(1.0, 0.82, 0.45) * exp(-d * d * 0.55) * 0.42 * e * reach;
+    // 金の雲（画面の縁をゆっくり回る）
+    float rim = length(s * vec2(0.62, 1.0)), cl = fbm(rot(uT * 0.10) * s * 3.4 + 4.0), low = smoothstep(0.26, 0.62, rim + (cl - 0.5) * 0.42);
+    col += mix(vec3(0.55, 0.28, 0.08), vec3(1.0, 0.86, 0.60), smoothstep(0.35, 0.75, cl)) * low * 0.62 * e;
+    // 光の柱: のぞき込む筒の壁と、底の光
+    float w = mix(0.34, 1.0, c) * (1.0 + 0.5 * exp(-max(u, 0.0) * 5.0) * step(0.0, u)) * (1.0 - 0.75 * smoothstep(0.35, 1.0, u)); vec2 bw = bore(p, max(w, 0.08)); float lk = log(max(bw.x, 0.05)), on = smoothstep(0.90, 1.15, uT) * (1.0 - smoothstep(0.45, 1.05, u));
+    float st = pnoise(vec2(bw.y * 26.0, lk * 0.45 + uT * 2.6), 26.0) * 0.6 + pnoise(vec2(bw.y * 61.0 + 4.0, lk * 0.7 + uT * 3.6), 61.0) * 0.4, core = exp(-d * d / (w * w) * 1.5), wall = smoothstep(-0.9, 0.25, lk) * smoothstep(1.55, 0.15, lk);
+    col += (mix(vec3(1.0, 0.62, 0.16), vec3(1.0, 0.90, 0.62), core) * core * (0.75 + 0.35 * st) + vec3(1.0, 0.70, 0.25) * wall * smoothstep(0.38, 0.72, st) * 0.95) * on;
     // 後光（回る日輪）
     float h = smoothstep(0.0, 0.16, u) * (1.0 - smoothstep(0.70, 1.15, u)) + 0.35 * c * step(u, 0.0); float R = length(p - vec2(0.0, 0.06));
     float an = ang(rot(uT * 0.7) * (p - vec2(0.0, 0.06))), tooth = abs(fract(an * 24.0) - 0.5) * 2.0, lng = 1.16 + 0.34 * (0.5 + 0.5 * cos(an * TAU * 12.0));
@@ -397,22 +532,19 @@ void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float
   float e = smoothstep(D0, D0 + 0.55, uT) * (1.0 - smoothstep(CLR, END - 0.1, uT)), d = length(p), g = smoothstep(TOUCH + 0.05, B, uT), on = step(0.0, u), land = uT - TOUCH;
   if (uFront < 0.5) {
     tint = mix(vec3(0.075, 0.050, 0.045), vec3(0.085, 0.090, 0.19), smoothstep(-0.4, 0.5, s.y)); dark = 0.74 * max(e, smoothstep(0.0, 0.30, uT) * (1.0 - smoothstep(0.5, 0.9, uT)));
-    // 雲の切れ間と、そこから差す光
-    vec2 src = vec2((uPos.x - 0.5 * uRes.x) / uRes.y, 0.66), v = s - src; float a = atan(v.x, -v.y), len = length(v);
-    float r = noise(vec2(a * 7.0 + uT * 0.22, 1.0)) * 0.6 + noise(vec2(a * 19.0 - uT * 0.30, 4.0)) * 0.4; r = smoothstep(0.38, 0.86, r);
-    float reach = smoothstep(0.0, 1.0, (uT - D0) * 1.7 - len * 0.7);
-    col += mix(vec3(1.0, 0.72, 0.34), vec3(1.0, 0.94, 0.80), smoothstep(0.9, 0.1, len)) * r * smoothstep(1.55, 0.05, len) * exp(-a * a * 1.1) * 0.95 * e * reach;
-    float cl = fbm(vec2(s.x * 2.0 + uT * 0.12, s.y * 4.6 - uT * 0.05)), gap = exp(-pow((s.x - src.x) * 2.6, 2.0));
-    float cloud = smoothstep(0.20, 0.52, s.y + (cl - 0.5) * 0.45) * (1.0 - 0.72 * gap);
-    col += mix(vec3(0.30, 0.22, 0.24), vec3(1.0, 0.86, 0.62), smoothstep(0.38, 0.78, cl) * (0.35 + 0.65 * exp(-abs(s.x - src.x) * 1.6))) * cloud * 0.62 * e;
-    col += vec3(1.0, 0.90, 0.66) * 0.040 / (dot(v, v) * 1.6 + 0.05) * e;
-    // 降りてくる道（やわらかい光の柱）
-    float w = 0.62 * (1.0 - 0.72 * g), beam = smoothstep(w, 0.0, abs(p.x)) * smoothstep(-0.72, 0.55, p.y + 0.5 * p.x * p.x);
-    col += mix(vec3(1.0, 0.72, 0.30), vec3(1.0, 0.96, 0.84), smoothstep(w * 0.8, 0.0, abs(p.x))) * beam * (0.62 + 0.38 * noise(vec2(p.x * 9.0, p.y * 0.5 - uT * 1.6))) * 0.72 * e * smoothstep(D0 + 0.10, D0 + 0.75, uT) * (1.0 - smoothstep(0.05, 0.50, u));
-    // 足元: 近づくほど明るく、着いたら静かな輪が広がる
-    vec2 f = vec2(p.x, (p.y + 0.56) * 3.2); float near = smoothstep(TOUCH - 1.1, TOUCH, uT);
-    col += vec3(1.0, 0.82, 0.46) * exp(-dot(f, f) * 1.5) * near * 0.75 * e * (1.0 - 0.6 * g);
-    if (land > 0.0) for (int i = 0; i < 2; i++) { float q = land - float(i) * 0.14; if (q > 0.0) { float R = 0.45 + 1.9 * (1.0 - exp(-q * 3.0)); col += vec3(1.0, 0.86, 0.54) * smoothstep(0.16, 0.0, abs(length(f) - R)) * exp(-q * 3.4) * 0.85; } }
+    // 手前から盤面へ差す光を、真上から見る: 雲の切れ間（画面の縁に雲）と、カードの所へ注ぐ光の筋
+    float a = ang(p), lz = log(d + 0.25), r = pnoise(vec2(a * 18.0 + uT * 0.25, lz * 0.3 + uT * 0.45), 18.0) * 0.6 + pnoise(vec2(a * 47.0 - uT * 0.4, lz * 0.5 + uT * 0.8), 47.0) * 0.4; r = smoothstep(0.42, 0.86, r);
+    float reach = smoothstep(0.0, 1.0, (uT - D0) * 1.5), down = smoothstep(0.65, TOUCH, uT);
+    col += mix(vec3(1.0, 0.72, 0.34), vec3(1.0, 0.94, 0.80), exp(-d * 0.6)) * r * exp(-d * 0.30) * 0.85 * e * reach;
+    float rim = length(s * vec2(0.62, 1.0)), cl = fbm(rot(uT * 0.05) * s * 3.0 + 4.0), cloud = smoothstep(0.24, 0.60, rim + (cl - 0.5) * 0.45);
+    col += mix(vec3(0.30, 0.22, 0.24), vec3(1.0, 0.86, 0.62), smoothstep(0.38, 0.78, cl)) * cloud * 0.55 * e;
+    // 光だまり。降りてくるほど小さく、明るくなる
+    float w = mix(2.3, 1.05, down) * (1.0 - 0.5 * g); col += mix(vec3(1.0, 0.74, 0.34), vec3(1.0, 0.96, 0.84), exp(-d * 1.2)) * smoothstep(w, w * 0.15, d) * (0.34 + 0.42 * down) * e * reach * (1.0 - smoothstep(0.05, 0.50, u));
+    // 降りてくる姿の影（高いほど大きく薄く、離れて落ちる）
+    float hi = pow(1.0 - clamp((uT - 0.65) / (TOUCH - 0.65), 0.0, 1.0), 1.9), sh = smoothstep(0.10 + 1.1 * hi, -0.10 - 0.4 * hi, box(p - vec2(0.55, -0.85) * hi, CARD * (1.0 + 0.5 * hi), 0.05)) * mix(0.55, 0.18, hi) * smoothstep(0.65, 1.1, uT) * (1.0 - smoothstep(0.0, 0.25, land));
+    col *= 1.0 - sh;
+    // 着いたら静かな輪が広がる
+    if (land > 0.0) for (int i = 0; i < 2; i++) { float q = land - float(i) * 0.14; if (q > 0.0) { float R = 0.45 + 2.3 * (1.0 - exp(-q * 3.0)); col += vec3(1.0, 0.86, 0.54) * smoothstep(0.16, 0.0, abs(d - R)) * exp(-q * 3.4) * 0.80; } }
     // 光が集まる: 吸い込まれる光の筋と、縮む輪
     float an = ang(p), lg = log(d + 0.2), st = pow(pnoise(vec2(an * 40.0, lg * 1.6 + uT * 5.0), 40.0), 3.0), k = g * (1.0 - on);
     col += vec3(1.0, 0.86, 0.52) * st * smoothstep(3.4 - 2.0 * g, 0.6, d) * k * 1.5;
@@ -459,14 +591,6 @@ vec3 sea(vec2 p) {
   float lit = max(rp.x * dot(dir, vec2(-0.55, 0.83)), 0.0);
   k *= 1.0 - 0.55 * clamp(-rp.x * dot(dir, vec2(-0.55, 0.83)), 0.0, 1.0);
   return k + mix(vec3(0.40, 0.37, 0.48), vec3(0.62, 0.50, 0.88), near) * (lit * 0.80 + rp.y * rp.y * 0.42) * (0.55 + 0.9 * env);
-}
-// しぶき: 真上から見た、外へ飛び散る雫。角度で n 個に分けて 1 つずつ。x = 濃さ, y = 光
-vec2 drops(float r, float th, float u, float n, float reach, float seed) {
-  float s = th * n, id = floor(s), h1 = hash(vec2(id, seed)), h2 = hash(vec2(id, seed + 2.0)), h3 = hash(vec2(id, seed + 5.0)), L = (u - 0.05 * h3) / (0.40 + 0.34 * h1);
-  if (L <= 0.0 || L >= 1.0 || h3 > 0.80) return vec2(0.0);
-  float at_ = 0.42 + reach * (0.25 + 0.75 * h1) * (1.0 - pow(1.0 - L, 2.4)), x = (fract(s) - 0.5 - 0.5 * (h2 - 0.5)) * TAU / n * at_, w = (0.022 + 0.060 * h2 * h2) * min(L * 9.0, 1.0) * pow(1.0 - L, 0.45);
-  vec2 q = vec2(x, (r - at_) / (1.0 + 2.6 * pow(1.0 - L, 2.0))) / max(w, 0.001); float d = length(q) - 1.0;   // 速い間は外向きに伸びる
-  return vec2(smoothstep(0.25, -0.25, d), exp(-dot(q - vec2(-0.25, 0.35), q - vec2(-0.25, 0.35)) * 3.5));
 }
 void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
   float cov = seaCover(p), r = length(p), bx = box(p / uCard, CARD, 0.05) * uCard, out_ = smoothstep(-0.015, 0.02, bx);
@@ -603,11 +727,13 @@ interface Look {
 const LOOK: Record<ScreenFxTheme, Look> = {
     SENKA: { shapes: [1, 0, 1], sizes: [0.34, 0.060, 0.34], c1: [0.86, 0.10, 0.04], c2: [1.0, 0.50, 0.10], wind: [0.95, -0.20], fall: 0, helix: true },
     AJA: { shapes: [2, 5, 5], sizes: [0.13, 0.10, 0.15], c1: [0.62, 0.86, 1.0], c2: [1.0, 0.72, 0.92], wind: [0.75, -0.22], fall: 0.8 },
-    GOD_AJA: { shapes: [3, 0, 3], sizes: [0.22, 0.055, 0.22], c1: [1.0, 0.94, 0.80], c2: [1.0, 0.78, 0.34], wind: [0.06, -0.24], fall: 0.35 },
+    GOD_AJA: { shapes: [3, 0, 3], sizes: [0.22, 0.055, 0.22], c1: [1.0, 0.94, 0.80], c2: [1.0, 0.78, 0.34], wind: [0.06, -0.07], fall: 0 },
     YORUKA: { shapes: [6, 6, 6], sizes: [0.075, 0.15, 0.085], c1: [0.02, 0.012, 0.03], c2: [0.02, 0.012, 0.03], wind: [-0.5, 0.05], fall: -0.25 },
     TSUBUMARU: { shapes: [7, 4, 7], sizes: [0.34, 0.07, 0.50], c1: [0.97, 0.99, 1.0], c2: [0.78, 0.89, 1.0], wind: [0.95, 0.20], fall: -0.75 },
     SOUSHIPPU: { shapes: [0, 0, 5], sizes: [0.045, 0.050, 0.17], c1: [0.55, 0.88, 1.0], c2: [0.16, 0.58, 1.0], wind: [2.4, -0.15], fall: 0.25 },
-    DESCENT: { shapes: [3, 0, 0], sizes: [0.27, 0.060, 0.055], c1: [1.0, 0.98, 0.92], c2: [1.0, 0.86, 0.56], wind: [0.05, -0.17], fall: 0.1 },
+    MASASAN: { shapes: [0, 0, 5], sizes: [0.050, 0.055, 0.20], c1: [0.34, 0.25, 0.21], c2: [1.0, 0.45, 0.10], wind: [0.07, 0.10], fall: 0 },
+    YURI_NT: { shapes: [4, 0, 5], sizes: [0.075, 0.050, 0.13], c1: [0.30, 0.78, 1.0], c2: [0.85, 1.0, 1.0], wind: [0.06, 0.22], fall: 0.25 },
+    DESCENT: { shapes: [3, 0, 0], sizes: [0.27, 0.060, 0.055], c1: [1.0, 0.98, 0.92], c2: [1.0, 0.86, 0.56], wind: [0.05, -0.05], fall: 0.1 },
     SHADOW_SEA: { shapes: [6, 6, 6], sizes: [0.050, 0.075, 0.11], c1: [0.02, 0.012, 0.035], c2: [0.30, 0.23, 0.44], wind: [-0.07, 0.04], fall: 0 },
     DARK_CUT: { shapes: [6, 6, 6], sizes: [0.05, 0.10, 0.10], c1: [0.02, 0.012, 0.03], c2: [0.22, 0.12, 0.38], wind: [-0.5, 0.05], fall: 0.35 },
     SPACE_CUT: { shapes: [0, 0, 5], sizes: [0.03, 0.04, 0.13], c1: [0.34, 0.20, 0.62], c2: [0.86, 0.76, 1.0], wind: [0.05, 0.10], fall: 0.9 },
@@ -631,7 +757,7 @@ vec2 at(float t) {
   }
   if (uHelix > 0.5) {
     float u = max(t - B - a.z * 0.45, 0.0), g = a.y * TAU + u * (5.0 + 3.0 * a.x), R = 0.55 + 0.45 * a.x + 0.9 * u;
-    return uPos + uH * vec2(R * cos(g), -0.7 + 0.25 * R * sin(g) + (3.4 + 5.0 * a.x) * u * (0.8 + u));
+    return uPos + uH * R * (1.0 + (1.5 + 3.0 * a.x) * u * (0.8 + u)) * vec2(cos(g), sin(g));   // 手前へ昇るほど外へ
   }
   float u = max(t - uGather - a.z * 0.07, 0.0), go = 1.0 - exp(-u * (2.4 + a.x * 2.4)), g = a.y * TAU, R = 0.30 + (0.8 + 2.3 * a.x * a.x + 0.5 * a.z) * go;
   vec2 home = fract(a.x * 7.3 + a.z) > 0.5 ? uPos2 : uPos;
@@ -651,7 +777,7 @@ void main() {
   else { float u = uT - (uHelix > 0.5 ? B + a.z * 0.45 : uGather + a.z * 0.07), L = uHelix > 0.5 ? 0.9 : 0.55 + 0.45 * r2; life = step(0.0, u) * pow(max(1.0 - u / L, 0.0), 0.9); if (vShape > 0.5) life = min(life * 2.2, 1.0); }
   // 流れる粒は奥行きで、集まる・弾ける粒は半分ずつ、裏と手前に分ける
   float near = kind < 0.5 ? step(0.62, a.z) : step(0.45, r2);
-  if (kind > 1.5 && uHelix > 0.5) near = step(sin(a.y * TAU + max(uT - B - a.z * 0.45, 0.0) * (5.0 + 3.0 * a.x)), 0.0);
+  if (kind > 1.5 && uHelix > 0.5) { near = 1.0; size *= 1.0 + 1.5 * max(uT - B - a.z * 0.45, 0.0); }
   if (abs(near - uFront) > 0.5) life = 0.0;
   vLong = vShape < 0.5 ? clamp(speed / size * 1.7, 0.0, 6.0) : vShape == 6.0 ? clamp(speed / size * 0.8, 0.0, 2.0) : 0.0;
   vDir = speed > 1e-3 ? m / speed : vec2(0.0, 1.0);
@@ -699,6 +825,8 @@ interface Gear {
     mote: WebGLProgram;
     quadBuf: WebGLBuffer;
     moteBuf: WebGLBuffer;
+    /** 爆発の連番の絵（読み終わるまでは透明） */
+    blast?: WebGLTexture;
 }
 const MOTES = 520;
 let gear: Gear | null | undefined;
@@ -745,6 +873,30 @@ function openGear(): Gear | null {
     return gear;
 }
 
+/** まささんの登場に使う絵 */
+export const MOAI_ART = { moai: 'fx/moai.webp', shards: 'fx/moai_shards.webp', blast: 'fx/blast.webp' };
+const artUrl = (file: string) => import.meta.env.BASE_URL + file;
+export const moaiUrl = artUrl;
+const held: HTMLImageElement[] = [];
+function loadBlast(mine: Gear): void {
+    if (mine.blast) return;
+    const { gl } = mine, texture = mine.blast = gl.createTexture()!;
+    const put = (source?: HTMLImageElement) => {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        if (source) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, source);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(3));
+        for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
+    };
+    put();
+    for (const file of [MOAI_ART.blast, MOAI_ART.moai, MOAI_ART.shards]) {
+        const image = new Image();
+        image.src = artUrl(file);
+        held.push(image);
+        void image.decode().then(() => { if (file === MOAI_ART.blast && gear === mine) afterScreenFx(() => put(image)); }).catch(() => { /* 絵が読めない時は、光と粒だけで見せる */ });
+    }
+}
+
 const busy = () => performance.now() - drawnAt < 500;
 /** 画面いっぱいの演出が終わってから run を呼ぶ（重い準備で演出を引っかけない） */
 export function afterScreenFx(run: () => void): void {
@@ -756,6 +908,7 @@ export function prepareEntranceFx(theme: ScreenFxTheme): void {
     try {
         const mine = openGear();
         if (!mine || mine.quads[theme] || mine.started[theme]) return;
+        if (theme === 'MASASAN') loadBlast(mine);
         // ほかの演出を描いている間は始めない・仕上げない（引っかかる）
         if (busy()) { afterScreenFx(() => prepareEntranceFx(theme)); return; }
         const ext = mine.gl.getExtension('KHR_parallel_shader_compile');
@@ -775,6 +928,7 @@ export function warmEntranceFx(theme: ScreenFxTheme): boolean {
     try {
         openGear();
         if (!gear) return false;
+        if (theme === 'MASASAN') loadBlast(gear);
         if (!gear.quads[theme]) {
             gear.quads[theme] = finishProgram(gear.gl, gear.started[theme] ?? startProgram(gear.gl, QUAD_VS, quadSource(theme)));
             // 本当の準備は最初に描いた時に走る端末があるので、小さく 1 回描いておく
@@ -822,6 +976,7 @@ export function drawEntrance(theme: ScreenFxTheme, back: HTMLCanvasElement, fron
             gl.uniform2f(u('uRes'), w, h);
             gl.uniform2f(u('uPos'), x, h - y);
             gl.uniform2f(u('uPos2'), second?.x ?? x, h - (second?.y ?? y));
+            if (theme === 'MASASAN' && prog !== mote && gear!.blast) { gl.bindTexture(gl.TEXTURE_2D, gear!.blast); gl.uniform1i(u('uBlast'), 0); }
             if (prog === mote) {
                 gl.uniform3fv(u('uShapes'), look.shapes);
                 gl.uniform3fv(u('uSizes'), look.sizes);
@@ -831,8 +986,8 @@ export function drawEntrance(theme: ScreenFxTheme, back: HTMLCanvasElement, fron
                 gl.uniform1f(u('uFall'), look.fall);
                 gl.uniform1f(u('uHelix'), look.helix ? 1 : 0);
                 gl.uniform1f(u('uCut'), theme === 'DARK_CUT' ? 1 : 0);
-                // 粒が集まりきる時刻（yoRuka は切った後に集まる）
-                gl.uniform1f(u('uGather'), (theme === 'YORUKA' ? time.clear : time.burst) / 1000);
+                // 粒が集まりきる時刻（yoRuka は切った後、ユウリ-NT は水柱が弾ける前に集まる）
+                gl.uniform1f(u('uGather'), (theme === 'YORUKA' || theme === 'YURI_NT' ? time.clear : time.burst) / 1000);
             }
             gl.blendFunc(gl.ONE, prog === mote ? gl.ONE_MINUS_SRC_ALPHA : gl.ZERO);
             gl.drawArrays(mode, 0, count);

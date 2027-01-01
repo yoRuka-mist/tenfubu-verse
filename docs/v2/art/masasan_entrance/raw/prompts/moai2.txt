@@ -1,0 +1,10 @@
+Use your built-in image generation tool to create exactly ONE image using the attached image(s) as reference.
+
+Sprite sheet of 6 separate broken fragments of a giant stone moai statue that has just been blown apart, for a card game explosion effect. Same stone as a moai statue: light warm-gray carved rock with fine cracks. The six pieces, arranged in a 3 columns x 2 rows grid, each centered in its own cell with wide empty space between pieces, none touching or overlapping: (1) a piece with the nose and part of the brow, (2) a piece with the closed lips and chin, (3) a long flat ear piece, (4) a chunky angular rock lump, (5) a thick slab with a carved eye socket, (6) a small sharp triangular rock.
+Every piece is a THICK 3D chunk: clearly show the broken side faces and depth, darker on the broken inner faces, with glowing hot orange edges on the fracture.
+Anime game illustration style, clean bold dark outlines, crisp 3-step cel shading. Native transparent background, no shadow, no smoke, no fire, no text. Flat clean colors, NO grain, NO noise.
+
+
+Generate it with a genuinely transparent background: use the image generation tool's native alpha (transparent background option), with no background color and no fake checkerboard pattern.
+
+After generating, copy the ORIGINAL generated image file byte-for-byte (do not resize, crop, recolor or edit it in any way) to raw/out2.attempt1.56640.png and print its pixel size. Use ONLY the exact file path returned by your own image generation call in this session; never search for, pick or copy any other image file (other sessions may be generating images at the same time). Do not create or modify any other files.

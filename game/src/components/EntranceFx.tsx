@@ -1,5 +1,6 @@
 import React from 'react';
 import { ENTRANCE_DISSOLVE_MS, ENTRANCE_TIME, type EntranceTheme } from './entranceFxRender';
+import { MoaiFx, type MoaiHandle } from './MoaiFx';
 import { FX_LAYER, easeBetween, useScreenFx } from './useScreenFx';
 
 interface Props {
@@ -13,8 +14,8 @@ interface Props {
     face: React.ReactNode;
     back: React.ReactNode;
     light?: boolean;
-    /** 山場（揺れ） */
-    onBurst: () => void;
+    /** 山場（揺れ）。before は山場の前の小さな揺れ（モアイが突き刺さる） */
+    onBurst: (before?: boolean) => void;
     /** 演出が晴れて、カードが見え始めた時（セリフ） */
     onReveal: () => void;
     /** 終わり（ここで場に出す）。押して飛ばした時は skipped */
@@ -35,6 +36,7 @@ export const EntranceFx: React.FC<Props> = props => {
     const { theme, start, near, land, width, height, face, back, light = false } = props;
     const gray = React.useRef<HTMLDivElement>(null);
     const card = React.useRef<HTMLDivElement>(null);
+    const moai = React.useRef<MoaiHandle>(null);
     const done = React.useRef({ burst: false, reveal: false, end: false });
     const time = ENTRANCE_TIME[theme];
     const finish = (skipped: boolean) => {
@@ -46,6 +48,7 @@ export const EntranceFx: React.FC<Props> = props => {
         theme, land, height, light, drawFrom: FLY_MS * 0.5,
         onFrame: (ms, canDraw) => {
             if (!done.current.burst && ms >= time.burst) { done.current.burst = true; props.onBurst(); }
+            moai.current?.frame(ms, canDraw);
             if (!done.current.reveal && ms >= time.clear + 120) { done.current.reveal = true; props.onReveal(); }
             if (card.current) card.current.style.opacity = String(canDraw ? (ms >= time.show ? 1 : 0) : easeBetween(time.burst, time.clear, ms));
             // yoRuka は、画面の色を抜いて墨絵にする
@@ -65,7 +68,8 @@ export const EntranceFx: React.FC<Props> = props => {
             {theme === 'YORUKA' && <div ref={gray} style={FX_LAYER} />}
             <canvas ref={backCanvas} aria-hidden style={FX_LAYER} />
             <div ref={card} style={{ position: 'absolute', left: land.x - width / 2, top: land.y - height / 2, width, height, opacity: 0, pointerEvents: 'none' }}>{face}</div>
-            <canvas ref={frontCanvas} aria-hidden style={FX_LAYER} />
+            {theme === 'MASASAN' && <MoaiFx ref={moai} land={land} height={height} onLand={() => props.onBurst(true)}><canvas ref={frontCanvas} aria-hidden style={FX_LAYER} /></MoaiFx>}
+            {theme !== 'MASASAN' && <canvas ref={frontCanvas} aria-hidden style={FX_LAYER} />}
             <div className="entrance-fly" style={{
                 left: near.x - width / 2, top: near.y - height / 2, width, height,
                 '--sx': `${start.x - near.x}px`, '--sy': `${start.y - near.y}px`,

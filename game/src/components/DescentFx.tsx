@@ -7,7 +7,8 @@ const VANISH_MS = 420;
 const FALL_FROM_MS = 650;
 
 /**
- * 〈ゴッド〉あじゃの超進化の降臨。進化した姿が消え、天からの光と羽の中を上から少しずつ降りてきて着地し、
+ * 〈ゴッド〉あじゃの超進化の降臨。進化した姿が消え、天からの光と羽の中を、手前から盤面へ少しずつ降りてきて着地し、
+ * （盤面を真上から見ているので、高い所 = 手前 = 大きく見える）
  * 光が集まって、ぴかっと光ると、神の光をまとっている（絵は entranceFxRender.ts の DESCENT）
  */
 export const DescentFx: React.FC<{
@@ -36,16 +37,16 @@ export const DescentFx: React.FC<{
             if (big.current) {
                 big.current.style.opacity = String(1 - gone);
                 big.current.style.filter = `brightness(${1 + 1.4 * gone}) blur(${(gone * 12).toFixed(1)}px)`;
-                big.current.style.transform = `translate(-50%, -50%) translateY(${(-gone * 0.10 * from.height).toFixed(1)}px) rotateZ(${from.tilt * (1 - gone)}deg) scale(${1 + 0.06 * gone})`;
+                big.current.style.transform = `translate(-50%, -50%) rotateZ(${from.tilt * (1 - gone)}deg) scale(${1 + 0.12 * gone})`;
             }
             if (card.current) {
                 // 上ほど速く、着く手前はごくゆっくり。左右に少し揺れて、着いたら止まる
                 const k = Math.min(1, Math.max(0, (ms - FALL_FROM_MS) / (DESCENT_LAND_MS - FALL_FROM_MS)));
                 const left = Math.pow(1 - k, 1.9), t = (ms - FALL_FROM_MS) / 1000;
-                const high = Math.max(height * 2.3, land.y + height * 0.2);
-                const bob = ms > DESCENT_LAND_MS ? Math.sin(Math.min(1, (ms - DESCENT_LAND_MS) / 260) * Math.PI) * 0.018 : 0;
+                const near = 1 / (1 - 0.66 * left), lean = 0.3 * (near - 1);   // 手前にあるほど大きく、画面の外側へ寄る
+                const bob = ms > DESCENT_LAND_MS ? Math.sin(Math.min(1, (ms - DESCENT_LAND_MS) / 260) * Math.PI) * 0.03 : 0;
                 card.current.style.opacity = String(easeBetween(FALL_FROM_MS, FALL_FROM_MS + 450, ms));
-                card.current.style.transform = `translate(${(Math.sin(t * 2.6) * 0.13 * left * width).toFixed(2)}px, ${(-left * high).toFixed(2)}px) rotateZ(${(Math.sin(t * 2.6 + 0.7) * 4 * left).toFixed(2)}deg) scale(${1 + 0.16 * left + bob}, ${1 + 0.16 * left - bob})`;
+                card.current.style.transform = `translate(${(Math.sin(t * 2.6) * 0.2 * left * width + (land.x - window.innerWidth / 2) * lean).toFixed(2)}px, ${(Math.cos(t * 2.1) * 0.12 * left * width + (land.y - window.innerHeight / 2) * lean).toFixed(2)}px) rotateZ(${(Math.sin(t * 2.6 + 0.7) * 5 * left).toFixed(2)}deg) scale(${(near - bob).toFixed(4)})`;
                 card.current.style.filter = `brightness(${(1 + 0.35 * left + 0.9 * easeBetween(DESCENT_LAND_MS + 100, time.burst, ms) * (ms < time.burst ? 1 : Math.max(0, 1 - (ms - time.burst) / 350))).toFixed(3)})`;
             }
             if (ms >= time.burst && !divine) setDivine(true);
