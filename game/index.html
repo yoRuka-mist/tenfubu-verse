@@ -3,6 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      // iPhone・iPad のホーム画面のアイコンから開いた時は、縦向きのままでも横画面で見せる外枠（app.html）へ移す
+      if (window.parent === window && navigator.standalone === true && window.matchMedia('(pointer: coarse)').matches) {
+        location.replace('app.html' + location.search + location.hash);
+      }
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="theme-color" content="#14101c" />

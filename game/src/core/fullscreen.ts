@@ -1,5 +1,7 @@
 // 全画面。Android・PC・iPad は全画面の命令（Fullscreen API）、iPhone はどのブラウザでも命令が使えないので
 // 「ホーム画面に追加」（public/manifest.webmanifest の印で、アドレスバー無しで開く）の案内を出す
+import { appShell } from './appShell';
+
 export type FullscreenMode = 'api' | 'guide' | 'none';
 
 type FsDocument = Document & { webkitFullscreenElement?: Element | null; webkitFullscreenEnabled?: boolean; webkitExitFullscreen?: () => void };
@@ -17,7 +19,7 @@ export const isFullscreen = (): boolean => {
 
 // ホーム画面のアイコンから開いた時は、もうバーが無いので何も出さない
 const openedAsApp = (): boolean =>
-    (navigator as Navigator & { standalone?: boolean }).standalone === true
+    !!appShell() || (navigator as Navigator & { standalone?: boolean }).standalone === true
     || (!isFullscreen() && ['standalone', 'fullscreen'].some(mode => window.matchMedia(`(display-mode: ${mode})`).matches));
 
 const detect = (): FullscreenMode => {

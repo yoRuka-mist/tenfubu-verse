@@ -1,5 +1,6 @@
 import React, { useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { appShell } from '../core/appShell';
 import { enterFullscreen, exitFullscreen, FULLSCREEN_MODE, isFullscreen, isTouchDevice, subscribeFullscreen } from '../core/fullscreen';
 import { Switch } from './AudioSettingRows';
 import { useLeave, useV2Zoom } from './BattleOverlay';
@@ -26,7 +27,7 @@ const IosGuide: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 <ol>
                     <li><i><Icon name="share" /></i><b>共有ボタン</b><small>{SHARE_HINT}</small></li>
                     <li><i><Icon name="plus" /></i><b>ホーム画面に追加</b><small>一覧を下へ進めた所</small></li>
-                    <li><i className="app"><img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} alt="" /></i><b>アイコンから開く</b><small>バーが消えて広くなります</small></li>
+                    <li><i className="app"><img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} alt="" /></i><b>アイコンから開く</b><small>バーが消え、縦向きロックのままでも横画面になります</small></li>
                 </ol>
                 <p className="fine">アイコンから開くと、ゲストのデッキとコインは引き継がれません。<br />先にアカウント登録をしておくと、ログインして続きから遊べます。</p>
                 <div className="go"><button type="button" className="v-btn lit" onClick={close}>閉じる</button></div>
@@ -52,10 +53,23 @@ export const FullscreenButton: React.FC<{ className?: string }> = ({ className =
     </>;
 };
 
+/** アイコンから開いた時の設定の行: 縦向きのまま反対の持ち方で遊ぶ人のために、画面の上下を入れ替える */
+const FlipRow: React.FC = () => {
+    const [on, setOn] = useState(() => !!appShell()?.isFlipped());
+    return (
+        <div className="v-setrow">
+            <div className="ico"><Icon name="expand" /></div>
+            <div className="lab">画面の上下を逆にする<small>スマホを反対向きに持つ時</small></div>
+            <Switch on={on} label="画面の上下を逆にする" onChange={next => { appShell()?.flip(); setOn(next); }} />
+        </div>
+    );
+};
+
 /** 設定の行（ホームの設定と、対戦中のメニュー） */
 export const FullscreenRow: React.FC = () => {
     const on = useIsFullscreen();
     const [guide, setGuide] = useState(false);
+    if (appShell()) return <FlipRow />;
     if (FULLSCREEN_MODE === 'none') return null;
     return (
         <div className="v-setrow">
