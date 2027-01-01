@@ -1,3 +1,4 @@
+import { layout } from '../ui/boardLayout';
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { ClassType, Player } from '../core/types';
 import { usePerformanceMode } from '../hooks/usePerformanceMode';
@@ -88,8 +89,6 @@ function DuelPortrait({ player, rank, look, mine, phase, first, zoom, opacity }:
 const VS_IMG = getAssetUrl('/ui/vs.webp');
 const COIN_IMG = getAssetUrl('/ui/tenfubu_coin.png');
 
-// GameScreenと同じ定数を使用
-const LEADER_SIZE = 240;
 
 // ランク色取得
 const getRankColor = (rank: RankType): string => {
@@ -193,8 +192,8 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
         // GameScreenと同じスケールを使用（propsのscaleはGameScreenのuseScaleFactorで計算済み）
         const gameScale = scale;
 
-        // 左サイドバーの幅（isMobile ? 280 : 340）
-        const sidebarWidth = (isMobile ? 280 : 340) * gameScale;
+        // 左サイドバーの幅
+        const sidebarWidth = layout.side * gameScale;
 
         // 盤面エリアの幅と中心
         const boardWidth = windowW - sidebarWidth;
@@ -203,17 +202,17 @@ export const BattleIntro: React.FC<BattleIntroProps> = ({
         // プレイヤーリーダー: bottom: -20 * scale, left: 50%, translateX(-50%)
         // 実際の位置: 盤面の下端から-20px上
         const playerLeaderX = boardCenterX;
-        const playerLeaderY = windowH - (-20 * gameScale) - (LEADER_SIZE * gameScale) / 2;
+        const playerLeaderY = windowH - (-layout.leaderOut * gameScale) - (layout.leader * gameScale) / 2;
 
         // 相手リーダー: top: -20 * scale, left: 50%, translateX(-50%)
         // 実際の位置: 盤面の上端から-20px上（つまり上にはみ出る）
         const opponentLeaderX = boardCenterX;
-        const opponentLeaderY = (-20 * gameScale) + (LEADER_SIZE * gameScale) / 2;
+        const opponentLeaderY = (-layout.leaderOut * gameScale) + (layout.leader * gameScale) / 2;
 
         return {
             player: { x: playerLeaderX, y: playerLeaderY },
             opponent: { x: opponentLeaderX, y: opponentLeaderY },
-            leaderSize: LEADER_SIZE * gameScale
+            leaderSize: layout.leader * gameScale
         };
     }, [isMobile, scale]);
 

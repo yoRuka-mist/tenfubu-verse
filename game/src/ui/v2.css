@@ -993,3 +993,6 @@ dialog.v-frame-dialog::backdrop {
     .v-clk .flash { left: -.35rem; top: -.35rem; width: .7rem; height: .7rem; animation: v-clk-dot .3s ease-out forwards !important; animation-duration: .3s !important; }
     @keyframes v-clk-dot { from { opacity: .9; } to { opacity: 0; } }
 }
+
+/* スマホの対戦: ボタンで開く記録 */
+@keyframes battleLogIn { from { opacity: 0; translate: -1.2rem 0; } }
