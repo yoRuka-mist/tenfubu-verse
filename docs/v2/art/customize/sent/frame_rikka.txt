@@ -1,0 +1,13 @@
+Use your built-in image generation tool to create exactly ONE image using the attached image(s) as reference.
+
+Game UI asset for a Japanese fantasy digital card game (dark navy interface with thin gold lines, elegant and mature).
+A circular PORTRAIT FRAME (a ring) seen straight from the front, perfectly round, centered, outer diameter about 92% of a square canvas.
+The ring band is thin: its thickness is only about 7% of the diameter, so the hole in the middle is very large. Ornaments may stick out a little outside the ring but must NOT enter the hole more than slightly.
+The INSIDE of the ring (the hole) must be completely EMPTY and fully TRANSPARENT, and the outside must be fully transparent too. Do not draw any character, face, glass, or fill inside the hole.
+No text. No drop shadow, no outer glow haze. Clean painted rendering with crisp edges, flat even fills, NO grain, NO noise.
+The attached image is an existing frame of the same set: match its ring size, ring thickness and rendering quality, but NOT its colours, pattern or ornaments.
+Design of this variant: 'Snow crystal': a frosted silver-white ring with pale ice-blue enamel, a large delicate six-pointed snow crystal at the upper left, a smaller one beside it, and small icicle points along the bottom.
+
+Generate it with a genuinely transparent background: use the image generation tool's native alpha (transparent background option), with no background color and no fake checkerboard pattern.
+
+After generating, copy the ORIGINAL generated image file byte-for-byte (do not resize, crop, recolor or edit it in any way) to raw/frame_rikka.attempt1.49900.png and print its pixel size. Use ONLY the exact file path returned by your own image generation call in this session; never search for, pick or copy any other image file (other sessions may be generating images at the same time). Do not create or modify any other files.

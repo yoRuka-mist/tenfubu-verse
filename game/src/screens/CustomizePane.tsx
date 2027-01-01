@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { ClassType } from '../core/types';
 import { LEADER_FRAMES, getEquippedFrame, getFrameDef, ownsLook, type LeaderCosmeticsData, type LeaderFrameId } from '../core/leaderFrames';
 import { changeLook, equipLeaderFrame, purchaseAndEquipFrame } from '../core/leaderFrameStorage';
-import { LOOK_ITEMS, LOOK_SLOT_NAME, lookItem, type LookItem, type LookSlot } from '../core/looks';
+import { LOOK_ITEMS, LOOK_SLOT_NAME, lookItem, matThumb, type LookItem, type LookSlot } from '../core/looks';
 import { getUiAssetUrl } from '../components/GorgeousBadges';
 import { CLASS_INFO, CLASS_ORDER, assetUrl, leaderFace } from '../ui/classInfo';
 import { Nameplate, PlayerIcon } from '../ui/Nameplate';
@@ -30,7 +30,7 @@ const FramePreview: React.FC<{ cls: ClassType; frameId: LeaderFrameId }> = ({ cl
 
 const MatPreview: React.FC<{ id?: string }> = ({ id }) => {
     const file = lookItem('mat', id).file;
-    return <div className={`cz-mat${file ? '' : ' plain'}`} style={file ? { backgroundImage: `url(${assetUrl(file)})` } : undefined}><i /><i /></div>;
+    return <div className={`cz-mat${file ? '' : ' plain'}`} style={file ? { backgroundImage: `url(${assetUrl(matThumb(file))})` } : undefined}><i /><i /></div>;
 };
 
 const Coin: React.FC = () => <img className="v-coin-img" src={assetUrl('/ui/tenfubu_coin.png')} alt="コイン" draggable={false} />;

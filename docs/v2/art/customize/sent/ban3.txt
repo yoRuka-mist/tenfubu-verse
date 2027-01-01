@@ -1,0 +1,9 @@
+Use your built-in image generation tool to create exactly ONE image using the attached image(s) as reference.
+
+Three separate wide decorative BANNER BACKGROUNDS for the player nameplate of a Japanese samurai fantasy card game, stacked vertically in one image with a pure black gap between them. Each banner is a clean rectangle about 4.5 times wider than tall, all three exactly the same size, spanning almost the full image width. A round portrait will be placed on the left end and a white player name beside it, so in every banner the left half is calm, darker and low in detail, and the richest motif sits in the right half. Luxurious painted key-art quality, dramatic light, depth, rich but controlled colour, Japanese motifs. No people, no faces, no animals, no text, no letters, no crests of real families, no chrysanthemum crest, no frame or border around the banner. Clean smooth painting, no grain, no noise. Landscape 3:2 image.
+The attached image shows existing banners of the same set: match their layout, darkness of the left half and finish, not their motifs.
+Top: "Snow crystal": deep blue-grey winter night, large glittering ice crystals and drifting snow on the right, silver mist.
+Middle: "Great wave": ultramarine darkness, a huge stylised curling wave with pearl foam on the right, thin gold-leaf cloud bands.
+Bottom: "Fox fire": dark vermilion and black, a row of small torii gates fading into the dark on the right with pale blue ghostly flames floating.
+
+After generating, copy the ORIGINAL generated image file byte-for-byte (do not resize, crop, recolor or edit it in any way) to raw/ban3.attempt1.49900.png and print its pixel size. Use ONLY the exact file path returned by your own image generation call in this session; never search for, pick or copy any other image file (other sessions may be generating images at the same time). Do not create or modify any other files.

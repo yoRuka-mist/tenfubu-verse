@@ -180,9 +180,9 @@ const createMockFirebase = (initialByUid = {}) => {
     };
 };
 
-// 1. カタログ定義4種と画像ファイル実在・内径比率チェック
-assert.deepEqual([...LEADER_FRAME_IDS], ['n', 'b', 'a', 'c']);
-assert.equal(LEADER_FRAMES.length, 4);
+// 1. カタログ定義と画像ファイル実在・内径比率チェック
+assert.deepEqual(LEADER_FRAME_IDS.slice(0, 4), ['n', 'b', 'a', 'c']);
+assert.equal(new Set(LEADER_FRAME_IDS).size, LEADER_FRAMES.length, '枠の id が重なっている');
 assert.equal(DEFAULT_LEADER_FRAME, 'n');
 for (const frame of LEADER_FRAMES) {
     assert.ok(frame.price >= 0);

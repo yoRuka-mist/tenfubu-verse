@@ -3,14 +3,15 @@
 import type { ClassType } from './types';
 import { LOOK_ITEMS, LOOK_SLOTS, findLookItem, isPaidLookKey, lookKey, type LookSlot, type PlayerLook } from './looks.ts';
 
-export type LeaderFrameId = 'n' | 'b' | 'a' | 'c';
+export type LeaderFrameId = 'n' | 'b' | 'a' | 'c'
+    | 'suichiku' | 'shiden' | 'rikka' | 'hatou' | 'karakuri' | 'kitsunebi' | 'hakuyoku' | 'ryurin';
 
 export interface LeaderFrameDef {
     id: LeaderFrameId;
     name: string;
     price: number;
     file: string;
-    /** 枠画像の内径比率（docs/v2/battle_ux/mock/assets/gen_meta.json の実測値） */
+    /** 枠画像の内径比率（実測値。足す時は docs/v2/art/customize/frames.py が出す） */
     rin: number;
     desc: string;
 }
@@ -53,6 +54,70 @@ export const LEADER_FRAMES: readonly LeaderFrameDef[] = [
         file: '/ui/frame_c.png',
         rin: 0.41355173860343897,
         desc: '金の唐草に桜と紅白の水引',
+    },
+    {
+        id: 'suichiku',
+        name: '翠竹',
+        price: 300,
+        file: '/ui/frame_suichiku.webp',
+        rin: 0.3753,
+        desc: '竹の節をかたどった翡翠に、金の帯と笹の葉',
+    },
+    {
+        id: 'shiden',
+        name: '紫電',
+        price: 300,
+        file: '/ui/frame_shiden.webp',
+        rin: 0.4156,
+        desc: '黒紫の漆を走る稲妻と紫水晶',
+    },
+    {
+        id: 'rikka',
+        name: '雪華',
+        price: 300,
+        file: '/ui/frame_rikka.webp',
+        rin: 0.3670,
+        desc: '霜の銀に雪の結晶と氷柱',
+    },
+    {
+        id: 'hatou',
+        name: '波濤',
+        price: 300,
+        file: '/ui/frame_hatou.webp',
+        rin: 0.4155,
+        desc: '群青に青海波、寄せる大波と真珠',
+    },
+    {
+        id: 'karakuri',
+        name: '機巧',
+        price: 300,
+        file: '/ui/frame_karakuri.webp',
+        rin: 0.4043,
+        desc: '黒鉄と真鍮の歯車に水色の光',
+    },
+    {
+        id: 'kitsunebi',
+        name: '狐火',
+        price: 300,
+        file: '/ui/frame_kitsunebi.webp',
+        rin: 0.3854,
+        desc: '朱漆にしめ縄、青白い狐火',
+    },
+    {
+        id: 'hakuyoku',
+        name: '白翼',
+        price: 450,
+        file: '/ui/frame_hakuyoku.webp',
+        rin: 0.4019,
+        desc: '白と淡い金に、両脇を包む翼',
+    },
+    {
+        id: 'ryurin',
+        name: '龍鱗',
+        price: 450,
+        file: '/ui/frame_ryurin.webp',
+        rin: 0.4046,
+        desc: '翠の鱗に巻きつく金の龍',
     },
 ] as const;
 
@@ -174,7 +239,7 @@ export const normalizeCosmetics = (raw: unknown): LeaderCosmeticsData => {
     for (const item of extractValues(obj.ownedFrames)) {
         if (isLeaderFrameId(item)) ownedSet.add(item);
     }
-    // カタログ順（n, b, a, c）で重複なく安定化する
+    // カタログ順で重複なく安定化する
     const ownedFrames = LEADER_FRAME_IDS.filter(id => ownedSet.has(id));
 
     const equippedByClass: Partial<Record<ClassType, LeaderFrameId>> = {};

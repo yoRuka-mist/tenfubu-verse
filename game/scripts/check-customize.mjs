@@ -26,6 +26,7 @@ for (const [slot, items] of Object.entries(m.LOOK_ITEMS)) {
     assert.equal(items[0].price, 0, `${slot}: 先頭（最初から使う物）は無料`);
     for (const item of items) if (item.file) assert.ok(exists(item.file), `${slot}/${item.id}: 絵が無い ${item.file}`);
 }
+for (const item of m.LOOK_ITEMS.mat) if (item.file) assert.ok(exists(m.matThumb(item.file)), `一覧用の小さい絵が無い: ${item.id}`);
 for (const item of m.LOOK_ITEMS.icon) if (item.id !== m.LOOK_ITEMS.icon[0].id) assert.ok(exists(`/ui/icon/${item.id}.webp`), `アイコンの絵が無い: ${item.id}`);
 for (const cls of ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI']) for (const s of [...m.SLEEVES.map(x => x.id), undefined, 'nope', 5]) assert.ok(exists(m.sleeveFile(s, cls)), `スリーブの絵が無い: ${cls}/${s}`);
 

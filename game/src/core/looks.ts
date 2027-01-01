@@ -22,6 +22,12 @@ export const LOOK_ITEMS: Record<LookSlot, readonly LookItem[]> = {
         { id: 'oukin', name: '桜金', price: 300, file: '/ui/banner/oukin.webp' },
         { id: 'shiden', name: '紫電', price: 300, file: '/ui/banner/shiden.webp' },
         { id: 'suichiku', name: '翠竹', price: 300, file: '/ui/banner/suichiku.webp' },
+        { id: 'rikka', name: '雪華', price: 300, file: '/ui/banner/rikka.webp' },
+        { id: 'hatou', name: '波濤', price: 300, file: '/ui/banner/hatou.webp' },
+        { id: 'kitsunebi', name: '狐火', price: 300, file: '/ui/banner/kitsunebi.webp' },
+        { id: 'karakuri', name: '機巧', price: 300, file: '/ui/banner/karakuri.webp' },
+        { id: 'hakuyoku', name: '白翼', price: 300, file: '/ui/banner/hakuyoku.webp' },
+        { id: 'ryurin', name: '龍鱗', price: 300, file: '/ui/banner/ryurin.webp' },
     ],
     icon: [
         { id: 'leader', name: 'リーダー', price: 0 }, // 使うデッキのリーダーの顔
@@ -33,6 +39,18 @@ export const LOOK_ITEMS: Record<LookSlot, readonly LookItem[]> = {
         { id: 'tsukishiro', name: '月夜の城', price: 300, file: '/ui/mat/tsukishiro.webp' },
         { id: 'hanaikada', name: '夜桜の水辺', price: 300, file: '/ui/mat/hanaikada.webp' },
         { id: 'chikurin', name: '朝霧の竹林', price: 300, file: '/ui/mat/chikurin.webp' },
+        { id: 'hanagasumi', name: '花霞の水路', price: 300, file: '/ui/mat/hanagasumi.webp' },
+        { id: 'tourou', name: '灯籠の坂道', price: 300, file: '/ui/mat/tourou.webp' },
+        { id: 'shurou', name: '朱楼の夕映え', price: 300, file: '/ui/mat/shurou.webp' },
+        { id: 'kihou', name: '雲間の奇峰', price: 300, file: '/ui/mat/kihou.webp' },
+        { id: 'taiju', name: '大樹の水辺', price: 300, file: '/ui/mat/taiju.webp' },
+        { id: 'sakai', name: '月下の砂海', price: 300, file: '/ui/mat/sakai.webp' },
+        { id: 'minasoko', name: '水底の都', price: 300, file: '/ui/mat/minasoko.webp' },
+        { id: 'unjou', name: '雲上の白い城', price: 300, file: '/ui/mat/unjou.webp' },
+        { id: 'matenrou', name: '湾岸の摩天楼', price: 300, file: '/ui/mat/matenrou.webp' },
+        { id: 'amaji', name: '雨夜の路地', price: 300, file: '/ui/mat/amaji.webp' },
+        { id: 'yukiakari', name: '雪明かりの街', price: 300, file: '/ui/mat/yukiakari.webp' },
+        { id: 'hinoyama', name: '火の山の黄昏', price: 300, file: '/ui/mat/hinoyama.webp' },
     ],
 };
 
@@ -43,6 +61,9 @@ export const findLookItem = (slot: LookSlot, id: unknown): LookItem | undefined 
     typeof id === 'string' && LOOK_SLOTS.includes(slot) ? LOOK_ITEMS[slot].find(item => item.id === id) : undefined;
 /** 知らない id・未設定は既定の品物 */
 export const lookItem = (slot: LookSlot, id: unknown): LookItem => findLookItem(slot, id) ?? LOOK_ITEMS[slot][0];
+
+/** プレイマットの一覧用の小さい絵（docs/v2/art/customize/mats.py が一緒に作る） */
+export const matThumb = (file: string): string => file.replace('/mat/', '/mat/s/');
 
 /** 持ち物の印（例 'banner:guren'）。無料の物は書かない */
 export const lookKey = (slot: LookSlot, id: string): string => `${slot}:${id}`;
