@@ -3,7 +3,7 @@
 // → 現れる場所に演出が起きてカードを隠す → 演出が消えると、そこにカードがある
 // カードの動きは EntranceFx.tsx の CSS、時刻はここの値を使う。
 
-import { SHARD_ATTRS, SHARD_FS, SHARD_STRIDE, SHARD_VS, buildShards } from './crestShards';
+import { SHARD_ATTRS, SHARD_FS, SHARD_STRIDE, SHARD_VS, buildShards } from './crestShards.ts';
 
 export type EntranceTheme = 'SENKA' | 'AJA' | 'GOD_AJA' | 'YORUKA' | 'TSUBUMARU' | 'SOUSHIPPU' | 'MASASAN' | 'YURI_NT';
 
