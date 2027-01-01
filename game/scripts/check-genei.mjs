@@ -184,12 +184,12 @@ try {
     s = attack(s, 'm2');
     const monoAtk = getCardDefinition('c_mono').attack;
     assert.equal(s.players.p2.hp, 20 - monoAtk * 2, 'Mono の攻撃は 2 倍');
-    // フォロワーの効果のダメージも 2 倍（あじゃのファンファーレ 3 → 6）。スペルは 2 倍にしない（すみませんが… 5 → 5）
+    // フォロワーの効果のダメージも 2 倍（あじゃのファンファーレ 2 → 4）。スペルは 2 倍にしない（すみませんが… 5 → 5）
     let base = setup({ mine: [boardCard('c_mono', 'm2')] });
     base.players.p1.leaderEffects = [{ id: 'follower_face_double', description: '' }];
     h = handCard('c_azya');
     s = play(structuredClone({ ...base, players: { ...base.players, p1: { ...base.players.p1, hand: [h] } } }), h.instanceId);
-    assert.equal(s.players.p2.hp, 14, 'あじゃのファンファーレ 3 → 6');
+    assert.equal(s.players.p2.hp, 16, 'あじゃのファンファーレ 2 → 4');
     h = handCard('TOKEN_SORRY_THE_END');
     s = play(structuredClone({ ...base, players: { ...base.players, p1: { ...base.players.p1, hand: [h] } } }), h.instanceId);
     assert.equal(s.players.p2.hp, 15, 'スペルのダメージは 2 倍にしない');

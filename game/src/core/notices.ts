@@ -39,7 +39,7 @@ export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
         date: '2027/01/01',
         category: 'FEATURE',
         version: 'Ver 2.28',
-        title: 'カードにボイスを追加・ユウリ-NT の絵を変更',
+        title: 'カードにボイスを追加・「あじゃ」を調整',
         summary: '「yoRuka」「Y」「遙」「悠霞」「刹那」「道連れの鬼火」「ナイト・パレード」を使った時などに、セリフが流れるようになりました。ユウリ-NT の絵も新しくなりました。',
         sections: [
             {
@@ -59,6 +59,14 @@ export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
                 heading: 'カードの絵',
                 items: [
                     'ユウリ-NT：進化前と進化後の絵を変更。',
+                ],
+            },
+            {
+                heading: 'カードの変更',
+                items: [
+                    'あじゃ：ファンファーレで相手のリーダーに与えるダメージ：3 → 2。',
+                    'あじゃ：ファンファーレの「手札の「つぶまる」「ゆうなぎ」「なゆた」のコストを-2する」を削除。',
+                    'あじゃ：超進化時に自分の他のフォロワーすべてに与える強化：+1/+2 → +1/+1。',
                 ],
             },
             {

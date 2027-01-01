@@ -135,8 +135,9 @@ try {
     h = handCard('x1_senka_kensei');
     s = play(setup({ mine: [boardCard('c_white_tsubaki', 'wt', { passiveAbilities: [] })], hand: [h] }), h.instanceId);
     assert.ok(!mine(s, 'wt').passiveAbilities.includes('STORM'));
-    // 人物に効く効果は二つ名版にも効く（あじゃのコスト -2）。別の人物（つぶまる（人の姿））には効かない
-    h = handCard('c_azya');
+    // 人物に効く効果は二つ名版にも効く（あじゃが持っていた「手札のコスト -2」。Ver 2.28 でカードからは外したので、ここで付けて仕組みを見る）。別の人物（つぶまる（人の姿））には効かない
+    const cheaper = { triggers: [{ trigger: 'FANFARE', effects: [{ type: 'REDUCE_HAND_COST', value: 2, conditions: { characterIn: ['つぶまる', 'ゆうなぎ', 'なゆた'] } }] }] };
+    h = { ...handCard('c_azya'), ...cheaper };
     const hosaku = handCard('x1_yunagi_hosaku'), yofukashi = handCard('x1_tsubumaru_yofukashi'), human = handCard('c_tsubumaru_human'), yunagi = handCard('c_yunagi');
     s = play(setup({ hand: [h, hosaku, yofukashi, human, yunagi], pp: 10 }), h.instanceId);
     assert.deepEqual([hosaku, yofukashi, human, yunagi].map(c => handOf(s, c.instanceId).cost), [1, 0, 6, 0], 'あじゃ: 〈豊作〉ゆうなぎ・〈夜更かし〉つぶまるも -2、人の姿は別人');
@@ -160,7 +161,7 @@ try {
     assert.deepEqual([bounced.passiveAbilities ?? [], bounced.tags ?? [], bounced.attack, bounced.currentAttack], [[], [], getCardDefinition('c_mono').attack, undefined], '相手に戻される: 疾走・タグ・場の数値が消える');
     // Codex 指摘 2: スペルは絵に人物がいても人物指定の対象にならない（お先に失礼します はあじゃで下がらない）
     for (const c of MOCK_CARDS.filter(c => c.type === 'SPELL')) assert.equal(c.character, undefined, `スペルに人物を付けない: ${c.id}`);
-    h = handCard('c_azya'); h2 = handCard('x1_tsubumaru_osakini');
+    h = { ...handCard('c_azya'), ...cheaper }; h2 = handCard('x1_tsubumaru_osakini');
     s = play(setup({ hand: [h, h2] }), h.instanceId);
     assert.equal(handOf(s, h2.instanceId).cost, getCardDefinition('x1_tsubumaru_osakini').cost, 'お先に失礼します はあじゃで下がらない');
     // Codex 指摘 3: 〈ドラミング〉ゴリラ自身が戻った出来事・その時に引いたゴリラでは下がらない

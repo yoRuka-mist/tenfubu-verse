@@ -449,17 +449,17 @@ try {
         }
     }
 
-    // 16) 回帰テスト（サイクル2 #2）: 未実行のランダム効果（c_azya で 3点先に倒れる）は確定リーサルを否定せず、実行時はランダム検知する
+    // 16) 回帰テスト（サイクル2 #2）: 未実行のランダム効果（c_azya で 2点先に倒れる）は確定リーサルを否定せず、実行時はランダム検知する
     {
         const sKill = setup('AJA', 'TSUBUMARU', true);
         sKill.turnCount = 10;
         sKill.players.p1.pp = 8;
         sKill.players.p1.canEvolveThisTurn = false;
         sKill.players.p1.hand = [hand('c_azya'), hand('c_yuri')];
-        sKill.players.p2.hp = 3;
+        sKill.players.p2.hp = 2;
         sKill.players.p2.board = [unit('c_tsubumaru'), unit('c_yuki')];
         const r = planCpuTurn(sKill, { difficulty: 'HARD', seed: 1, timeBudgetMs: 20, maxNodes: 500 });
-        assert.equal(r.isDeterministicLethal, true, 'c_azya killing HP 3 before random destroy must be deterministic lethal');
+        assert.equal(r.isDeterministicLethal, true, 'c_azya killing HP 2 before random destroy must be deterministic lethal');
         assert.equal(r.steps[0]?.move.type, 'PLAY_CARD');
         assert.equal(r.steps[0]?.move.defId, 'c_azya', 'must choose c_azya immediately');
         assert.equal(applyPlan(sKill, r.steps).winnerId, 'p1');
