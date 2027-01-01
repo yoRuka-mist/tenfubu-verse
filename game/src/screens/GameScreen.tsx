@@ -46,14 +46,16 @@ import { buildRoomMatchRecordParams } from '../core/matchAnalytics';
 import { BATTLE_SE, playSe, preloadSe, stopSe } from '../audio/se';
 import { cardLinesOf, necromanceSummon, willRevive } from '../audio/cardVoice';
 import { CARD_VOICE_FILES, LEADER_LINES, leaderLineMs, playCardVoice, playHitVoice, playLeaderLine, playStampVoice, preloadLeaderVoices } from '../audio/voice';
-import { CardShatter, FxWait, DamageNumber, DamageWhiteout, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
+import { CardCleave, CardShatter, FxWait, DamageNumber, DamageWhiteout, DebuffVeil, ImpactFlash, LightPillar, TurnBanner, TURN_BANNER_MS } from '../components/BattleFx';
 import { AttackFxSprite, warmAttackFx } from '../components/AttackFxSprite';
 import { ReviveFx } from '../components/ReviveFx';
 import { REVIVE_BURST_MS, REVIVE_MS, warmReviveFx } from '../components/reviveFxRender';
 import { EntranceFx } from '../components/EntranceFx';
 import { DescentFx } from '../components/DescentFx';
-import { ENTRANCE_SHAKE, ENTRANCE_TIME, entranceOf, entranceSe, warmEntranceFx } from '../components/entranceFxRender';
-import { attackFxOf, fxDef, fxDurationMs, fxFromWire, wireFx, type AttackFxId } from '../fx/attackFx';
+import { ShadowSeaFx } from '../components/ShadowSeaFx';
+import { CutFx } from '../components/CutFx';
+import { afterScreenFx, CUT_SPLIT_MS, ENTRANCE_SHAKE, ENTRANCE_TIME, entranceOf, entranceSe, prepareEntranceFx, warmEntranceFx, type CutTheme, type ScreenFxTheme } from '../components/entranceFxRender';
+import { attackFxOf, fxDef, fxDurationMs, fxFromWire, isCutFx, wireFx, type AttackFxId } from '../fx/attackFx';
 import { DAMAGE_SLAM_IN_MS, DAMAGE_TIERS, type DamageKind, type DamageTier, type HitTier, animateFlash, animateHit, animateLeaderHit, animateLunge, damageShakeTier, damageTierSpec, hitTier, planAttack, raiseDuring, reducedMotion, shakeTier } from '../components/battleFxMotion';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
@@ -813,8 +815,9 @@ const MultiPickBadge: React.FC<{ n: number; scale: number }> = ({ n, scale }) =>
     }}>{n}</div>
 ) : null;
 
-/** 超進化の後、天から降りてくるカード（〈ゴッド〉あじゃ） */
-const descends = (card: any, useSep?: boolean): boolean => !!useSep && defIdOf(card) === 'c_god_aja';
+/** 超進化した後の、専用の出方。DESCENT = 天から降りてくる（〈ゴッド〉あじゃ）, SHADOW_SEA = 影の海から上がってくる（yoRuka） */
+const superEntranceOf = (card: any, useSep?: boolean): 'DESCENT' | 'SHADOW_SEA' | undefined =>
+    !useSep ? undefined : ({ c_god_aja: 'DESCENT', c_yoruka: 'SHADOW_SEA' } as const)[defIdOf(card) as 'c_god_aja'];
 /** 超進化した後の見た目（数値と神の光）。演出の終わりに見せる。本物はエンジンが作る */
 const superEvolvedLook = (card: any, divine: boolean) => ({
     ...card, hasEvolved: true, immuneToEffects: divine, canAttack: false,
@@ -855,7 +858,8 @@ const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedIm
     const [burstParticles, setBurstParticles] = React.useState<{ id: number; angle: number; dist: number; size: number; delay: number; }[]>([]);
     const [vibrate, setVibrate] = React.useState(false);
     const burstCreatedRef = React.useRef(false); // Track if burst particles have been created
-    const descending = descends(card, useSep);
+    const superEntrance = superEntranceOf(card, useSep);
+    const descending = superEntrance === 'DESCENT';
 
     // Ref for kirakira audio to enable fadeout during FLIP phase
     const kirakiraAudioRef = React.useRef<HTMLAudioElement | null>(null);
@@ -1124,8 +1128,8 @@ const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedIm
                 return () => { if (intervalId) clearInterval(intervalId); };
 
             case 'ZOOM_OUT': {
-                if (descending) { // 元の場所へ戻らず、消えて天から降りてくる（DescentFx が終わりまで受け持つ）
-                    playSERef.current?.('descent_god_aja', 0.9);
+                if (superEntrance) { // 元の場所へ戻らず、消えて現れ直す（DescentFx・ShadowSeaFx が終わりまで受け持つ）
+                    playSERef.current?.(descending ? 'descent_god_aja' : 'emerge_yoruka', 0.9);
                     return;
                 }
                 // Gradually return to original position, size, and rotation
@@ -1200,7 +1204,7 @@ const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedIm
             position: 'fixed',
             inset: 0,
             zIndex: 10000,
-            background: descending && phase === 'ZOOM_OUT' ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,0.75)',
+            background: superEntrance && phase === 'ZOOM_OUT' ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,0.75)',
             transition: 'background-color 0.5s',
             pointerEvents: 'none'
         }}>
@@ -1220,6 +1224,19 @@ const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedIm
                     art={<img src={getAssetUrl(resolveCardArt(evolvedImageUrl || card.imageUrl || ''))} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
                     face={<Card card={superEvolvedLook(card, false)} isOnBoard={true} suppressPassives={true} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale }} />}
                     divineFace={<Card card={superEvolvedLook(card, true)} isOnBoard={true} isLightMode={isLightMode} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale }} />}
+                    onEnd={() => onPhaseChangeRef.current('DONE')}
+                />
+            )}
+            {superEntrance === 'SHADOW_SEA' && phase === 'ZOOM_OUT' && (
+                <ShadowSeaFx
+                    from={{ x: position.x, y: position.y, width: cardWidth * currentScale, height: cardHeight * currentScale, tilt: 3 }}
+                    land={{ x: startX, y: startY }}
+                    width={CARD_WIDTH * scale}
+                    height={CARD_HEIGHT * scale}
+                    light={isLightMode}
+                    art={<img src={getAssetUrl(resolveCardArt(evolvedImageUrl || card.imageUrl || ''))} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+                    face={<Card card={superEvolvedLook(card, false)} isOnBoard={true} suppressPassives={true} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale }} />}
+                    onBurst={() => onShakeRef.current()}
                     onEnd={() => onPhaseChangeRef.current('DONE')}
                 />
             )}
@@ -1356,7 +1373,7 @@ const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedIm
                     ? 'left 0.6s cubic-bezier(0.34, 1.56, 0.64, 1), top 0.6s cubic-bezier(0.34, 1.56, 0.64, 1), transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)'
                     : 'none',
                 transformStyle: 'preserve-3d',
-                display: descending && phase === 'ZOOM_OUT' ? 'none' : undefined
+                display: superEntrance && phase === 'ZOOM_OUT' ? 'none' : undefined
             }}>
                 {/* Consolidated Background Glow - Optimized */}
                 {/* モバイル/軽量モード: filterのblurを削除し、背景グロー自体を非表示 */}
@@ -3747,7 +3764,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     interface ActiveEffectState {
         // 攻撃エフェクトの種類は src/fx/attackFx.ts の ID（AttackFxId）
-        type: AttackFxId | 'FIREBALL' | 'LIGHTNING' | 'HEAL' | 'BUFF' | 'BANE' | 'HITFLASH' | 'SHATTER' | 'REVIVE';
+        type: AttackFxId | 'FIREBALL' | 'LIGHTNING' | 'HEAL' | 'BUFF' | 'BANE' | 'HITFLASH' | 'SHATTER' | 'REVIVE' | CutTheme | 'CLEAVE';
+        targets?: { x: number; y: number; id?: string }[]; // DARK_CUT・SPACE_CUT: 斬る相手
+        cut?: CutTheme;   // CLEAVE: 斬った技
         x: number;
         y: number;
         key: number;
@@ -3762,6 +3781,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         seed?: string;    // SHATTER: 割れ方の種
     }
     const [activeEffects, setActiveEffects] = React.useState<ActiveEffectState[]>([]);
+
+    // yoRuka の斬撃で斬ったカード（倒れた時に、割れる代わりに切れる）と、次元斬を出した時刻
+    const cutMarksRef = React.useRef(new Map<string, { theme: CutTheme; at: number }>());
+    const lastSpaceCutRef = React.useRef(-1000);
 
     // CRITICAL: playEffect now accepts instanceId for accurate visual positioning
     // This ensures the effect plays on the correct card even when board indices differ from visual indices
@@ -3830,6 +3853,25 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
         // 相手の攻撃（自分の側に当たる物）は、自分の攻撃より大きく鳴らす
         const hostile = targetPlayerId === currentPlayerId && effectType !== 'HEAL';
+        if (isCutFx(effectType)) {
+            if (!isLeader && warmEntranceFx(effectType)) {
+                const theme = effectType, now = performance.now(), target = { x, y, id: targetInstanceId };
+                // 次元斬は 2 体を 1 つの演出で斬る（通信では 1 体ずつ届く）
+                const joined = theme === 'SPACE_CUT' && now - lastSpaceCutRef.current < 250;
+                if (targetInstanceId) cutMarksRef.current.set(targetInstanceId, { theme, at: now });
+                setActiveEffects(prev => {
+                    const first = joined ? prev.find(e => e.type === theme && e.targets!.length < 2) : undefined;
+                    return first ? prev.map(e => e === first ? { ...e, targets: [...e.targets!, target] } : e)
+                        : [...prev, { type: theme, x, y, key: Date.now() + Math.random(), targets: [target] }];
+                });
+                if (joined) return;
+                if (theme === 'SPACE_CUT') lastSpaceCutRef.current = now;
+                sfx(theme === 'DARK_CUT' ? 'cut_dark' : 'cut_space', hostile ? 1 : 0.85);
+                fxLater(ENTRANCE_TIME[theme].burst - 20, () => triggerShake(theme === 'DARK_CUT' ? 2 : 3));
+                return;
+            }
+            effectType = 'SUMI'; // 描けない端末では、今までの墨の絵
+        }
         const added: ActiveEffectState[] = [{
             type: effectType,
             x,
@@ -4435,6 +4477,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const isBuffEffectType = current.effect.type === 'BUFF_STATS' || current.effect.type === 'COMBO_BUFF_SELF';
 
             const delay = (isHealEffect || isSummonEffect || isSummonBuffedEffect || isBuffEffectType) ? 600 : 50;
+            // yoRuka の効果の破壊は、登場時が闇の一太刀、超進化時が次元斬
+            const cutTheme: CutTheme | undefined = !isDestroyEffect || defIdOf(current.sourceCard) !== 'c_yoruka' ? undefined
+                : current.effect.type === 'RANDOM_DESTROY' ? 'SPACE_CUT' : 'DARK_CUT';
 
             if (isDamageEffect) {
                 // カードの攻撃エフェクト（割り当ての表 src/fx/cardFxOverrides.ts → 無ければ attackEffectType）
@@ -4506,7 +4551,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                 }
             } else if (isDestroyEffect) {
                 // カードの攻撃エフェクト（割り当ての表 → 無ければ attackEffectType、どちらも無ければ IMPACT）
-                let effectType = attackFxOf(current.sourceCard, 'IMPACT');
+                const effectType = cutTheme ?? attackFxOf(current.sourceCard, 'IMPACT');
 
                 const isAllyDestroy = current.effect.targetType === 'SELECT_ALLY_FOLLOWER' || current.effect.targetType === 'SELECT_OTHER_ALLY_FOLLOWER';
                 const targetPid = isAllyDestroy ? current.sourcePlayerId : (current.sourcePlayerId === currentPlayerId ? opponentPlayerId : currentPlayerId);
@@ -4595,7 +4640,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const targetCount = isRapidDamage ? ((current as any).targetIds?.length || gameState.turnCount) : 1;
             // RANDOM_DAMAGE_BY_TURN: 最終打の演出の後に解決する（間隔 × 発数 + 余裕300ms）。途中で切らない
             const rapidDamageDelay = isRapidDamage ? (targetCount * rapidDamageInterval(targetCount) + 300) : 0;
-            const stateUpdateDelay = isRapidDamage ? rapidDamageDelay : (isDamageOrDestroy ? 700 : delay);
+            const stateUpdateDelay = isRapidDamage ? rapidDamageDelay : cutTheme && (current.targetId || current.targetIds?.length) ? CUT_SPLIT_MS[cutTheme] : (isDamageOrDestroy ? 700 : delay);
             const postActionDelay = isRapidDamage ? 200 : (isDamageOrDestroy ? 700 : 0);
 
             effectTimeoutRef.current = setTimeout(() => {
@@ -4963,14 +5008,16 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     React.useEffect(() => {
         for (const card of [...visualPlayerBoard, ...visualOpponentBoard, ...(ownHand ?? [])]) {
             if (card) warmAttackFx(attackFxOf(card as CardModel));
-            if (returnsAsSelf(card)) warmReviveFx();
         }
+        if ([...visualPlayerBoard, ...visualOpponentBoard, ...(ownHand ?? []), ...(rivalHand ?? [])].some(card => returnsAsSelf(card))) afterScreenFx(() => void warmReviveFx());
         // 切り札の登場は絵の準備に時間がかかるので、手札にある間に、手の空いた時に 1 つずつ
-        const themes = new Set([...(ownHand ?? []), ...(rivalHand ?? [])].flatMap(card => {
+        const themes = new Set<ScreenFxTheme>([...(ownHand ?? []), ...(rivalHand ?? [])].flatMap(card => {
             const theme = entranceOf(card);
-            return !theme ? [] : theme === 'GOD_AJA' ? [theme, 'DESCENT' as const] : [theme];
+            return !theme ? [] : theme === 'GOD_AJA' ? [theme, 'DESCENT' as const] : theme === 'YORUKA' ? [theme, 'DARK_CUT' as const, 'SHADOW_SEA' as const, 'SPACE_CUT' as const] : [theme];
         }));
-        const timers = [...themes].map((theme, i) => setTimeout(() => warmEntranceFx(theme), 350 + i * 250));
+        // 途中から見た時など、手札に無かった yoRuka が場にいる時も、超進化の分を
+        if ([...visualPlayerBoard, ...visualOpponentBoard].some(c => c && !c.hasEvolved && defIdOf(c) === 'c_yoruka')) { themes.add('SHADOW_SEA'); themes.add('SPACE_CUT'); }
+        const timers = [...themes].map((theme, i) => setTimeout(() => prepareEntranceFx(theme), 350 + i * 250));
         return () => timers.forEach(clearTimeout);
     }, [visualPlayerBoard, visualOpponentBoard, ownHand, rivalHand]);
 
@@ -5069,8 +5116,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const rect = body.getBoundingClientRect();
             const center = screenToGameCoords(rect.left + rect.width / 2, rect.top + rect.height / 2);
             const rawImage = resolveCardArt((card.hasEvolved && card.evolvedImageUrl) ? card.evolvedImageUrl : card.imageUrl);
+            const mark = cutMarksRef.current.get(card.instanceId);
+            cutMarksRef.current.delete(card.instanceId);
+            const cut = mark && performance.now() - mark.at < 4000 ? mark.theme : undefined;
             added.push({
-                type: 'SHATTER', x: center.x, y: center.y, key: Date.now() + Math.random(),
+                type: cut ? 'CLEAVE' : 'SHATTER', cut, x: center.x, y: center.y, key: Date.now() + Math.random(),
                 w: rect.width, h: rect.height, image: rawImage ? getAssetUrl(rawImage) : undefined, seed: card.instanceId,
             });
             if (pid === currentPlayerId) mineBroken = true;
@@ -5100,7 +5150,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         if (added.length === 0) return;
         setActiveEffects(prev => [...prev, ...added]);
         // 自分のカードが壊された時は大きく鳴らす
-        sfx('destroy', mineBroken ? 0.7 : 0.55);
+        sfx('destroy', (mineBroken ? 0.7 : 0.55) * (added.every(e => e.cut) ? 0.5 : 1)); // 斬った音は演出の方で鳴る
         brokenCards.forEach(id => playCardVoice({ id }, 'destroy', audioSettingsRef.current, 100));
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [visualPlayerBoard, visualOpponentBoard]);
@@ -6695,9 +6745,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     });
                 }
             }
-            // 神の光が場のカードに灯りきるまで、降りてきたカードを重ねておく
-            if (currentAnim && descends(currentAnim.card, currentAnim.useSep)) {
-                setLandedCard({ card: superEvolvedLook(currentAnim.card, true), own: currentAnim.sourcePlayerId === currentPlayerId, x: currentAnim.startX, y: currentAnim.startY, hold: 900 });
+            // 本物の姿が変わる（神の光が灯りきる）まで、現れたカードを重ねておく
+            const superEntrance = currentAnim && superEntranceOf(currentAnim.card, currentAnim.useSep);
+            if (currentAnim && superEntrance) {
+                setLandedCard({ card: superEvolvedLook(currentAnim.card, superEntrance === 'DESCENT'), own: currentAnim.sourcePlayerId === currentPlayerId, x: currentAnim.startX, y: currentAnim.startY, hold: superEntrance === 'DESCENT' ? 900 : 300 });
             }
             // Clear animation
             evolveAnimationRef.current = null;
@@ -6713,7 +6764,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // 保険: 正常は約 5.2 秒、降臨は約 8.5 秒（タイマーの遅延で延びる）。約 2 倍
         const timeout = setTimeout(() => {
             if (evolveAnimationRef.current?.card === evolvingCard) handleEvolvePhaseChange('DONE');
-        }, defIdOf(evolvingCard) === 'c_god_aja' ? 17_000 : 12_000);
+        }, superEntranceOf(evolvingCard, true) ? 17_000 : 12_000);
         return () => clearTimeout(timeout);
     }, [evolvingCard, handleEvolvePhaseChange]);
 
@@ -7231,7 +7282,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     // Wait until idle (with timeout to prevent infinite loop - increased for evolution animations)
                     let lastSig = idleSig();
                     let waitCount = 0;
-                    while (!checkIdle() && waitCount < maxPolls) {
+                    let settle = 0; // 進化の直後は、進化時の効果が並ぶまで一呼吸おく（効果より先に攻撃しない）
+                    while ((!checkIdle() || settle > 0) && waitCount < maxPolls) {
+                        settle = evolveAnimationRef.current !== null ? 4 : Math.max(0, settle - 1);
                         await new Promise(r => setTimeout(r, 100));
                         ensureTurnCurrent();
                         const curSig = idleSig();
@@ -7239,7 +7292,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             lastSig = curSig;
                             markAiProgress();
                         }
-                        waitCount++;
+                        // 超進化の専用の演出は 6 秒より長い。終わる前に次の行動へ移らない（演出には別の保険がある）
+                        if (evolveAnimationRef.current === null) waitCount++;
                     }
                     return checkIdle();
                 };
@@ -13067,6 +13121,32 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             />
                         ) : effect.type === 'REVIVE' ? (
                             <FxWait key={effect.key} ms={REVIVE_MS - 350} onComplete={() => setActiveEffects(prev => prev.filter(e => e.key !== effect.key))} />
+                        ) : effect.type === 'DARK_CUT' || effect.type === 'SPACE_CUT' ? (
+                            <CutFx
+                                key={effect.key}
+                                theme={effect.type}
+                                targets={effect.targets!.map(target => {
+                                    const card = [...visualPlayerBoard, ...visualOpponentBoard].find(c => c && c.instanceId === target.id && !c.isDying);
+                                    return { ...target, face: card ? <Card card={card} isOnBoard={true} suppressPassives={true} scale={scale} style={{ width: CARD_WIDTH * scale, height: CARD_HEIGHT * scale }} /> : null };
+                                })}
+                                width={CARD_WIDTH * scale}
+                                height={CARD_HEIGHT * scale}
+                                light={isLightMode}
+                                onEnd={() => setActiveEffects(prev => prev.filter(e => e.key !== effect.key))}
+                            />
+                        ) : effect.type === 'CLEAVE' ? (
+                            <CardCleave
+                                key={effect.key}
+                                x={effect.x}
+                                y={effect.y}
+                                width={effect.w!}
+                                height={effect.h!}
+                                image={effect.image}
+                                cut={effect.cut!}
+                                scale={scale}
+                                light={isLightMode}
+                                onComplete={() => setActiveEffects(prev => prev.filter(e => e.key !== effect.key))}
+                            />
                         ) : effect.type === 'SHATTER' ? (
                             <CardShatter
                                 key={effect.key}

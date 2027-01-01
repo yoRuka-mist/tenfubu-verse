@@ -287,6 +287,25 @@ export function shardPolygons(count: number, seed: number): Shard[] {
     return shards;
 }
 
+/** 幅 w・高さ h のカードを、直線（真ん中からのずれ offset と傾き angle。右へ行くほど上がる）で切り分ける。形は % で返す */
+export function cutPieces(w: number, h: number, lines: readonly { angle: number; offset: number }[]): Shard[] {
+    let pieces: [number, number][][] = [[[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]]];
+    for (const { angle, offset } of lines) {
+        // 切り口の上側が正
+        const side = ([x, y]: [number, number]) => -x * Math.sin(angle) - y * Math.cos(angle) - offset;
+        pieces = pieces.flatMap(points => [1, -1].map(sign => points.flatMap((p, i) => {
+            const q = points[(i + 1) % points.length], a = side(p) * sign, b = side(q) * sign;
+            const out: [number, number][] = a >= 0 ? [p] : [];
+            if (a * b < 0) { const t = a / (a - b); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+            return out;
+        })).filter(part => part.length >= 3));
+    }
+    return pieces.map(part => {
+        const points = part.map(([x, y]) => [(x / w + 0.5) * 100, (y / h + 0.5) * 100] as [number, number]);
+        return { points, cx: points.reduce((sum, p) => sum + p[0], 0) / points.length, cy: points.reduce((sum, p) => sum + p[1], 0) / points.length };
+    });
+}
+
 // ---- ダメージ数字の 5 段階（v2/battle-ux §2-7）。既存の 3 段階 HitTier/hitTier/shakeTier は維持する ----
 export type DamageKind = 'damage' | 'heal' | 'zero';
 export type DamageTier = 1 | 2 | 3 | 4 | 5;

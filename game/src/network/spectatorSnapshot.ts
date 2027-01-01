@@ -1,7 +1,7 @@
 // 拡張子付き: scripts/check-*.mjs が node でそのまま読み込むため
 import { sanitizeMatchLook, type MatchLook } from '../core/looks.ts';
 import { getCardDefinition } from '../core/engine.ts';
-import { isAttackFxId, type AttackFxId } from '../fx/attackFx.ts';
+import { isAttackFxId, isCutFx, type AttackFxId } from '../fx/attackFx.ts';
 import { isLeaderFrameId, type LeaderFrameId } from '../core/leaderFrames.ts';
 import type { BoardCard, Card, GameState, Player } from '../core/types';
 
@@ -320,7 +320,7 @@ export type SpectatorFxSource =
 const effectType = (value: unknown) =>
     (SPECTATOR_EFFECT_TYPES as readonly unknown[]).includes(value) ? value as SpectatorEffectType : undefined;
 /** 新しい種類のエフェクトの欄（知っている ID の時だけ付ける。無い時は欄ごと付けない） */
-const fxField = (key: 'fx' | 'counterFx', value: unknown) => (isAttackFxId(value) ? { [key]: value } : {});
+const fxField = (key: 'fx' | 'counterFx', value: unknown) => (isAttackFxId(value) || isCutFx(value) ? { [key]: value } : {});
 const signed = (value: unknown, max = 99) => typeof value === 'number' && Number.isFinite(value)
     ? Math.min(max, Math.max(-max, Math.trunc(value))) : 0;
 // -1 はリーダー

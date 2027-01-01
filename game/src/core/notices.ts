@@ -35,6 +35,30 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2027-01-02-yoruka-slash-v2-31',
+        date: '2027/01/02',
+        category: 'PATCH',
+        version: 'Ver 2.31',
+        title: '「yoRuka」の闇の斬撃と次元斬、影の海からの超進化',
+        summary: '「yoRuka」が効果で相手のフォロワーを破壊する時と、超進化する時に、専用の演出が出るようになりました。CPU が演出の途中で攻撃を始めることがあるのも直しました。カードの効果と強さは変わりません。',
+        sections: [
+            {
+                heading: '「yoRuka」の演出',
+                items: [
+                    'ファンファーレで破壊する時: 画面が墨絵になり、闇の斬撃が相手のカードを真っ二つに切り裂きます。',
+                    '超進化した時: 影に沈んだ後、黒い海の中から現れます。',
+                    '超進化時の効果で 2 体を破壊する時: 次元斬が、空間ごと相手のカードを切り裂きます。',
+                ],
+            },
+            {
+                heading: '不具合の修正',
+                items: [
+                    'CPU が、超進化の演出が終わる前に攻撃を始めることがあるのを修正。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2027-01-01-title-press-v2-30',
         date: '2027/01/01',
         category: 'PATCH',

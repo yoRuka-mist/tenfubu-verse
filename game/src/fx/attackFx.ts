@@ -239,8 +239,13 @@ export function attackFxOf(card: CardLike | null | undefined, fallback: string =
     return card.attackEffectType || fallback;
 }
 
+/** 画面全体で描く斬撃（yoRuka の効果の破壊。絵は components/CutFx.tsx）。連番の絵は無い。古い版には墨の絵で出す */
+export const CUT_FX = ['DARK_CUT', 'SPACE_CUT'] as const;
+export const isCutFx = (id: unknown): id is typeof CUT_FX[number] => (CUT_FX as readonly unknown[]).includes(id);
+
 /** 通信・観戦で送る形: 古い版も分かる effectType と、新しい種類の fx（今までの種類なら付けない） */
 export function wireFx(id: string): { effectType: string; fx?: string } {
+    if (isCutFx(id)) return { effectType: 'SUMI', fx: id };
     const def = fxDef(id);
     if (!def || !isAttackFxId(id) || id === def.legacy) return { effectType: id };
     return { effectType: def.legacy, fx: id };
@@ -248,7 +253,7 @@ export function wireFx(id: string): { effectType: string; fx?: string } {
 
 /** 受け取った effectType と fx から、出すエフェクトを決める（fx を知らない古い版の絵なら effectType） */
 export function fxFromWire(effectType: string, fx?: unknown): string {
-    return isAttackFxId(fx) ? fx : effectType;
+    return isAttackFxId(fx) || isCutFx(fx) ? fx : effectType;
 }
 
 /** 当たりエフェクトの表示の長さ（ミリ秒） */

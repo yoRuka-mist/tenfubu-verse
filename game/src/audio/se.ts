@@ -261,4 +261,6 @@ export const BATTLE_SE: readonly string[] = [
     'magic_charge', 'syakin', 'KO', 'revive',
     // 切り札の登場
     'entrance_senka', 'entrance_aja', 'entrance_god_aja', 'entrance_yoruka', 'entrance_tsubumaru', 'entrance_soushippu', 'descent_god_aja',
+    // yoRuka の超進化（影の海）と、効果の破壊（闇の斬撃・次元斬）
+    'emerge_yoruka', 'cut_dark', 'cut_space',
 ];

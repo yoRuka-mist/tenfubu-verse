@@ -5,8 +5,12 @@
 
 export type EntranceTheme = 'SENKA' | 'AJA' | 'GOD_AJA' | 'YORUKA' | 'TSUBUMARU' | 'SOUSHIPPU';
 
-/** DESCENT = 〈ゴッド〉あじゃの超進化の降臨（DescentFx.tsx） */
-export type ScreenFxTheme = EntranceTheme | 'DESCENT';
+/**
+ * DESCENT = 〈ゴッド〉あじゃの超進化の降臨（DescentFx.tsx）, SHADOW_SEA = yoRuka の超進化。影の海から上がってくる（ShadowSeaFx.tsx）,
+ * DARK_CUT / SPACE_CUT = yoRuka の効果の破壊。闇の一太刀と、次元斬（CutFx.tsx）
+ */
+export type ScreenFxTheme = EntranceTheme | 'DESCENT' | 'SHADOW_SEA' | CutTheme;
+export type CutTheme = 'DARK_CUT' | 'SPACE_CUT';
 
 /** 登場演出のあるカード（元のカードの id） */
 export const ENTRANCES: Readonly<Record<string, EntranceTheme>> = {
@@ -25,6 +29,15 @@ export const ENTRANCE_DISSOLVE_MS = 600;
 /** 降臨: 消えた後に天の光が差し始める時刻と、足が着く時刻 */
 export const DESCENT_LIGHT_MS = 300;
 export const DESCENT_LAND_MS = 2500;
+/** 影の海: 海が広がり始める時刻と、カードが水面から上がりきるまでの長さ */
+export const SEA_FLOOD_MS = 250;
+export const SEA_RISE_MS = 820;
+/** 水面の下へどれだけ沈んでいるか（カードの高さに対する倍率）。ms は出し始めから */
+export const seaDepth = (ms: number): number => 1.3 * Math.pow(1 - Math.min(1, Math.max(0, (ms - ENTRANCE_TIME.SHADOW_SEA.burst) / SEA_RISE_MS)), 2.4);
+/** 切り始めてから、斬られたカードが割れるまで（この時刻に効果を解決する）。太刀筋が残る「間」を含む */
+export const CUT_SPLIT_MS: Readonly<Record<CutTheme, number>> = { DARK_CUT: 700, SPACE_CUT: 1100 };
+/** 闇の一太刀の傾き（右へ行くほど上がる。ラジアン）。割れるカードの切り口も同じ向き */
+export const CUT_ANGLE = 0.48;
 /** カードごとの時刻（出し始めからの ms）。burst = 山場, show = 演出の下にカードを置く（まだ隠れている）, clear = 晴れ始める, end = 終わり */
 export const ENTRANCE_TIME: Readonly<Record<ScreenFxTheme, { burst: number; show: number; clear: number; end: number }>> = {
     SENKA: { burst: 1300, show: 1450, clear: 1880, end: 2420 },
@@ -34,6 +47,9 @@ export const ENTRANCE_TIME: Readonly<Record<ScreenFxTheme, { burst: number; show
     TSUBUMARU: { burst: 1450, show: 1460, clear: 1600, end: 2450 },
     SOUSHIPPU: { burst: 1450, show: 1460, clear: 1600, end: 2400 },
     DESCENT: { burst: 3150, show: 0, clear: 3250, end: 3850 },
+    SHADOW_SEA: { burst: 1450, show: 1450, clear: 2550, end: 3200 },
+    DARK_CUT: { burst: 380, show: 0, clear: 760, end: 1300 },
+    SPACE_CUT: { burst: 1100, show: 0, clear: 1250, end: 1950 },
 };
 
 /** 揺れの強さ（1〜3）。つぶまると神は静かに着く */
@@ -43,10 +59,10 @@ export const entranceSe = (theme: EntranceTheme): string => `entrance_${theme.to
 const HEAD = `
 precision highp float;
 uniform float uT, uSeed, uFront, uH;  // 秒, 乱数, 0 = 裏 / 1 = 手前, カードの高さ（画素）
-uniform vec2 uRes, uPos;              // 画面の大きさ, 現れる場所（下が 0 の画素）
+uniform vec2 uRes, uPos, uPos2;       // 画面の大きさ, 現れる場所（下が 0 の画素）, 斬る相手の 2 枚目
 uniform float B, CLR, END;            // 山場, 晴れ始め, 終わり（秒）
 uniform float D0;                     // 画面の演出が始まる時刻
-const float TOUCH = ${(DESCENT_LAND_MS / 1000).toFixed(3)};
+const float TOUCH = ${(DESCENT_LAND_MS / 1000).toFixed(3)}, RISE = ${(SEA_RISE_MS / 1000).toFixed(3)}, CUTANG = ${CUT_ANGLE.toFixed(3)};
 `;
 
 const LIB = `${HEAD}
@@ -414,6 +430,159 @@ void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float
     }
   }
 }`,
+    // yoRuka の超進化: 足元から影が広がって黒い海になり、水面を割って上がってくる。最後に海はカードの影へ引いていく
+    SHADOW_SEA: `
+const float LINE = -0.47, HZ = 0.80;
+float seaCover(vec2 p) {   // 影の広がり（カードの足元から広がり、足元へ引く）
+  vec2 q = vec2(p.x * 0.62, (p.y - LINE) * (p.y > LINE ? 1.5 : 1.0)); float n = fbm(p * 1.3 + vec2(uT * 0.5, 3.0)) - 0.5, d = length(q) + n * 1.1;
+  float R = 7.5 * pow(smoothstep(D0, B - 0.25, uT), 1.7) * (1.0 - pow(smoothstep(CLR - 0.1, END - 0.12, uT), 0.55));
+  return smoothstep(R, R - 0.45, d) * step(0.02, R);
+}
+// 水面。x = 明るさ, y = 波がしらの光
+vec3 sea(vec2 p) {
+  float z = 1.27 / max(HZ - p.y, 0.05), x = p.x * z; vec2 w = vec2(x * 1.15, z * 3.4);
+  vec2 wp = vec2(fbm(w * 0.9 + vec2(uT * 0.35, -uT * 0.5)), fbm(w * 0.9 + vec2(7.0 - uT * 0.3, uT * 0.4))) - 0.5;
+  float a = fbm(w * vec2(1.4, 1.9) + wp * 2.0 + vec2(0.0, uT * 0.8)), crest = pow(1.0 - abs(2.0 * a - 1.0), 7.0);
+  float far = smoothstep(0.35, 3.2, z), u = uT - B;
+  // 足元から広がる波紋（上から見て楕円）
+  vec2 c = vec2(p.x, (p.y - LINE) * 2.3); float r = length(c), ring = 0.0;
+  for (int i = 0; i < 4; i++) { float t = uT - (0.75 + 0.24 * float(i)) - step(2.5, float(i)) * 0.0, t2 = u - 0.06 - 0.17 * float(i);
+    if (t > 0.0) { float R = t * 1.5; ring += smoothstep(0.07 + 0.05 * t, 0.0, abs(r - R + wp.x * 0.3)) * exp(-t * 2.0) * 0.55; }
+    if (t2 > 0.0) { float R = 0.45 + 3.6 * (1.0 - exp(-t2 * 1.9)); ring += smoothstep(0.16 * exp(-t2) + 0.04, 0.0, abs(r - R + wp.y * 0.5)) * exp(-t2 * 2.1) * 1.2; } }
+  float glow = exp(-abs(p.x) * 0.55) * smoothstep(0.2, 2.5, z);
+  vec3 k = vec3(0.008, 0.007, 0.013) + vec3(0.105, 0.095, 0.130) * smoothstep(0.42, 0.85, a) * 0.60;
+  k += mix(vec3(0.27, 0.25, 0.32), vec3(0.66, 0.58, 0.82), glow) * crest * (0.34 + 0.80 * glow) * (1.0 - 0.55 * far);
+  k += vec3(0.64, 0.57, 0.82) * ring * (0.25 + 0.75 * crest + 0.5 * a) * smoothstep(0.25, 0.65, a + 0.25 * crest);
+  return k;
+}
+vec3 sky(vec2 p) {
+  vec2 q = vec2(p.x * 0.22 - uT * 0.10, p.y * 0.62); vec2 w = vec2(fbm(q * 2.0 + 2.0), fbm(q * 2.0 + vec2(uT * 0.2, 9.0))) - 0.5; float m = fbm(q * vec2(1.6, 2.2) + w * 2.2);
+  vec3 k = mix(vec3(0.016, 0.014, 0.022), vec3(0.235, 0.220, 0.260), smoothstep(0.30, 0.82, m));
+  return k + vec3(0.40, 0.30, 0.56) * exp(-abs(p.x) * 0.55) * exp(-max(p.y - HZ, 0.0) * 1.15) * (0.55 + 0.7 * m);
+}
+// 噴き上がる墨。y = 水面からの高さ, 戻り値 = 濃さ
+float column(vec2 p, float u, float wide, float tall, float seed) {
+  if (u <= 0.0) return 0.0;
+  float y = p.y - LINE + 0.10; p.x /= 1.0 + 0.30 * max(y, 0.0); float x = p.x / wide, up = (1.0 - exp(-u * 11.0)) * exp(-u * u * 3.2);
+  float n = noise(vec2(p.x * 5.5 + seed, uT * 2.4)), n2 = noise(vec2(p.x * 14.0 + seed * 3.0, uT * 4.0)), f = fbm(vec2(p.x * 3.6 + seed, p.y * 1.6 - uT * 3.6));
+  float h = tall * up * (0.20 + 1.10 * n * n + 0.16 * n2) * smoothstep(1.15, 0.45, abs(x)) ;
+  // 上がりきると、ちぎれて雫になる
+  float torn = smoothstep(0.16, 0.62, u), b = fbm(vec2(p.x * 6.0 + seed, p.y * 3.4 + u * 2.2)); 
+  return smoothstep(0.04, -0.04, y - h + (f - 0.5) * 0.30 * (0.3 + y)) * step(0.02, h) * smoothstep(-0.16, 0.06, y) * smoothstep(0.62 * torn - 0.05, 0.62 * torn + 0.05, b + 0.25 * (1.0 - torn));
+}
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  float cov = seaCover(p), wave = (noise(vec2(p.x * 2.6 - uT * 1.6, uT * 1.1)) - 0.5) * 0.10 + (noise(vec2(p.x * 7.0 + uT * 2.0, uT * 2.0)) - 0.5) * 0.045;
+  if (uFront < 0.5) {
+    float edge = cov * (1.0 - cov) * 4.0, hz = smoothstep(-0.16, 0.14, p.y - HZ + 0.10 * (fbm(vec2(p.x * 0.8 - uT * 0.3, 2.0)) - 0.5));
+    vec3 k = mix(sea(p), sky(p), hz);
+    float c1 = column(p, u, 1.55, 2.5, 4.0);
+    k = mix(k, vec3(0.008, 0.006, 0.014) + vec3(0.30, 0.25, 0.40) * pow(fbm(vec2(p.x * 7.0, p.y * 1.5 - uT * 4.0)), 2.0) * 0.9, c1);
+    tint = k; dark = max(cov * 0.985, c1 * smoothstep(0.0, 0.2, cov));
+    col += vec3(0.30, 0.20, 0.46) * edge * edge * 0.12;
+    // 上がってくる所の光（逆光で姿を見せる）
+    vec2 g = p - vec2(0.0, 0.05); float gl = exp(-dot(g, g) * 0.9) * smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(CLR - 0.1, CLR + 0.45, uT));
+    col += vec3(0.52, 0.36, 0.78) * gl * 0.55 * (1.0 - c1);
+  } else {
+    float sub = cov * smoothstep(0.035, -0.02, p.y - LINE - wave) * step(D0 + 0.5, uT);   // 水面より下は、手前の海で隠す
+    float c2 = column(p, u, 1.05, 1.15, 11.0) * (1.0 - smoothstep(0.55, 0.95, u));
+    // 体を伝って流れ落ちる墨（上から順に姿が見える）
+    float dep = 1.3 * pow(1.0 - clamp(u / RISE, 0.0, 1.0), 2.4); vec2 q = p + vec2(0.0, dep); float in_ = smoothstep(0.012, -0.012, box(q, CARD, 0.05)) * step(0.0, u);
+    float st = noise(vec2(q.x * 11.0, 1.0)) * 0.6 + noise(vec2(q.x * 27.0, 4.0)) * 0.4, top = 0.75 - 1.7 * smoothstep(0.10, 1.15, u) * (0.55 + 0.9 * st) + 0.05 * noise(vec2(q.x * 20.0, q.y * 8.0 - uT * 7.0));
+    in_ *= smoothstep(-0.03, 0.03, p.y - LINE - wave); float coat = in_ * smoothstep(0.03, -0.03, q.y - top), lip = in_ * smoothstep(0.05, 0.0, abs(q.y - top)) * step(0.15, u);
+    vec3 k = sea(p); float a = max(sub, max(c2, coat));
+    vec3 ink = vec3(0.008, 0.006, 0.014) + vec3(0.34, 0.28, 0.46) * pow(fbm(vec2(p.x * 9.0, p.y * 1.7 - uT * 4.5)), 2.2);
+    k = mix(k, ink, max(c2, coat) * (1.0 - sub * 0.5));
+    tint = k; dark = a;
+    col += vec3(0.62, 0.42, 0.95) * lip * 0.42 * (1.0 - smoothstep(0.9, 1.3, u));
+    col += vec3(0.60, 0.44, 0.92) * smoothstep(0.045, 0.0, abs(p.y - LINE - wave)) * cov * 0.60 * smoothstep(1.25, 0.15, abs(p.x)) * (0.15 + exp(-max(u, 0.0) * 1.2)) * step(0.0, u);
+    // 上がりきった時、縁に紫の光が走る
+    float rim = exp(-abs(box(p, CARD, 0.05)) * 22.0), pk = smoothstep(0.55, 0.85, u) * (1.0 - smoothstep(1.0, 1.65, u)); col += vec3(0.62, 0.34, 1.0) * rim * pk * 1.1;
+  }
+}`,
+    // yoRuka の登場時の破壊: 闇が落ち、一太刀。黒い裂け目が残り、一拍おいて切れる
+    DARK_CUT: `
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  vec2 dir = vec2(cos(CUTANG), sin(CUTANG)), nrm = vec2(-dir.y, dir.x); float al = dot(p, dir), sd = dot(p, nrm);
+  float k = uT - (B - 0.055), e = smoothstep(0.0, B - 0.10, uT) * (1.0 - smoothstep(CLR, END - 0.05, uT)), L = 3.6;
+  vec2 w = vec2(fbm(s * 2.0 + vec2(-uT * 0.9, 1.0)), fbm(s * 2.0 + vec2(uT * 0.5, 8.0))) - 0.5; float m = fbm(vec2(s.x * 1.7 - uT * 0.8, s.y * 3.4) + w * 2.2);
+  if (uFront < 0.5) {
+    // 登場と同じ墨絵の画面（和紙と黒い霞）。霞は刃の方へ流れる
+    float fib = noise(vec2(s.x * 260.0, s.y * 34.0)) * 0.5 + noise(vec2(s.x * 30.0, s.y * 240.0)) * 0.5, wash = fbm(s * 2.6 + 5.0);
+    vec3 paper = vec3(0.80, 0.77, 0.72) * (0.90 + 0.14 * fib) * (0.78 + 0.30 * wash);
+    float vig = smoothstep(0.30, 0.95, length(s * vec2(0.62, 1.05))), ink = clamp(smoothstep(0.66, 0.92, m + 0.30 * vig) * 0.85 + vig * 0.30, 0.0, 1.0);
+    dark = e * mix(0.56, 0.92, ink); tint = mix(paper, vec3(0.018, 0.014, 0.026), smoothstep(0.0, 0.6, ink));
+  } else {
+    // 抜く前: 細い闇の筋が、切る線へ集まる
+    float pre = smoothstep(0.08, B - 0.06, uT) * step(k, 0.0), pr = pnoise(vec2(al * 1.6 - uT * 9.0, 2.0), 999.0);
+    float pl = smoothstep(0.13 * (1.0 - pre) + 0.014, 0.0, abs(sd)) * smoothstep(L * pre, L * pre - 1.2, abs(al)) * pre; dark = pl * smoothstep(0.25, 0.6, pr) * 0.9; tint = vec3(0.01, 0.006, 0.02);
+    if (k > 0.0) {
+      float head = mix(-L, L + 0.9, smoothstep(0.0, 0.065, k)), on = smoothstep(0.0, 0.9, head - al), tp = max(1.0 - al * al / (L * L), 0.0), keep = 1.0 - smoothstep(CLR - B + 0.02, CLR - B + 0.36, k);
+      // 一瞬だけ、まわりが真っ黒に落ちる
+      float black = smoothstep(0.0, 0.02, k) * (1.0 - smoothstep(0.06, 0.13, k)) * 0.90; dark = max(dark, black); tint = vec3(0.008, 0.005, 0.014);
+      // 裂け目: 真っ黒の芯 + 両側へ燃え立つ闇
+      float open = (0.060 * exp(-k * 7.0) + 0.026) * pow(tp, 0.8) * keep * smoothstep(0.0, 0.03, k), side = abs(sd);
+      float f = fbm(vec2(al * 2.2 - sign(sd) * 3.0, side * 3.2 - uT * 4.2)), f2 = fbm(vec2(al * 5.5 + 4.0, side * 5.0 - uT * 6.5));
+      float flame = (0.14 + 0.52 * (1.0 - exp(-k * 16.0))) * pow(tp, 1.1) * keep * (0.42 + 0.7 * exp(-k * 2.4)), fl = smoothstep(0.03, -0.07, side - flame * (f * 1.5 + f2 * 0.7 - 0.30)) * on * smoothstep(0.0, 0.14, tp);
+      float gap = smoothstep(open + 0.006, open - 0.004, side) * step(0.002, open) * on;
+      tint = mix(tint, mix(vec3(0.010, 0.007, 0.018), vec3(0.17, 0.12, 0.25), smoothstep(0.48, 0.80, f2) * 0.7), fl * (1.0 - black)); dark = max(dark, fl * 0.96);
+      float fe = fl * (1.0 - fl) * 4.0; col += vec3(0.42, 0.22, 0.72) * fe * 0.22 * keep * exp(-k * 4.0);
+      tint = mix(tint, vec3(0.004, 0.0, 0.010), gap); dark = max(dark, gap);
+      // 刃の光: 当たりは太く白く、その後は細い筋で残る
+      float wl = (0.030 * exp(-k * 11.0) + 0.0055) * (0.25 + 0.75 * tp) , ed = abs(side - open);
+      col += (vec3(1.0, 0.97, 1.0) * smoothstep(wl, wl * 0.25, ed) * (2.6 * exp(-k * 2.6) + 0.35) + vec3(0.50, 0.26, 0.84) * exp(-ed / (wl * 2.8)) * (0.8 * exp(-k * 4.0) + 0.12)) * on * keep * smoothstep(0.0, 0.12, tp);
+      // 切れた時、切り口からもう一度光がもれる
+      float v = uT - ${(CUT_SPLIT_MS.DARK_CUT / 1000).toFixed(3)}; if (v > 0.0) col += vec3(0.62, 0.34, 1.0) * exp(-side * 9.0) * smoothstep(1.5, 0.0, abs(al)) * exp(-v * 9.0) * 1.4;
+    }
+  }
+}`,
+    // yoRuka の超進化時の破壊（次元斬）: 無数の太刀筋が空間に走って止まり、空間ごと砕ける
+    SPACE_CUT: `
+const float CUTS = 13.0;
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  float e = smoothstep(0.0, 0.16, uT) * (1.0 - smoothstep(CLR, END - 0.1, uT)), px = uH / uRes.y, gone = max(u, 0.0);
+  vec2 a = (uPos - 0.5 * uRes) / uRes.y, b = (uPos2 - 0.5 * uRes) / uRes.y, c = 0.5 * (a + b);
+  // 砕けた後は、かけらがまわりへ広がって落ちる
+  vec2 q = c + (s - c) / (1.0 + 0.55 * gone); q.y += 0.30 * gone * gone;
+  float id = 0.0, edge = 9.0, lines = 0.0, glow = 0.0, hot = 0.0, seam = 0.0;
+  for (int i = 0; i < 13; i++) {
+    float n = float(i), h1 = hash(vec2(n * 3.1 + 1.0, 4.7)), h2 = hash(vec2(n * 7.7 + 2.0, 1.3)), t = uT - (0.16 + 0.052 * n);
+    if (t < 0.0) continue;
+    vec2 mid = i == 12 ? c : mod(n, 3.0) < 0.5 ? a : mod(n, 3.0) < 1.5 ? b : mix(a, b, h1);
+    float an = i == 12 ? 0.30 : n * 2.399 + (h2 - 0.5) * 0.7; vec2 d = vec2(cos(an), sin(an)), nm = vec2(-d.y, d.x);
+    float off = i == 12 ? 0.0 : (h1 - 0.5) * (mod(n, 3.0) < 1.5 ? 0.55 : 1.5) * px;
+    vec2 v = s - mid; float sd = dot(v, nm) - off, al = dot(v, d), Ln = 0.55 + 0.9 * h2 + (i == 12 ? 1.0 : 0.0), on = smoothstep(0.0, 0.30, mix(-Ln, Ln + 0.30, smoothstep(0.0, 0.060, t)) - al), tp = clamp(1.0 - abs(al) / Ln, 0.0, 1.0);
+    float wd = (0.0075 * exp(-t * 15.0) + max(0.0013, 1.5 / uRes.y)) * (0.55 + 0.7 * tp) * (i == 12 ? 1.9 : 1.0), x = abs(sd);
+    lines += smoothstep(wd, wd * 0.2, x) * on * smoothstep(0.0, 0.10, tp) * (2.2 * exp(-t * 9.0) + 0.55);
+    glow += exp(-x / (wd * 3.4)) * on * tp * (1.1 * exp(-t * 7.0) + 0.16);
+    seam = max(seam, smoothstep(wd * 4.0, wd * 1.5, x) * on * tp);
+    hot += exp(-t * 20.0);
+    // かけらの番号（切られた線のどちら側にいるか）
+    float sq = dot(q - mid, nm) - off; id = fract(id * 1.63 + step(0.0, sq) * (0.37 + 0.31 * h2) + 0.11); edge = min(edge, abs(sq));
+  }
+  float still = smoothstep(0.84, 0.90, uT) * step(u, 0.0), r1 = hash(vec2(id * 91.0, 3.0)), r2 = hash(vec2(id * 57.0, 8.0));
+  if (uFront < 0.5) {
+    vec2 w = vec2(fbm(s * 2.0 + vec2(-uT * 0.4, 1.0)), fbm(s * 2.0 + vec2(uT * 0.3, 8.0))) - 0.5; float m = fbm(vec2(s.x * 1.7 - uT * 0.3, s.y * 3.0) + w * 2.0);
+    dark = e * clamp(0.60 + 0.26 * smoothstep(0.35, 0.75, m) + 0.16 * (r1 - 0.5) * step(0.2, uT) * step(u, 0.0) + 0.14 * still, 0.0, 0.95);
+    tint = mix(vec3(0.008, 0.007, 0.014), vec3(0.130, 0.115, 0.165), smoothstep(0.35, 0.7, m) * 0.7 + 0.35 * r1 * step(u, 0.0));
+    col += vec3(0.24, 0.15, 0.40) * (exp(-length(s - a) * 5.0) + exp(-length(s - b) * 5.0)) * 0.55 * e;
+  } else if (u < 0.0) {
+    // かけらごとに、ガラスのように光の向きが変わる
+    float sheen = pow(0.5 + 0.5 * sin(dot(s, vec2(cos(id * 40.0), sin(id * 40.0))) * 9.0 + id * 30.0), 4.0);
+    dark = seam * 0.8; tint = vec3(0.01, 0.0, 0.02);
+    col += vec3(0.34, 0.28, 0.48) * sheen * (0.10 + 0.14 * still) * step(0.22, uT) * e;
+    col += vec3(1.0, 0.97, 1.0) * lines * (1.0 - 0.45 * still) + vec3(0.56, 0.27, 1.0) * glow * 0.75;
+    // 砕ける直前、太刀筋がいっせいに光る
+    float fl = smoothstep(B - 0.07, B, uT); col += (vec3(1.0, 0.95, 1.0) * seam + vec3(0.55, 0.28, 1.0) * glow) * fl * 1.5;
+  } else {
+    // 空間が砕けて落ちる
+    float life = 1.0 - smoothstep(0.06 + 0.42 * r1, 0.24 + 0.55 * r1, u), sheen = pow(0.5 + 0.5 * sin(dot(q, vec2(cos(id * 40.0 + u * 5.0), sin(id * 40.0 + u * 5.0))) * 9.0 + id * 30.0 + u * 9.0), 3.0);
+    float wd = 0.0018 + 0.010 * u * (0.4 + r2), crack = smoothstep(wd, wd * 0.4, edge), rim = smoothstep(wd + 0.0052, wd, edge) * (1.0 - crack);
+    dark = life * (1.0 - crack) * (0.16 + 0.50 * r2) ; tint = mix(vec3(0.014, 0.011, 0.022), vec3(0.19, 0.165, 0.25), sheen);
+    col += (vec3(0.86, 0.74, 1.0) * rim * 0.85 + vec3(0.44, 0.36, 0.62) * sheen * 0.16) * life;
+    col += vec3(0.80, 0.72, 0.95) * exp(-u * 24.0) * 0.34;
+    vec2 pa = (gl_FragCoord.xy - uPos) / uH, pb = (gl_FragCoord.xy - uPos2) / uH; col += vec3(0.58, 0.30, 1.0) * (exp(-dot(pa, pa) * 2.4) + exp(-dot(pb, pb) * 2.4)) * exp(-u * 8.0) * 0.75;
+  }
+}`,
 };
 
 // 粒の形: 0 火花・光の筋, 1 紅葉, 2 花びら, 3 羽根, 4 雪, 5 結晶のかけら, 6 墨のしぶき, 7 鳥
@@ -439,11 +608,14 @@ const LOOK: Record<ScreenFxTheme, Look> = {
     TSUBUMARU: { shapes: [7, 4, 7], sizes: [0.34, 0.07, 0.50], c1: [0.97, 0.99, 1.0], c2: [0.78, 0.89, 1.0], wind: [0.95, 0.20], fall: -0.75 },
     SOUSHIPPU: { shapes: [0, 0, 5], sizes: [0.045, 0.050, 0.17], c1: [0.55, 0.88, 1.0], c2: [0.16, 0.58, 1.0], wind: [2.4, -0.15], fall: 0.25 },
     DESCENT: { shapes: [3, 0, 0], sizes: [0.27, 0.060, 0.055], c1: [1.0, 0.98, 0.92], c2: [1.0, 0.86, 0.56], wind: [0.05, -0.17], fall: 0.1 },
+    SHADOW_SEA: { shapes: [6, 6, 6], sizes: [0.050, 0.075, 0.11], c1: [0.02, 0.012, 0.035], c2: [0.15, 0.12, 0.21], wind: [-0.12, 0.07], fall: 1.5 },
+    DARK_CUT: { shapes: [6, 6, 6], sizes: [0.05, 0.10, 0.10], c1: [0.02, 0.012, 0.03], c2: [0.22, 0.12, 0.38], wind: [-0.5, 0.05], fall: 0.35 },
+    SPACE_CUT: { shapes: [0, 0, 5], sizes: [0.03, 0.04, 0.13], c1: [0.34, 0.20, 0.62], c2: [0.86, 0.76, 1.0], wind: [0.05, 0.10], fall: 0.9 },
 };
 
 const MOTE_VS = `${HEAD}
 attribute vec4 a;
-uniform vec3 uShapes, uSizes, uC1, uC2; uniform vec2 uWind; uniform float uFall, uHelix, uGather;
+uniform vec3 uShapes, uSizes, uC1, uC2; uniform vec2 uWind; uniform float uFall, uHelix, uGather, uCut;
 varying vec2 vDir, vRot; varying vec4 vCol; varying float vLong, vShape, vTurn;
 const float TAU = 6.2831853;
 vec2 at(float t) {
@@ -462,7 +634,9 @@ vec2 at(float t) {
     return uPos + uH * vec2(R * cos(g), -0.7 + 0.25 * R * sin(g) + (3.4 + 5.0 * a.x) * u * (0.8 + u));
   }
   float u = max(t - uGather - a.z * 0.07, 0.0), go = 1.0 - exp(-u * (2.4 + a.x * 2.4)), g = a.y * TAU, R = 0.30 + (0.8 + 2.3 * a.x * a.x + 0.5 * a.z) * go;
-  return uPos + uH * (R * vec2(cos(g), sin(g)) - vec2(0.0, uFall * u * u * 1.4));
+  vec2 home = fract(a.x * 7.3 + a.z) > 0.5 ? uPos2 : uPos;
+  if (uCut > 0.5) { g = CUTANG + (a.y - 0.5) * 0.9 + (a.z > 0.5 ? 3.1416 : 0.0); R *= 1.35; home += uH * (a.y - 0.5) * 1.6 * vec2(cos(CUTANG), sin(CUTANG)); }   // 太刀筋に沿って飛ぶ
+  return home + uH * (R * vec2(cos(g), sin(g)) - vec2(0.0, uFall * u * u * 1.4));
 }
 void main() {
   float kind = a.w < 0.42 ? 0.0 : a.w < 0.66 ? 1.0 : 2.0;
@@ -520,51 +694,89 @@ interface Gear {
     canvas: HTMLCanvasElement;
     gl: WebGLRenderingContext;
     quads: Partial<Record<ScreenFxTheme, WebGLProgram>>;
+    /** 裏で組み立てている途中の物 */
+    started: Partial<Record<ScreenFxTheme, WebGLProgram>>;
     mote: WebGLProgram;
     quadBuf: WebGLBuffer;
     moteBuf: WebGLBuffer;
 }
 const MOTES = 520;
 let gear: Gear | null | undefined;
+/** 最後に画面へ描いた時刻 */
+let drawnAt = -1000;
 
-function program(gl: WebGLRenderingContext, vs: string, fs: string): WebGLProgram {
+/** 組み立てを始めるだけ（端末によっては裏で進む）。できたかは finishProgram が確かめる */
+function startProgram(gl: WebGLRenderingContext, vs: string, fs: string): WebGLProgram {
     const p = gl.createProgram()!;
-    const logs: string[] = [];
     for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
         const s = gl.createShader(type)!;
         gl.shaderSource(s, src);
         gl.compileShader(s);
-        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) logs.push(gl.getShaderInfoLog(s) ?? 'compile');
         gl.attachShader(p, s);
     }
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(logs.join('\n') || gl.getProgramInfoLog(p) || 'link');
     return p;
+}
+function finishProgram(gl: WebGLRenderingContext, p: WebGLProgram): WebGLProgram {
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        throw new Error((gl.getAttachedShaders(p) ?? []).map(s => gl.getShaderInfoLog(s)).filter(Boolean).join('\n') || gl.getProgramInfoLog(p) || 'link');
+    }
+    return p;
+}
+const quadSource = (theme: ScreenFxTheme) => LIB + PAINT[theme] + MAIN;
+
+function openGear(): Gear | null {
+    if (gear !== undefined) return gear;
+    gear = null;
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true });
+    if (!gl) return null;
+    canvas.addEventListener('webglcontextlost', () => { gear = undefined; });
+    const quadBuf = gl.createBuffer()!, moteBuf = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    let s = 20270102;
+    const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+    gl.bindBuffer(gl.ARRAY_BUFFER, moteBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from({ length: MOTES * 4 }, rnd), gl.STATIC_DRAW);
+    gl.enable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    gear = { canvas, gl, quads: {}, started: {}, mote: finishProgram(gl, startProgram(gl, MOTE_VS, MOTE_FS)), quadBuf, moteBuf };
+    return gear;
+}
+
+const busy = () => performance.now() - drawnAt < 500;
+/** 画面いっぱいの演出が終わってから run を呼ぶ（重い準備で演出を引っかけない） */
+export function afterScreenFx(run: () => void): void {
+    if (busy()) setTimeout(() => afterScreenFx(run), 400); else run();
+}
+
+/** 手の空いている間に、裏で準備を進める（対戦を止めない）。裏で進められない端末では、その場で準備する */
+export function prepareEntranceFx(theme: ScreenFxTheme): void {
+    try {
+        const mine = openGear();
+        if (!mine || mine.quads[theme] || mine.started[theme]) return;
+        // ほかの演出を描いている間は始めない・仕上げない（引っかかる）
+        if (busy()) { afterScreenFx(() => prepareEntranceFx(theme)); return; }
+        const ext = mine.gl.getExtension('KHR_parallel_shader_compile');
+        if (!ext) { warmEntranceFx(theme); return; }
+        const p = mine.started[theme] = startProgram(mine.gl, QUAD_VS, quadSource(theme));
+        const poll = () => {
+            if (gear !== mine || mine.quads[theme]) return;
+            if (!busy() && mine.gl.getProgramParameter(p, ext.COMPLETION_STATUS_KHR)) warmEntranceFx(theme);
+            else setTimeout(poll, 60);
+        };
+        setTimeout(poll, 60);
+    } catch { /* 出す時に warmEntranceFx がもう一度試す */ }
 }
 
 /** 描く準備（最初だけ時間がかかるので、手札に来たら先に呼ぶ）。描けない端末では false（今までどおりの出し方にする） */
 export function warmEntranceFx(theme: ScreenFxTheme): boolean {
     try {
-        if (gear === undefined) {
-            gear = null;
-            const canvas = document.createElement('canvas');
-            const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true });
-            if (!gl) return false;
-            canvas.addEventListener('webglcontextlost', () => { gear = undefined; });
-            const quadBuf = gl.createBuffer()!, moteBuf = gl.createBuffer()!;
-            gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-            let s = 20270102;
-            const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
-            gl.bindBuffer(gl.ARRAY_BUFFER, moteBuf);
-            gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from({ length: MOTES * 4 }, rnd), gl.STATIC_DRAW);
-            gl.enable(gl.BLEND);
-            gl.disable(gl.DEPTH_TEST);
-            gear = { canvas, gl, quads: {}, mote: program(gl, MOTE_VS, MOTE_FS), quadBuf, moteBuf };
-        }
+        openGear();
         if (!gear) return false;
         if (!gear.quads[theme]) {
-            gear.quads[theme] = program(gear.gl, QUAD_VS, LIB + PAINT[theme] + MAIN);
+            gear.quads[theme] = finishProgram(gear.gl, gear.started[theme] ?? startProgram(gear.gl, QUAD_VS, quadSource(theme)));
             // 本当の準備は最初に描いた時に走る端末があるので、小さく 1 回描いておく
             const tiny = [0, 1].map(() => Object.assign(document.createElement('canvas'), { width: 32, height: 18 }));
             drawEntrance(theme, tiny[0], tiny[1], ENTRANCE_TIME[theme].burst, 16, 9, 3);
@@ -577,11 +789,12 @@ export function warmEntranceFx(theme: ScreenFxTheme): boolean {
     }
 }
 
-/** 1 コマ描く。x・y は現れる場所の真ん中（canvas の画素・上が 0）、cardPx はカードの高さ（canvas の画素） */
-export function drawEntrance(theme: ScreenFxTheme, back: HTMLCanvasElement, front: HTMLCanvasElement, ms: number, x: number, y: number, cardPx: number, light = false): void {
+/** 1 コマ描く。second は斬る相手の 2 枚目。x・y は現れる場所の真ん中（canvas の画素・上が 0）、cardPx はカードの高さ（canvas の画素） */
+export function drawEntrance(theme: ScreenFxTheme, back: HTMLCanvasElement, front: HTMLCanvasElement, ms: number, x: number, y: number, cardPx: number, light = false, second?: { x: number; y: number }): void {
     if (!warmEntranceFx(theme) || !gear) return;
     const { canvas, gl, quads, mote, quadBuf, moteBuf } = gear;
     const w = back.width, h = back.height, look = LOOK[theme], time = ENTRANCE_TIME[theme];
+    if (w > 32) drawnAt = performance.now();
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     [back, front].forEach((target, layer) => {
         gl.viewport(0, 0, w, h);
@@ -598,7 +811,7 @@ export function drawEntrance(theme: ScreenFxTheme, back: HTMLCanvasElement, fron
             gl.vertexAttribPointer(at, size, gl.FLOAT, false, 0, 0);
             const u = (name: string) => gl.getUniformLocation(prog, name);
             gl.uniform1f(u('uT'), ms / 1000);
-            gl.uniform1f(u('D0'), (theme === 'DESCENT' ? DESCENT_LIGHT_MS : ENTRANCE_DISSOLVE_MS) / 1000);
+            gl.uniform1f(u('D0'), (theme === 'DESCENT' ? DESCENT_LIGHT_MS : theme === 'SHADOW_SEA' ? SEA_FLOOD_MS : theme === 'DARK_CUT' || theme === 'SPACE_CUT' ? 0 : ENTRANCE_DISSOLVE_MS) / 1000);
             gl.uniform1f(u('B'), time.burst / 1000);
             gl.uniform1f(u('CLR'), time.clear / 1000);
             gl.uniform1f(u('END'), time.end / 1000);
@@ -607,6 +820,7 @@ export function drawEntrance(theme: ScreenFxTheme, back: HTMLCanvasElement, fron
             gl.uniform1f(u('uH'), cardPx);
             gl.uniform2f(u('uRes'), w, h);
             gl.uniform2f(u('uPos'), x, h - y);
+            gl.uniform2f(u('uPos2'), second?.x ?? x, h - (second?.y ?? y));
             if (prog === mote) {
                 gl.uniform3fv(u('uShapes'), look.shapes);
                 gl.uniform3fv(u('uSizes'), look.sizes);
@@ -615,6 +829,7 @@ export function drawEntrance(theme: ScreenFxTheme, back: HTMLCanvasElement, fron
                 gl.uniform2fv(u('uWind'), look.wind);
                 gl.uniform1f(u('uFall'), look.fall);
                 gl.uniform1f(u('uHelix'), look.helix ? 1 : 0);
+                gl.uniform1f(u('uCut'), theme === 'DARK_CUT' ? 1 : 0);
                 // 粒が集まりきる時刻（yoRuka は切った後に集まる）
                 gl.uniform1f(u('uGather'), (theme === 'YORUKA' ? time.clear : time.burst) / 1000);
             }

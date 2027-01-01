@@ -143,6 +143,26 @@
     background: linear-gradient(135deg, rgba(255, 255, 255, .8) 0%, rgba(255, 255, 255, 0) 32%, rgba(255, 255, 255, 0) 68%, rgba(190, 220, 255, .55) 100%);
     mix-blend-mode: screen;
 }
+/* 斬られたカード: 一瞬ずれて止まり、滑り落ちながら墨に沈む */
+.bfx-cleave { position: absolute; transform: translate(-50%, -50%); pointer-events: none; z-index: 5100; }
+.bfx-cleave-piece {
+    position: absolute;
+    inset: 0;
+    animation: bfx-cleave 800ms linear both;
+    filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 7px rgba(150, 90, 240, .85));
+    will-change: transform, opacity;
+}
+.bfx-cleave-light .bfx-cleave-piece { filter: none; }
+.bfx-cleave-side { position: absolute; inset: 0; background: linear-gradient(160deg, #b9a9dc 0%, #3b2d5c 45%, #0d0916 100%); }
+.bfx-cleave-ink { position: absolute; inset: 0; background: linear-gradient(200deg, #0c0814 20%, #2a1c45 100%); animation: bfx-cleave-ink 800ms linear both; }
+@keyframes bfx-cleave {
+    0% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 1; animation-timing-function: cubic-bezier(.05, .8, .3, 1); }
+    12% { transform: translate3d(calc(var(--tx) * .13), calc(var(--ty) * .13), 0) rotate(0deg); animation-timing-function: linear; }
+    26% { transform: translate3d(calc(var(--tx) * .17), calc(var(--ty) * .17), 0) rotate(calc(var(--spin) * .05)); animation-timing-function: cubic-bezier(.5, 0, .75, .6); }
+    72% { opacity: 1; }
+    100% { transform: translate3d(calc(var(--tx) * 1.15), calc(var(--ty) * 1.15), 0) rotate(var(--spin)); opacity: 0; }
+}
+@keyframes bfx-cleave-ink { 0%, 30% { opacity: 0; } 85%, 100% { opacity: .92; } }
 @keyframes bfx-shard-fly {
     0% { transform: translate3d(0, 0, 0) rotate3d(var(--ax), var(--ay), .3, 0deg) scale(1); opacity: 1; filter: brightness(2.6); }
     14% { filter: brightness(1.4); }

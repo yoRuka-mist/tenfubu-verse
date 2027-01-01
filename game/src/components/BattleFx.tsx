@@ -8,11 +8,13 @@ import {
     DAMAGE_TIERS,
     type DamageKind,
     type HitTier,
+    cutPieces,
     damageFontPx,
     damageTierSpec,
     reducedMotion,
     shardPolygons,
 } from './battleFxMotion';
+import { CUT_ANGLE, type CutTheme } from './entranceFxRender';
 import './BattleFx.css';
 
 const vars = (style: Record<string, string | number>) => style as React.CSSProperties;
@@ -71,6 +73,43 @@ export const FxWait = ({ ms, onComplete }: { ms: number; onComplete: () => void 
     useDone(onComplete, ms);
     return null;
 };
+/** 斬られたカード。闇の一太刀は斜めに真っ二つにずれ、次元斬はいくつにも切れて散る。どれも墨に沈んで消える */
+export const CardCleave = ({ x, y, width, height, image, cut, scale = 1, light = false, onComplete }: {
+    x: number; y: number; width: number; height: number; image?: string; cut: CutTheme; scale?: number; light?: boolean; onComplete: () => void;
+}) => {
+    useDone(onComplete, 820);
+    const pieces = React.useMemo(() => {
+        const one = cut === 'DARK_CUT';
+        const lines = one ? [{ angle: CUT_ANGLE, offset: 0 }]
+            : [{ angle: 0.30, offset: 0.03 * height }, { angle: -0.95, offset: -0.08 * height }, { angle: 1.25, offset: 0.10 * height }].slice(0, light ? 2 : 3);
+        return cutPieces(width, height, lines).map((piece, i) => {
+            const dx = (piece.cx - 50) / 50, dy = (piece.cy - 50) / 50, up = dy < 0 ? 1 : -1;
+            return {
+                clip: `polygon(${piece.points.map(([px, py]) => `${px.toFixed(2)}% ${py.toFixed(2)}%`).join(',')})`,
+                origin: `${piece.cx.toFixed(1)}% ${piece.cy.toFixed(1)}%`,
+                // 一太刀: 上の半分は切り口に沿って滑り落ち、下の半分は沈む。次元斬: 外へ散る
+                tx: one ? -up * Math.cos(CUT_ANGLE) * 46 * scale : dx * 74 * scale,
+                ty: one ? up * Math.sin(CUT_ANGLE) * 46 * scale + (up > 0 ? -4 : 30) * scale : dy * 58 * scale + 34 * scale,
+                spin: one ? -up * 9 : (i % 2 ? 1 : -1) * (22 + 13 * (i % 3)),
+            };
+        });
+    }, [width, height, cut, scale, light]);
+    return (
+        <div className={`bfx-cleave${light ? ' bfx-cleave-light' : ''}`} style={{ left: x, top: y, width, height }}>
+            {pieces.map((piece, i) => (
+                <div key={i} className="bfx-cleave-piece" style={vars({
+                    transformOrigin: piece.origin, '--tx': `${piece.tx.toFixed(1)}px`, '--ty': `${piece.ty.toFixed(1)}px`, '--spin': `${piece.spin}deg`,
+                })}>
+                    {/* 側面（厚み） */}
+                    <div className="bfx-cleave-side" style={{ clipPath: piece.clip, transform: `translate(${2.5 * scale}px, ${3.5 * scale}px)` }} />
+                    <div className="bfx-shard-face" style={{ clipPath: piece.clip, backgroundImage: image ? `url("${image}")` : undefined }} />
+                    <div className="bfx-cleave-ink" style={{ clipPath: piece.clip }} />
+                </div>
+            ))}
+        </div>
+    );
+};
+
 export const CardShatter = ({ x, y, width, height, image, seed, scale = 1, light = false, onComplete }: {
     x: number; y: number; width: number; height: number;
     /** カードの絵（無ければ無地の破片） */

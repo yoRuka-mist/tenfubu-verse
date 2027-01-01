@@ -5,9 +5,11 @@ import { ENTRANCE_TIME, drawEntrance, warmEntranceFx, type ScreenFxTheme } from 
  * 画面いっぱいの演出（裏と手前の 2 枚の canvas）を、始まりから終わりまで 1 コマずつ描く。
  * onFrame は描けない端末でも同じ時刻で呼ぶ（通信の相手とずれない）。land は画面の座標で、カードの真ん中
  */
-export function useScreenFx({ theme, land, height, light, drawFrom = 0, onFrame, onEnd }: {
+export function useScreenFx({ theme, land, second, height, light, drawFrom = 0, onFrame, onEnd }: {
     theme: ScreenFxTheme;
     land: { x: number; y: number };
+    /** 斬る相手の 2 枚目（途中で決まってもよい） */
+    second?: { x: number; y: number };
     height: number;
     light: boolean;
     drawFrom?: number;
@@ -18,8 +20,8 @@ export function useScreenFx({ theme, land, height, light, drawFrom = 0, onFrame,
     const back = React.useRef<HTMLCanvasElement>(null);
     const front = React.useRef<HTMLCanvasElement>(null);
     const startedAt = React.useRef(0);
-    const calls = React.useRef({ onFrame, onEnd });
-    calls.current = { onFrame, onEnd };
+    const calls = React.useRef({ onFrame, onEnd, second });
+    calls.current = { onFrame, onEnd, second };
 
     React.useEffect(() => {
         const box = root.current!.getBoundingClientRect();
@@ -45,7 +47,8 @@ export function useScreenFx({ theme, land, height, light, drawFrom = 0, onFrame,
             if (slow >= 5 && density > 0.45) { density *= 0.7; slow = 0; resize(); }
             calls.current.onFrame(ms, canDraw);
             if (ms >= end) { calls.current.onEnd(); return; }
-            if (canDraw && ms > drawFrom) drawEntrance(theme, back.current!, front.current!, ms, (land.x - box.left) * density, (land.y - box.top) * density, height * density, light);
+            const at = (p: { x: number; y: number }) => ({ x: (p.x - box.left) * density, y: (p.y - box.top) * density });
+            if (canDraw && ms > drawFrom) drawEntrance(theme, back.current!, front.current!, ms, at(land).x, at(land).y, height * density, light, calls.current.second && at(calls.current.second));
             frame = requestAnimationFrame(tick);
         };
         frame = requestAnimationFrame(tick);
