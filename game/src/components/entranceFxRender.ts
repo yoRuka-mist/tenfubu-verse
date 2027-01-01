@@ -145,7 +145,7 @@ vec2 pillar(vec2 p, float u, float wide, float seed) {
   float f = fbm(n * vec2(1.5, 1.0) + warp * 2.4), lick = fbm(vec2(x * 4.2, y * 1.5 - uT * 8.0) + warp * 1.6);
   float tongue = fbm(vec2(abs(x) * 2.4 - uT * 1.3 + seed, y * 1.05 - uT * 4.4 + sign(x) * 7.0) + warp * 1.2);
   float edge = abs(x) / w + (f - 0.5) * 0.95 + (lick - 0.5) * 0.55 + (tongue - 0.52) * 2.0 * smoothstep(0.25, 1.0, abs(x) / w);
-  float cut = smoothstep(top, top * 0.72, y + (lick - 0.5) * 2.4) * smoothstep(-0.10, 0.06, y - 0.10 * x * x + (lick - 0.5) * 0.16);
+  float cut = smoothstep(top, top * 0.72, y + (lick - 0.5) * 2.4) * smoothstep(-0.06, 0.20, y - 0.40 * x * x / (w * w) + (lick - 0.5) * 0.62 + (tongue - 0.5) * 0.50);
   float body = smoothstep(1.02, 0.84, edge + gone * (0.55 + 1.5 * f)) * cut;
   float strand = 1.0 - abs(2.0 * fbm(n * vec2(2.6, 0.8) + warp * 3.2 + 21.0) - 1.0) * 2.2;
   float heat = (1.0 - smoothstep(-0.15, 0.95, edge)) * 0.80 + 0.40 * clamp(strand, 0.0, 1.0) * (0.35 + f) + 0.10;
@@ -171,6 +171,14 @@ void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float
     }
   } else if (u > 0.0) {
     vec2 q = pillar(p, u, 0.86, 0.0); vec3 c = pal(vec3(q.x, 0.0, 1.0), C0, C1, C2, C3);
+    // 根元: 柱の足元を丸く囲んで立ち上る炎（手前ほど下。下の端は地面の照り返しに溶ける）
+    float fx = p.x / (1.02 * smoothstep(-0.06, 0.14, u)), rim = -0.56 - 0.20 * sqrt(max(1.0 - fx * fx, 0.0)), fy = p.y - rim;
+    vec2 fn = vec2(p.x * 3.4, fy * 1.5 - uT * 5.5); float fw = fbm(fn + 31.0), fl = fbm(fn * vec2(1.3, 1.0) + (fw - 0.5) * 2.4);
+    float high = (0.25 + 0.95 * noise(vec2(p.x * 4.6 + 3.0, uT * 3.2))) * (1.0 - 0.45 * fx * fx), foot = (1.0 - smoothstep(0.15, 1.0, fy / high + (fl - 0.5) * 1.5)) * smoothstep(-0.10, 0.16, fy + (fl - 0.5) * 0.42) * (1.0 - smoothstep(0.62, 1.02, abs(fx) + (fl - 0.5) * 0.7));
+    foot *= 1.0 - smoothstep(CLR - B - 0.05, CLR - B + 0.40, u + (fl - 0.5) * 0.5);
+    float fh = clamp(foot * (0.30 + 1.05 * fl) * (1.1 - 0.5 * clamp(fy / high, 0.0, 1.0)), 0.0, 1.0), fb = smoothstep(0.10, 0.50, foot);
+    c = mix(pal(vec3(fh, 0.0, fh), C0, C1, C2, C3), c, q.y * (1.0 - fb * 0.55)); q = vec2(mix(fh, q.x, q.y), max(q.y, fb));
+    vec2 o = vec2(p.x, (p.y + 0.66) * 2.2); col += vec3(1.0, 0.40, 0.06) * exp(-dot(o, o) * 1.1) * 0.9 * (1.0 - smoothstep(CLR - B, CLR - B + 0.4, u));
     tint = c; dark = q.y; col += c * q.y * 0.55 * smoothstep(0.35, 0.9, q.x);
     col += vec3(1.0, 0.85, 0.55) * exp(-u * 24.0) * 1.3 * smoothstep(1.6, 0.0, d);
   }
