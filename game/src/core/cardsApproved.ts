@@ -152,9 +152,11 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 'c_norinorisu', name: 'ノリノリス', cost: 2, type: 'FOLLOWER', attack: 2, health: 1, attackEffectType: 'SLASH',
         imageUrl: '/cards/norinorisu.webp', evolvedImageUrl: '/cards/norinorisu_2.webp',
-        description: 'ファンファーレ：コンボ 3：自分の他のフォロワーすべてを+1/+1する。',
+        description: 'ファンファーレ：コンボ 3：自分の他のフォロワーすべてを+1/+1する。\n進化時：相手のランダムなフォロワー1体に1ダメージ。これをX回行う。Xは自分の場のフォロワーの数。',
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'BUFF_STATS', value: 1, value2: 1, targetType: 'ALL_OTHER_FOLLOWERS', conditions: { combo: 3 } }
+        ] }, { trigger: 'EVOLVE', effects: [
+            { type: 'RANDOM_DAMAGE_BY_ALLIES', value: 1 }
         ] }]
     },
     {

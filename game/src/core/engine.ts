@@ -2071,6 +2071,25 @@ function processSingleEffect(
         console.log(`[Engine] ネクロマンス発動: ${consumed.map(c => c.name).join(', ')} を消費`);
     }
 
+    // 相手のランダムなフォロワー1体に damage を count 回。当てる相手を 1 発ずつ先に決める（倒れる分を数えて、倒れた相手には撃たない）。見せ方は連撃と同じ
+    const queueRandomHits = (damage: number, count: number) => {
+        const foes = newState.players[opponentId].board.filter((c): c is BoardCard => !!c).map(c => ({ id: c.instanceId, hp: c.immuneToEffects ? Infinity : c.currentHealth, barrier: !!c.hasBarrier }));
+        const hits: string[] = [];
+        for (let i = 0; damage > 0 && i < count; i++) {
+            const alive = foes.filter(f => f.hp > 0);
+            if (alive.length === 0) break;
+            if (alive.length > 1) markSimRandom();
+            const foe = alive[Math.floor(rng() * alive.length)];
+            hits.push(foe.id);
+            if (foe.barrier) foe.barrier = false; else foe.hp -= damage;
+        }
+        if (hits.length === 0) return;
+        newState.pendingEffects = [...(newState.pendingEffects || []), {
+            sourceCard, sourcePlayerId, targetIds: hits,
+            effect: { type: 'RANDOM_DAMAGE_BY_TURN', value: damage, targetType: 'OPPONENT' }
+        }];
+    };
+
     // ラストワード発動ヘルパー: カード破壊時にpendingEffectsに追加
     // 新しい配列を作成してReactの変更検出とRESOLVE_EFFECTでの追加効果検出を確実にする
     const triggerLastWord = (deadCard: BoardCard, ownerId: string) => {
@@ -3252,26 +3271,13 @@ function processSingleEffect(
                 newState.logs.push(`${self.name} は +${atkUp}/+${hpUp} された`);
                 recordStatFx(newState, { targetPid: sourcePlayerId, targetInstanceId: self.instanceId, atkDelta: atkUp, hpDelta: hpUp, reason: 'BUFF_STATS' });
             }
-            // 当てる相手を 1 発ずつ先に決める（倒れる分を数えて、倒れた相手には撃たない）。見せ方は連撃と同じ
-            const damage = effect.hitDamage ?? 0;
-            const foes = newState.players[opponentId].board.filter((c): c is BoardCard => !!c).map(c => ({ id: c.instanceId, hp: c.immuneToEffects ? Infinity : c.currentHealth, barrier: !!c.hasBarrier }));
-            const hits: string[] = [];
-            for (let i = 0; damage > 0 && i < recalled; i++) {
-                const alive = foes.filter(f => f.hp > 0);
-                if (alive.length === 0) break;
-                if (alive.length > 1) markSimRandom();
-                const foe = alive[Math.floor(rng() * alive.length)];
-                hits.push(foe.id);
-                if (foe.barrier) foe.barrier = false; else foe.hp -= damage;
-            }
-            if (hits.length > 0) {
-                newState.pendingEffects = [...(newState.pendingEffects || []), {
-                    sourceCard, sourcePlayerId, targetIds: hits,
-                    effect: { type: 'RANDOM_DAMAGE_BY_TURN', value: damage, targetType: 'OPPONENT' }
-                }];
-            }
+            queueRandomHits(effect.hitDamage ?? 0, recalled);
             break;
         }
+        case 'RANDOM_DAMAGE_BY_ALLIES':
+            // 相手のランダムなフォロワー1体に value ダメージを、自分の場のフォロワーの数（自身を含む）だけ行う（ノリノリス用）
+            queueRandomHits(effect.value ?? 0, newState.players[sourcePlayerId].board.filter(Boolean).length);
+            break;
         case 'PP_RESTORE': {
             // PP回復
             const amount = effect.value || 0;

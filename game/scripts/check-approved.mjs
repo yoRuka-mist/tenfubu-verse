@@ -540,6 +540,13 @@ try {
             const gk = g.players.p1.board.find(Boolean); assert.deepEqual(stats(gk), [v, v, v], `激オコジョ: コンボ${combo + 1}`); assert.ok(gk.passiveAbilities.includes('RUSH') && gk.canAttack);
             const fx = g.statFxEvents.filter(e => e.reason === 'COMBO'); assert.deepEqual([fx[0].atkDelta, fx[0].hpDelta], [combo + 1, combo + 1]);
         }
+        for (const useSep of [false, true]) for (const n of [0, 2, 4]) { // ノリノリス: 進化時、自分の場の数（自身を含む）だけ 1 ダメージ
+            const big = () => ({ ...unit('c_dog'), health: 20, currentHealth: 20, maxHealth: 20 }), g = setup();
+            g.players.p1.board = [unit('c_norinorisu'), ...Array.from({ length: n }, () => unit('c_dog'))]; g.players.p2.board = [big(), big()];
+            const r = evolve(g, useSep); assert.equal(r.players.p2.board.reduce((a, c) => a - c.currentHealth, 40), n + 1, `ノリノリス: 自分の場 ${n + 1} 体`); assert.equal(r.pendingEffects.length, 0);
+        }
+        const nk = setup(); nk.players.p1.board = [unit('c_norinorisu'), unit('c_dog'), unit('c_dog')]; nk.players.p2.board = [1, 1, 1].map(h => ({ ...unit('c_dog'), currentHealth: h })); assert.equal(evolve(nk, false).players.p2.board.filter(Boolean).length, 0, 'ノリノリス: 倒れた相手には撃たない');
+        const ne = setup(); ne.players.p1.board = [unit('c_norinorisu')]; ne.players.p2.board = []; assert.ok(evolve(ne, false).players.p1.board[0].hasEvolved, 'ノリノリス: 相手の場が空でも進化できる');
         for (const [useSep, atk, dmg] of [[false, 1, 3], [false, 4, 6], [true, 4, 7]]) { // 激オコジョ: 進化した後の攻撃力ぶん
             const g = setup(), hit = { ...unit('c_dog'), health: 9, currentHealth: 9, maxHealth: 9 }, other = { ...unit('c_dog'), health: 9, currentHealth: 9, maxHealth: 9 };
             g.players.p1.board = [{ ...unit('c_gekiokojo'), currentAttack: atk }]; g.players.p2.board = [other, hit];
