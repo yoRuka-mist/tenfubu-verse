@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { HomeScreen, type HomeScreenProps } from './HomeScreen';
-import { preloadSe } from '../audio/se';
+import { playSe, preloadSe } from '../audio/se';
 import { playVoice, TITLE_VOICE } from '../audio/voice';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
@@ -12,7 +12,11 @@ const getAssetUrl = (path: string): string => {
 
 // App Version
 // 細かい更新は 2.11 → 2.12、まとまった区切りは 2.1 → 2.2（公開のたびに上げて、お知らせ notices.ts にも同じ番号で書く）
-const APP_VERSION = 'Ver 2.29';
+const APP_VERSION = 'Ver 2.30';
+/** 押した時の音（太鼓＋拍子木＋鈴。docs/v2/sound/title_start） */
+const START_SE = 'title_start';
+/** 押した音の頭がはっきり聞こえるよう、セリフはこれだけ後から */
+const VOICE_DELAY_MS = 220;
 // Ver 2.x の副題（同じ名前の曲がある）。読みは「いま、あかつきへ」
 const SUBTITLE = ['今', '、', '暁へ'] as const;
 
@@ -29,6 +33,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ returnToHome = false, 
     // 画面フェーズ: 'title' = GAME START画面, 'home' = ホーム画面
     const [phase, setPhase] = useState<'title' | 'home'>(returnToHome ? 'home' : 'title');
     const [titleAnimating, setTitleAnimating] = useState(false);
+    const [pressAt, setPressAt] = useState({ x: 0, y: 0 }); // 押した所（そこから光が広がる）
 
     // Responsive scaling
     const [scale, setScale] = useState(1);
@@ -44,18 +49,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ returnToHome = false, 
         return () => window.removeEventListener('resize', updateScale);
     }, []);
 
-    // 開始のセリフを先に読んでおく（押した瞬間に鳴らす）
+    // 押した音と開始のセリフを先に読んでおく（押した瞬間に鳴らす）
     useEffect(() => {
-        if (!returnToHome) preloadSe([TITLE_VOICE]);
+        if (!returnToHome) preloadSe([START_SE, TITLE_VOICE]);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     // タイトル→ホームへの遷移
     // 決定: 文字はその場に残し、光が脈打って広がってから静かに消える（約 1.4 秒）
-    const handleGameStart = () => {
+    const handleGameStart = (event: React.MouseEvent) => {
         if (titleAnimating) return;
+        setPressAt({ x: event.clientX, y: event.clientY });
         setTitleAnimating(true);
-        playVoice(TITLE_VOICE, homeProps.audioSettings, 1.4); // ホームに移っても最後まで鳴る
+        const settings = homeProps.audioSettings;
+        if (settings.seEnabled) playSe(START_SE, settings.se * 1.4);
+        setTimeout(() => playVoice(TITLE_VOICE, settings, 1.4), VOICE_DELAY_MS); // ホームに移っても最後まで鳴る
         setTimeout(() => {
             setPhase('home');
             setTitleAnimating(false);
@@ -91,6 +99,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ returnToHome = false, 
                     backgroundImage: `url(${getAssetUrl('/title/background.png')})`,
                     backgroundSize: 'cover',
                     backgroundPosition: 'center',
+                    transformOrigin: `${pressAt.x}px ${pressAt.y}px`,
+                    animation: titleAnimating ? 'titleBgPunch 0.9s both' : 'none',
                     zIndex: 0
                 }} />
                 <div style={{
@@ -105,6 +115,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ returnToHome = false, 
                     background: 'rgba(0, 0, 0, 0.3)',
                     zIndex: 1
                 }} />
+
+                {/* 押した所から広がる光: 一瞬の明るさと、金の輪 2 本 */}
+                {titleAnimating && (
+                    <div aria-hidden style={{ position: 'absolute', left: pressAt.x, top: pressAt.y, zIndex: 3, pointerEvents: 'none' }}>
+                        <div className="title-press-glow" />
+                        <div className="title-press-ring" />
+                        <div className="title-press-ring" style={{ animationDelay: '0.09s', borderWidth: 2 }} />
+                    </div>
+                )}
 
                 {/* Title */}
                 <div style={{
@@ -211,9 +230,30 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ returnToHome = false, 
                         75% { text-shadow: 0 0 44px rgba(255, 220, 230, 0.95), 0 0 100px rgba(233, 69, 96, 0.8), 3px 3px 6px rgba(0,0,0,0.9); }
                         100% { text-shadow: 0 0 36px rgba(255, 190, 205, 0.9), 0 0 80px rgba(233, 69, 96, 0.6), 3px 3px 6px rgba(0,0,0,0.9); }
                     }
+                    @keyframes titleBgPunch {
+                        0% { transform: scale(1); filter: brightness(1); animation-timing-function: cubic-bezier(0.1, 0.8, 0.3, 1); }
+                        12% { transform: scale(1.045); filter: brightness(1.55); animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); }
+                        100% { transform: scale(1); filter: brightness(1); }
+                    }
+                    .title-press-glow, .title-press-ring { position: absolute; border-radius: 50%; }
+                    .title-press-glow {
+                        width: 70vmin; height: 70vmin; margin: -35vmin;
+                        background: radial-gradient(circle, rgba(255, 250, 230, 0.95) 0%, rgba(255, 205, 120, 0.5) 22%, rgba(255, 130, 70, 0.16) 48%, transparent 70%);
+                        mix-blend-mode: screen;
+                        animation: titlePressGlow 0.6s cubic-bezier(0.1, 0.7, 0.3, 1) both;
+                    }
+                    .title-press-ring {
+                        width: 60vmin; height: 60vmin; margin: -30vmin; box-sizing: border-box;
+                        border: 5px solid rgba(255, 226, 160, 0.95);
+                        box-shadow: 0 0 24px rgba(255, 180, 90, 0.8), inset 0 0 24px rgba(255, 180, 90, 0.5);
+                        animation: titlePressRing 0.7s cubic-bezier(0.12, 0.75, 0.25, 1) both;
+                    }
+                    @keyframes titlePressGlow { 0% { transform: scale(0.25); opacity: 0; } 12% { opacity: 1; } 100% { transform: scale(1.25); opacity: 0; } }
+                    @keyframes titlePressRing { 0% { transform: scale(0.06); opacity: 1; } 55% { opacity: 0.7; } 100% { transform: scale(1.5); opacity: 0; } }
                     @keyframes startPressed {
                         0% { opacity: 1; transform: scale(1); }
-                        30% { opacity: 1; transform: scale(1.08); text-shadow: 0 0 18px #fff, 0 0 36px rgba(255, 180, 200, 0.9); }
+                        10% { opacity: 1; transform: scale(0.88); }
+                        38% { opacity: 1; transform: scale(1.14); text-shadow: 0 0 18px #fff, 0 0 36px rgba(255, 180, 200, 0.9); }
                         100% { opacity: 0; transform: scale(1.02); }
                     }
                     @keyframes titleFadeAway {

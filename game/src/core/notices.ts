@@ -35,6 +35,23 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2027-01-01-title-press-v2-30',
+        date: '2027/01/01',
+        category: 'PATCH',
+        version: 'Ver 2.30',
+        title: 'タイトル画面に、押した時の音と光を追加',
+        summary: 'タイトル画面を押した時に、効果音が鳴り、押した所から光が広がるようになりました。',
+        sections: [
+            {
+                heading: 'タイトル画面',
+                items: [
+                    '押した瞬間に効果音が鳴り、光の輪が広がります。効果音は、設定の効果音の音量とオン・オフに従います。',
+                    '最初に出る家紋が、大きくなったり小さくなったりする動きをやめました。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2027-01-01-drain-battle-menu-v2-29',
         date: '2027/01/01',
         category: 'FEATURE',
