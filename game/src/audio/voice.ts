@@ -1,6 +1,9 @@
 // ボイス（リーダーの声）。鳴らす仕組みは効果音と同じ（se.ts）。音は public/se/voice/
 import type { AudioSettings, ClassType, StampId } from '../core/types';
-import { playSe, preloadSe, seDurationMs } from './se';
+import { CARD_VOICES, type CardLine } from './cardVoice';
+import { playSe, preloadSe, seDurationMs, stopSe } from './se';
+
+export { CARD_VOICE_FILES } from './cardVoice';
 
 /** ゲーム開始のセリフ「てんふぶバース　今、暁へ」 */
 export const TITLE_VOICE = 'voice/title_call';
@@ -34,28 +37,14 @@ export const LEADER_LINES: Partial<Record<ClassType, LeaderLines>> = {
     },
 };
 
-/** play: 手札から使った時 ／ evolve・superEvolve: 進化した姿が見える時 ／ attack: 攻撃する相手を選ぼうと、場のカードをつかんだ時 */
-export type CardLine = 'play' | 'evolve' | 'superEvolve' | 'attack';
-
-/** カードごとのセリフ（カードの id で引く）。書いていないカード・場面は鳴らさない */
-export const CARD_VOICES: Readonly<Record<string, Partial<Record<CardLine, string>>>> = {
-    c_yoruka: { play: 'voice/card_yoruka_play', superEvolve: 'voice/card_yoruka_super_evolve', attack: 'voice/card_yoruka_super_evolve' },
-    c_y: { play: 'voice/card_y_play', evolve: 'voice/card_y_evolve', superEvolve: 'voice/card_y_evolve', attack: 'voice/card_y_evolve' },
-    s_michizure_onibi: { play: 'voice/card_michizure_onibi' },
-    s_night_parade: { play: 'voice/card_night_parade' },
-};
-
-/** 先読み用。Y は共通のカードで、どのデッキからも出るので、クラスで分けずに全部読む */
-export const CARD_VOICE_FILES: readonly string[] = [...new Set(Object.values(CARD_VOICES).flatMap(lines => Object.values(lines)))];
-
 /** 続けて当たっても声が重ならないよう、同じ人の声はこれだけ空ける */
 export const HIT_VOICE_GAP_MS = 450;
 
 type VoiceSettings = Pick<AudioSettings, 'voice'> & { voiceEnabled?: boolean };
 
-export function playVoice(name: string, settings: VoiceSettings, volume = 1, delay = 0, restart = false): void {
+export function playVoice(name: string, settings: VoiceSettings, volume = 1): void {
     if (settings.voiceEnabled === false) return;
-    playSe(name, settings.voice * volume, { delay, restart });
+    playSe(name, settings.voice * volume);
 }
 
 /** 直前と同じ声を避けて 1 つ選ぶ */
@@ -99,10 +88,17 @@ export function playStampVoice(cls: ClassType, stampId: StampId, settings: Voice
     return true;
 }
 
-/** 同じセリフが鳴っている間にもう一度呼ぶと、頭から言い直す（つかむたびに鳴るので、声を重ねない） */
+/** 同じカードが前のセリフを言っている途中なら、そこで止めて言い直す（1 人の声を重ねない） */
 export function playCardVoice(cardId: string | undefined, line: CardLine, settings: VoiceSettings, delay = 0): void {
-    const name = cardId && CARD_VOICES[cardId]?.[line];
-    if (name) playVoice(name, settings, 1.3, delay, true);
+    const lines = cardId ? CARD_VOICES[cardId] : undefined;
+    const name = lines?.[line];
+    if (!lines || !name || !audible(settings)) return;
+    const say = () => {
+        Object.values(lines).forEach(stopSe);
+        playVoice(name, settings, 1.3);
+    };
+    if (delay > 0) setTimeout(say, delay);
+    else say();
 }
 
 /** 対戦する 2 人の声を先に読んでおく */
