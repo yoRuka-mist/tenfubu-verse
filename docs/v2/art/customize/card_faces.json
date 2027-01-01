@@ -355,5 +355,40 @@
   "cy": 0.3041,
   "r": 0.1486,
   "px": 304
+ },
+ "/cards/norinorisu.webp": {
+  "name": "ノリノリス",
+  "cx": 0.49,
+  "cy": 0.29,
+  "r": 0.175,
+  "px": 358
+ },
+ "/cards/gekiokojo.webp": {
+  "name": "激オコジョ",
+  "cx": 0.55,
+  "cy": 0.47,
+  "r": 0.2,
+  "px": 410
+ },
+ "/cards/samishika.webp": {
+  "name": "サミシカ",
+  "cx": 0.39,
+  "cy": 0.33,
+  "r": 0.19,
+  "px": 389
+ },
+ "/cards/doyagi.webp": {
+  "name": "ドヤギ",
+  "cx": 0.58,
+  "cy": 0.17,
+  "r": 0.168,
+  "px": 344
+ },
+ "/cards/moukaeru.webp": {
+  "name": "モウカエル",
+  "cx": 0.6,
+  "cy": 0.42,
+  "r": 0.19,
+  "px": 389
  }
 }

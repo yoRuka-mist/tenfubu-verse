@@ -1,6 +1,6 @@
 import { pack, unpack } from 'peerjs-js-binarypack';
 import assert from 'node:assert/strict';
-import { gameReducer, initializeGame, getCardDefinition, MOCK_CARDS, getDeckLimit, ENEMY_LEADER_TARGET_ID, canPlayCard, isValidPlayTargets } from '../src/core/engine.ts';
+import { gameReducer, initializeGame, getCardDefinition, MOCK_CARDS, getDeckLimit, ENEMY_LEADER_TARGET_ID, canPlayCard, isValidPlayTargets, withActivePlayTargets, selectEffectsOf } from '../src/core/engine.ts';
 import { cpuPlayChoice } from '../src/core/cardsApproved.ts';
 import { isCardAllowedInClass } from '../src/core/cardPool.ts';
 
@@ -522,6 +522,47 @@ try {
         assert.equal(cbFx.length, 1);
         assert.equal(cbFx[0].atkDelta, 3, 'PLAY_CARD で comboCount が 2→3 になって +3/+0 記録');
         assert.equal(cbFx[0].hpDelta, 0);
+
+        // つぶまるの動物 5 枚（Ver 2.29）
+        const ham = c => c?.defId === 'TOKEN_HAMUCHAN' || c?.id === 'TOKEN_HAMUCHAN' || c?.name === 'ハムチャン';
+        for (const [id, cost] of [['c_norinorisu', 2], ['c_gekiokojo', 2], ['c_samishika', 2], ['c_doyagi', 3]]) {
+            assert.equal(getCardDefinition(id).cost, cost); assert.ok(isCardAllowedInClass(id, 'TSUBUMARU') && !isCardAllowedInClass(id, 'AJA'));
+        }
+        for (const [combo, want] of [[1, [2, 2, 2]], [2, [3, 3, 3]]]) { // 使う前のコンボ 1 → これで 2（発動しない）、2 → 3（発動）
+            let n = setup(); n.players.p1.comboCount = combo; const mate = unit('c_dog'), foe = unit('c_dog'); n.players.p1.board = [mate]; n.players.p2.board = [foe];
+            n = play(n, 'c_norinorisu');
+            assert.deepEqual(stats(n.players.p1.board.find(c => c?.instanceId === mate.instanceId)), want, `ノリノリス: コンボ${combo + 1}`);
+            assert.deepEqual(stats(n.players.p1.board.find(c => c?.name === 'ノリノリス')), [2, 1, 1], 'ノリノリス自身は強化しない');
+            assert.deepEqual(stats(n.players.p2.board[0]), [2, 2, 2], '相手は強化しない');
+        }
+        for (const [combo, v] of [[0, 2], [3, 5]]) {
+            let g = setup(); g.players.p1.comboCount = combo; g = play(g, 'c_gekiokojo');
+            const gk = g.players.p1.board.find(Boolean); assert.deepEqual(stats(gk), [v, v, v], `激オコジョ: コンボ${combo + 1}`); assert.ok(gk.passiveAbilities.includes('RUSH') && gk.canAttack);
+            const fx = g.statFxEvents.filter(e => e.reason === 'COMBO'); assert.deepEqual([fx[0].atkDelta, fx[0].hpDelta], [combo + 1, combo + 1]);
+        }
+        const sm = play(setup(), 'c_samishika'); assert.equal(sm.players.p1.hand.filter(ham).length, 2); assert.ok(sm.players.p1.hand.every(c => c.cost === 1), 'サミシカ: ハムチャンのコストは元のまま');
+        for (const [combo, hp] of [[1, 6], [2, 1]]) {
+            let y = setup(); y.players.p1.comboCount = combo; const foe = { ...unit('c_dog'), health: 6, currentHealth: 6, maxHealth: 6 }; y.players.p2.board = [foe];
+            y = play(y, 'c_doyagi', { targetId: foe.instanceId, targetIds: [foe.instanceId] });
+            assert.equal(y.players.p1.board.filter(ham).length, 2, 'ドヤギ: ハムチャンが 2 体出る'); assert.equal(y.players.p2.board[0].currentHealth, hp, `ドヤギ: コンボ${combo + 1}`);
+        }
+        for (const [combo, count] of [[0, 0], [1, 0], [2, 1]]) { // 画面: コンボが足りない時は相手を選ばせない（選ぶまで出せない不具合があった）
+            const y = setup(); y.players.p1.comboCount = combo; y.players.p2.board = [unit('c_dog')]; const c = getCardDefinition('c_doyagi');
+            assert.equal(selectEffectsOf(withActivePlayTargets(y, 'p1', c), 'PLAY').length, count, `ドヤギ: コンボ${combo + 1} で選ぶ効果の数`);
+            assert.equal(selectEffectsOf(c, 'PLAY').length, 1, '元のカードは変えない'); assert.equal(isValidPlayTargets(y, 'p1', c, []), count === 0);
+        }
+        let yn = setup(); yn.players.p1.comboCount = 2; yn = play(yn, 'c_doyagi'); assert.equal(yn.players.p1.board.filter(Boolean).length, 3, 'ドヤギ: 相手の場が空でも出せる');
+        const big = hp => ({ ...unit('c_dog'), health: hp, currentHealth: hp, maxHealth: hp }), lost = s => s.players.p2.board.reduce((a, c) => a - (c?.currentHealth ?? 0), 40);
+        for (const n of [0, 1, 3, 4]) {
+            let m = setup(); m.players.p1.board = Array.from({ length: n }, () => ({ ...unit('c_dog'), currentAttack: 9 })); m.players.p2.board = [big(20), big(20)];
+            m = play(m, 'c_moukaeru'); const me = m.players.p1.board.filter(Boolean);
+            assert.equal(me.length, 1); assert.deepEqual(stats(me[0]), [1 + n, 2 + n, 2 + n], `モウカエル: ${n} 体戻す`); assert.equal(m.players.p1.hand.length, n); assert.equal(lost(m), 2 * n, '2 ダメージを X 回'); assert.equal(m.pendingEffects.length, 0);
+            assert.ok(m.players.p1.hand.every(c => c.attack === 2 && c.currentAttack === undefined), '戻したカードの強化は消える');
+        }
+        let mk = setup(); mk.players.p1.board = [unit('c_dog'), unit('c_dog'), unit('c_dog')]; mk.players.p2.board = [big(2), big(2)]; mk = play(mk, 'c_moukaeru'); assert.equal(mk.players.p2.board.filter(Boolean).length, 0, '倒れた相手には撃たず、次の相手に当たる');
+        let me0 = setup(); me0.players.p1.board = [unit('c_dog')]; me0 = play(me0, 'c_moukaeru'); assert.deepEqual(stats(me0.players.p1.board.find(Boolean)), [2, 3, 3], '相手の場が空でも戻して強化する');
+        let mi = setup(); mi.players.p1.board = [{ ...unit('c_dog'), immuneToEffects: true }]; mi = play(mi, 'c_moukaeru'); assert.equal(mi.players.p1.board.filter(Boolean).length, 2, '効果を受けないフォロワーは残る');
+        let mev = setup(); const mf = big(5); mev.players.p1.board = [unit('c_moukaeru')]; mev.players.p2.board = [mf]; mev = evolve(mev, false, { targetId: mf.instanceId, targetIds: [mf.instanceId] }); assert.equal(mev.players.p2.board[0].currentHealth, 2, 'モウカエル: 進化時 3 ダメージ');
 
         // comboCount + 1 タイミングで requireTarget のコンボ条件を判定する
         const comboReqCard = {

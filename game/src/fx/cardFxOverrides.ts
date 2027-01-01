@@ -42,6 +42,11 @@ export const CARD_FX_OVERRIDES: Readonly<Record<string, AttackFxId>> = {
     c_tsubumaru_human: 'FEATHER',         // つぶまる（人の姿） / SLASH / 鷹を連れている
     TOKEN_HAMUCHAN: 'BITE',               // ハムチャン / SLASH / ハムスター
     c_hamu_king: 'STOMP',                 // ハムキング / IMPACT / 王者の威圧・踏みつけ
+    c_norinorisu: 'TACKLE',               // ノリノリス / SLASH / 跳ねる体当たり
+    c_gekiokojo: 'BITE',                  // 激オコジョ / SLASH / 牙をむく
+    c_samishika: 'KICK',                  // サミシカ / IMPACT / 鹿の蹴り
+    c_doyagi: 'TACKLE',                   // ドヤギ / IMPACT / 頭突き
+    c_moukaeru: 'TACKLE',                 // モウカエル / IMPACT / 飛びかかる
     c_dog: 'BITE',                        // 犬 / SLASH / 柴犬
     c_tsulion: 'BITE',                    // ツライオン / SLASH / ライオン
     c_irakuma: 'CLAW',                    // イラックマ / IMPACT / 熊

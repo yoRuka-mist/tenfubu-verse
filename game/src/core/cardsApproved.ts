@@ -147,5 +147,57 @@ export const APPROVED_CARDS: Card[] = [
                 { type: 'RANDOM_DESTROY', value: 1, targetType: 'OPPONENT' }
             ] }
         ]
+    },
+    // つぶまるの動物 5 枚（Ver 2.29）
+    {
+        id: 'c_norinorisu', name: 'ノリノリス', cost: 2, type: 'FOLLOWER', attack: 2, health: 1, attackEffectType: 'SLASH',
+        imageUrl: '/cards/norinorisu.webp', evolvedImageUrl: '/cards/norinorisu_2.webp',
+        description: 'ファンファーレ：コンボ 3：自分の他のフォロワーすべてを+1/+1する。',
+        triggers: [{ trigger: 'FANFARE', effects: [
+            { type: 'BUFF_STATS', value: 1, value2: 1, targetType: 'ALL_OTHER_FOLLOWERS', conditions: { combo: 3 } }
+        ] }]
+    },
+    {
+        id: 'c_gekiokojo', name: '激オコジョ', cost: 2, type: 'FOLLOWER', attack: 1, health: 1, attackEffectType: 'SLASH',
+        imageUrl: '/cards/gekiokojo.webp', evolvedImageUrl: '/cards/gekiokojo_2.webp',
+        description: '[突進]\nファンファーレ：コンボ X：自分を+X/+Xする。',
+        passiveAbilities: ['RUSH'],
+        triggers: [{ trigger: 'FANFARE', effects: [
+            { type: 'COMBO_BUFF_SELF', value: 1, value2: 1 }
+        ] }]
+    },
+    {
+        id: 'c_samishika', name: 'サミシカ', cost: 2, type: 'FOLLOWER', attack: 1, health: 1, attackEffectType: 'IMPACT',
+        imageUrl: '/cards/samishika.webp', evolvedImageUrl: '/cards/samishika_2.webp',
+        description: 'ファンファーレ：「ハムチャン」を2枚手札に加える。',
+        relatedCards: ['TOKEN_HAMUCHAN'],
+        triggers: [{ trigger: 'FANFARE', effects: [
+            { type: 'GENERATE_CARD', targetCardId: 'TOKEN_HAMUCHAN' },
+            { type: 'GENERATE_CARD', targetCardId: 'TOKEN_HAMUCHAN' }
+        ] }]
+    },
+    {
+        id: 'c_doyagi', name: 'ドヤギ', cost: 3, type: 'FOLLOWER', attack: 1, health: 3, attackEffectType: 'IMPACT',
+        imageUrl: '/cards/doyagi.webp', evolvedImageUrl: '/cards/doyagi_2.webp',
+        description: 'ファンファーレ：「ハムチャン」を2体場に出す。コンボ 3：さらに、相手のフォロワー1体に5ダメージ。',
+        relatedCards: ['TOKEN_HAMUCHAN'],
+        triggers: [{ trigger: 'FANFARE', effects: [
+            summon('TOKEN_HAMUCHAN'),
+            summon('TOKEN_HAMUCHAN'),
+            { type: 'DAMAGE', value: 5, targetType: 'SELECT_FOLLOWER', conditions: { combo: 3 } }
+        ] }]
+    },
+    {
+        id: 'c_moukaeru', name: 'モウカエル', cost: 3, type: 'FOLLOWER', attack: 1, health: 2, attackEffectType: 'IMPACT',
+        imageUrl: '/cards/moukaeru.webp', evolvedImageUrl: '/cards/moukaeru_2.webp',
+        description: 'ファンファーレ：自分の他のフォロワーすべてを手札に戻す。自分を+X/+Xする。相手のランダムなフォロワー1体に2ダメージ。これをX回行う。Xは手札に戻したフォロワーの数。\n進化時：相手のフォロワー1体に3ダメージ。',
+        triggers: [
+            { trigger: 'FANFARE', effects: [
+                { type: 'RECALL_ALLIES', value: 1, value2: 1, hitDamage: 2, targetType: 'ALL_OTHER_FOLLOWERS' }
+            ] },
+            { trigger: 'EVOLVE', effects: [
+                { type: 'DAMAGE', value: 3, targetType: 'SELECT_FOLLOWER' }
+            ] }
+        ]
     }
 ];

@@ -30,7 +30,7 @@ export type EffectType =
     | 'SET_MAX_HP' | 'SET_LEADER_HP' // 最大体力を N に（targetType OPPONENT・SELF）、リーダーの体力を N に（幻影の陣）
     | 'HEAL_LEADER' | 'HEAL_FOLLOWER' | 'BUFF_STATS' | 'GENERATE_CARD' | 'COST_REDUCTION' | 'CUSTOM' | 'RANDOM_SET_HP'
     | 'REDUCE_HAND_COST' | 'GRANT_LEADER_DAMAGE_SHIELD' | 'VISUAL_BUFF_ONLY'
-    | 'RETURN_TO_HAND_SELF' | 'PP_RESTORE' | 'RECOVER_SEP' | 'DRAW_UNTIL' | 'REDUCE_ALL_HAND_COST' | 'TRANSFORM' | 'GRANT_LEADER_EFFECT' | 'COMBO_BUFF_SELF' | 'RANDOM_DAMAGE_BY_HAND' // つぶまるデッキ用: バウンス(自), PP回復, 超進化権回復(上限2), N枚までドロー, 全手札コスト減, 変化, リーダー効果付与, コンボバフ, 手札枚数分ランダムダメージ
+    | 'RETURN_TO_HAND_SELF' | 'RECALL_ALLIES' | 'PP_RESTORE' | 'RECOVER_SEP' | 'DRAW_UNTIL' | 'REDUCE_ALL_HAND_COST' | 'TRANSFORM' | 'GRANT_LEADER_EFFECT' | 'COMBO_BUFF_SELF' | 'RANDOM_DAMAGE_BY_HAND' // つぶまるデッキ用: バウンス(自), PP回復, 超進化権回復(上限2), N枚までドロー, 全手札コスト減, 変化, リーダー効果付与, コンボバフ, 手札枚数分ランダムダメージ
     | 'GRANT_TAG'; // 場の味方にタグ（ナックラー等）を付ける
 
 export interface AbilityEffect {
@@ -49,6 +49,7 @@ export interface AbilityEffect {
     // 対象の絞り込み: tag・characterIn（人物名）・passive（その能力を持つものだけ）。召喚: keepFreeSlots（場にこの数の空きを残す）
     conditions?: { [key: string]: any }; // Flexible conditions
     necromance?: number; // ネクロマンス: 墓地のカードを消費して発動（指定数以上必要）
+    hitDamage?: number; // RECALL_ALLIES: 手札に戻した数だけ、相手のランダムなフォロワー1体にこのダメージ
     minCost?: number; // REDUCE_ALL_HAND_COST用: コスト減少の下限
     // 対象を複数選ぶ（targetType の SELECT_* の中から、順番つきで min〜max 体）。選べる数が足りなければ min・max も選べる数まで下がる。
     // 出す時の操作で instanceId の配列（targetIds）を送り、ホストが数・順番・選べる対象かを確かめる

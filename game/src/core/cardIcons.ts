@@ -51,4 +51,9 @@ export const CARD_ICONS: readonly (readonly [id: string, name: string])[] = [
     ['c_tenmuho_senka', '〈てんむほ〉盞華'],
     ['c_god_aja', '〈ゴッド〉あじゃ'],
     ['c_hamu_king', 'ハムキング'],
+    ['c_norinorisu', 'ノリノリス'],
+    ['c_gekiokojo', '激オコジョ'],
+    ['c_samishika', 'サミシカ'],
+    ['c_doyagi', 'ドヤギ'],
+    ['c_moukaeru', 'モウカエル'],
 ];

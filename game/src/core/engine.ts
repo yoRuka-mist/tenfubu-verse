@@ -1527,6 +1527,17 @@ export function canPlayCard(state: GameState, playerId: string, card: Card): boo
         .every(e => !e.requireTarget || selectCandidates(state, playerId, e, card.instanceId).length > 0);
 }
 
+/** 手札のカードから、今出しても条件（コンボ・連携など）を満たさない「対象を選ぶ効果」を外して返す。画面で対象を選ばせる前に使う。
+ * 例: ドヤギのコンボ 3 の 5 ダメージは、コンボが足りない時は選ばせずにそのまま出す */
+export function withActivePlayTargets<T extends Card>(state: GameState, playerId: string, card: T): T {
+    const player = state.players[playerId];
+    if (!player || !card.triggers) return card;
+    const nextCombo = (player.comboCount || 0) + 1;
+    const active = (e: AbilityEffect) => !e.targetType || !SELECT_TARGET_TYPES.includes(e.targetType)
+        || queueConditionsMet(e, state, player, card.instanceId, nextCombo);
+    return { ...card, triggers: card.triggers.map(t => t.trigger === 'FANFARE' ? { ...t, effects: t.effects.filter(active) } : t) };
+}
+
 /** 進化・超進化の解禁条件（ターン・進化権・残数）。UI・エンジン・検証で単一化する */
 export function canPlayerEvolve(player: Player, turnCount: number, isFirstPlayer: boolean, useSep: boolean): boolean {
     if (!player.canEvolveThisTurn) return false;
@@ -2514,7 +2525,7 @@ function processSingleEffect(
             break;
         }
         case 'RANDOM_DAMAGE_BY_TURN': {
-            // 現在のターン数分、ランダムなフォロワー1体に1ダメージを与える
+            // 現在のターン数分、ランダムなフォロワー1体に1ダメージを与える（targetIds がある時は、その回数・その相手に）
             const damage = effect.value || 1;
             const turnCount = newState.turnCount;
             const targetPid = effect.targetType === 'SELF' ? sourcePlayerId : opponentId;
@@ -3213,6 +3224,53 @@ function processSingleEffect(
             }
             break;
         }
+        case 'RECALL_ALLIES': {
+            // 自分の他のフォロワーすべてを手札に戻し、戻した数 X だけ自分を強化する。その後、相手のランダムなフォロワー1体に hitDamage を X 回（モウカエル用）
+            const player = newState.players[sourcePlayerId];
+            let recalled = 0;
+            player.board.forEach((card, i) => {
+                if (!card || card.instanceId === sourceCard.instanceId || card.immuneToEffects) return;
+                if (player.hand.length < handLimitOf(player)) {
+                    player.hand.push(toReturnedHandCard(card));
+                    newState.logs.push(`${card.name} は手札に戻された`);
+                    recalled++;
+                } else {
+                    player.graveyard.push(card);
+                    newState.logs.push(`${player.name}の手札が上限に達したため、${card.name}は墓地へ送られました`);
+                }
+                player.board[i] = null;
+            });
+            if (recalled === 0) break;
+            const self = player.board.find(c => c?.instanceId === sourceCard.instanceId);
+            if (self) {
+                const atkUp = recalled * (effect.value ?? 0), hpUp = recalled * (effect.value2 ?? 0);
+                if (!self.baseAttack && self.baseAttack !== 0) self.baseAttack = self.attack || 0;
+                self.currentAttack += atkUp;
+                self.currentHealth += hpUp;
+                self.maxHealth += hpUp;
+                newState.logs.push(`${self.name} は +${atkUp}/+${hpUp} された`);
+                recordStatFx(newState, { targetPid: sourcePlayerId, targetInstanceId: self.instanceId, atkDelta: atkUp, hpDelta: hpUp, reason: 'BUFF_STATS' });
+            }
+            // 当てる相手を 1 発ずつ先に決める（倒れる分を数えて、倒れた相手には撃たない）。見せ方は連撃と同じ
+            const damage = effect.hitDamage ?? 0;
+            const foes = newState.players[opponentId].board.filter((c): c is BoardCard => !!c).map(c => ({ id: c.instanceId, hp: c.immuneToEffects ? Infinity : c.currentHealth, barrier: !!c.hasBarrier }));
+            const hits: string[] = [];
+            for (let i = 0; damage > 0 && i < recalled; i++) {
+                const alive = foes.filter(f => f.hp > 0);
+                if (alive.length === 0) break;
+                if (alive.length > 1) markSimRandom();
+                const foe = alive[Math.floor(rng() * alive.length)];
+                hits.push(foe.id);
+                if (foe.barrier) foe.barrier = false; else foe.hp -= damage;
+            }
+            if (hits.length > 0) {
+                newState.pendingEffects = [...(newState.pendingEffects || []), {
+                    sourceCard, sourcePlayerId, targetIds: hits,
+                    effect: { type: 'RANDOM_DAMAGE_BY_TURN', value: damage, targetType: 'OPPONENT' }
+                }];
+            }
+            break;
+        }
         case 'PP_RESTORE': {
             // PP回復
             const amount = effect.value || 0;
@@ -3342,16 +3400,18 @@ function processSingleEffect(
             break;
         }
         case 'COMBO_BUFF_SELF': {
-            // コンボ数分のバフを自分に付与（つぶまる(真の姿)用）
+            // コンボ数 × value / value2 のバフを自分に付与（つぶまる(真の姿) は攻撃力だけ、激オコジョ は体力も）
             const player = newState.players[sourcePlayerId];
             const comboCount = player.comboCount; // 現在のコンボカウント（このカード含む）
             const boardCard = player.board.find(c => c?.instanceId === (sourceCard as BoardCard).instanceId);
             if (boardCard && comboCount > 0) {
-                const beforeAtk = boardCard.currentAttack;
-                boardCard.currentAttack += comboCount;
+                const atkUp = comboCount * (effect.value ?? 1), hpUp = comboCount * (effect.value2 ?? 0);
+                boardCard.currentAttack += atkUp;
+                boardCard.currentHealth += hpUp;
+                boardCard.maxHealth += hpUp;
                 if (!boardCard.baseAttack && boardCard.baseAttack !== 0) boardCard.baseAttack = boardCard.attack || 0;
-                newState.logs.push(`${boardCard.name} はコンボ${comboCount}で+${comboCount}/+0された！`);
-                recordStatFx(newState, { targetPid: sourcePlayerId, targetInstanceId: boardCard.instanceId, atkDelta: boardCard.currentAttack - beforeAtk, hpDelta: 0, reason: 'COMBO' });
+                newState.logs.push(`${boardCard.name} はコンボ${comboCount}で+${atkUp}/+${hpUp}された！`);
+                recordStatFx(newState, { targetPid: sourcePlayerId, targetInstanceId: boardCard.instanceId, atkDelta: atkUp, hpDelta: hpUp, reason: 'COMBO' });
             }
             break;
         }

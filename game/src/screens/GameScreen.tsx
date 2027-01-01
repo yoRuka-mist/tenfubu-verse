@@ -2,7 +2,7 @@ import { PlayChoice } from '../components/PlayChoice';
 import { cpuEvolveChoice, cpuPlayChoice } from '../core/cardsApproved';
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { renderEffectText, KeywordNotes } from '../components/EffectText';
-import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, defIdOf, multiSelectEffectOf, ENEMY_LEADER_TARGET_ID, SELECT_TARGET_TYPES, canPlayCard, selectEffectsOf, selectCandidates, slottedSelectEffectsOf, type DeckList } from '../core/engine';
+import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, defIdOf, multiSelectEffectOf, ENEMY_LEADER_TARGET_ID, SELECT_TARGET_TYPES, canPlayCard, withActivePlayTargets, selectEffectsOf, selectCandidates, slottedSelectEffectsOf, type DeckList } from '../core/engine';
 import { tagLabel } from '../core/cardPool';
 import { allyEnemyDestroyTradeValue, canConfirmSelection, canHitsKillLeader, canSkipSelection, isSelectionFull, pickCpuTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
 import { getActiveDeck, getActiveSleeve } from '../core/deckStorage';
@@ -6610,7 +6610,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // Match the engine's basic play constraints (including requireTarget) before starting animations or opening choices.
     const canStartHandPlay = (state: GameState, card: CardModel) => !isSpectator && canPlayCard(state, currentPlayerId, card);
 
-    const buildPlayTargeting = (card: CardModel, index: number) => {
+    const buildPlayTargeting = (handCard: CardModel, index: number) => {
+        const card = withActivePlayTargets(gameStateRef.current, currentPlayerId, handCard);
         const fanfareEffects = selectEffectsOf(card, 'PLAY');
         const slotted = slottedSelectEffectsOf(fanfareEffects);
         if (slotted.length > 0) {
@@ -6688,7 +6689,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         playSE('card.mp3', 0.5);
 
         // Check if card needs a target and identify which side
-        const fanfareTrigger = card.triggers?.find(t => t.trigger === 'FANFARE');
+        // 条件（コンボ・連携など）を満たさない効果の対象は選ばせない
+        const aimed = withActivePlayTargets(gameStateRef.current, currentPlayerId, card);
+        const fanfareTrigger = aimed.triggers?.find(t => t.trigger === 'FANFARE');
         // 対象を選ぶ効果があればそれで敵・味方を決める（〈指揮官〉あじゃ: 1 つ目は味方全体への守護、2 つ目が相手 1 体の破壊）
         const firstEffect = fanfareTrigger?.effects.find(e => e.targetType?.startsWith('SELECT_')) ?? fanfareTrigger?.effects[0];
 
@@ -6706,12 +6709,12 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         }
 
         const allowLeader = firstEffect?.targetType === 'SELECT_ENEMY_OR_LEADER' ||
-            (card.triggers?.some(t => t.trigger === 'FANFARE' && t.effects.some(e => e.targetType === 'SELECT_ENEMY_OR_LEADER')) ?? false);
+            (aimed.triggers?.some(t => t.trigger === 'FANFARE' && t.effects.some(e => e.targetType === 'SELECT_ENEMY_OR_LEADER')) ?? false);
         const needsTarget =
-            (card.type === 'SPELL' && card.triggers?.some(t => t.effects.some(e => e.targetType && SELECT_TARGET_TYPES.includes(e.targetType)))) ||
-            (card.type === 'FOLLOWER' && (
-                (card.triggerAbilities?.FANFARE?.targetType && SELECT_TARGET_TYPES.includes(card.triggerAbilities.FANFARE.targetType)) ||
-                card.triggers?.some(t => t.trigger === 'FANFARE' && t.effects.some(e => e.targetType && SELECT_TARGET_TYPES.includes(e.targetType)))
+            (aimed.type === 'SPELL' && aimed.triggers?.some(t => t.effects.some(e => e.targetType && SELECT_TARGET_TYPES.includes(e.targetType)))) ||
+            (aimed.type === 'FOLLOWER' && (
+                (aimed.triggerAbilities?.FANFARE?.targetType && SELECT_TARGET_TYPES.includes(aimed.triggerAbilities.FANFARE.targetType)) ||
+                aimed.triggers?.some(t => t.trigger === 'FANFARE' && t.effects.some(e => e.targetType && SELECT_TARGET_TYPES.includes(e.targetType)))
             ));
 
         // Check valid targets on the appropriate board
@@ -7440,7 +7443,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     const allies = state.players[opponentPlayerId].board.filter((c: any) => c !== null && c.instanceId !== card.instanceId);
                     if (allies.length === 0) return undefined;
                     const effects = fanfareEffectsOf(card);
-                    const returns = effects.some((e: any) => e.type === 'RETURN_TO_HAND_SELF');
+                    const returns = effects.some((e: any) => e.type === 'RETURN_TO_HAND_SELF' || e.type === 'RECALL_ALLIES');
                     const tags = effects.some((e: any) => e.type === 'GRANT_TAG');
                     const score = (c: any) => returns
                         ? ((c.triggers || []).some((t: any) => t.trigger === 'FANFARE') ? 20 : 0) - (c.cost || 0) * 2 + ((c.maxHealth || 0) - (c.currentHealth || 0))
@@ -8878,8 +8881,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         return;
                     }
                     if ((currentDrag as any).canDrag && dragDistanceTotal > 30 && isOverBoard) {
-                        const card = playerRef.current.hand[handIndex];
-                        if (card && canPlayCard(gameStateRef.current, currentPlayerId, card)) {
+                        const handCard = playerRef.current.hand[handIndex];
+                        if (handCard && canPlayCard(gameStateRef.current, currentPlayerId, handCard)) {
+                            const card = withActivePlayTargets(gameStateRef.current, currentPlayerId, handCard);
                             const fanfareEffects = selectEffectsOf(card, 'PLAY');
                             const slotted = slottedSelectEffectsOf(fanfareEffects);
                             if (slotted.length > 0) {

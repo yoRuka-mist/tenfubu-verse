@@ -1,0 +1,7 @@
+Use your built-in image generation tool to create exactly ONE image using the attached image(s) as reference.
+
+Square 1:1 full-bleed illustration for a collectible card game. The main subject is large, centred and fully readable at thumbnail size, with a complete painted background. No text, no letters, no logo, no watermark, no small white sparkle mark in the corner, no frame, no border. Clean smooth paint, NO film grain, NO noise.
+The attached images are existing cards of the same animal series: match their warm storybook digital painting style, soft outlines and bright natural colours, but not their subjects. The animal is a REAL animal body (not humanoid), with a charming expressive face.
+Subject: a super SMUG white billy goat with curved horns and a little beard, chin raised, half-closed eyes and a proud sly grin, standing with its front hooves up on a rock at the top of a grassy alpine cliff like a boss. Two little round hamsters stand right beside its hooves as its proud sidekicks, puffing out their chests (exactly two, looking like the hamster in the last attached image). Blue sky, mountains, sun rays behind.
+
+After generating, copy the ORIGINAL generated image file byte-for-byte (do not resize, crop, recolor or edit it in any way) to raw/doyagi.attempt1.47496.png and print its pixel size. Use ONLY the exact file path returned by your own image generation call in this session; never search for, pick or copy any other image file (other sessions may be generating images at the same time). Do not create or modify any other files.

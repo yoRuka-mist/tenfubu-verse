@@ -108,6 +108,8 @@ const PRESETS: Record<'NORMAL' | 'HARD', { width: number; maxDepth: number; time
 
 const MAX_PENDING_DRAIN = 128;
 const HIDDEN_CARD_ID = '__hidden__';
+/** 出すのが遅いほど、コンボ数の分だけ強くなるカード */
+const COMBO_SCALERS: ReadonlySet<string> = new Set(['c_tsubumaru_truth', 'c_gekiokojo']);
 
 const nowMs = (): number => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
 const otherId = (pid: string): 'p1' | 'p2' => (pid === 'p1' ? 'p2' : 'p1');
@@ -581,11 +583,11 @@ function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false, 
     if (a.leaderDamageShield) v += 3;
     if (b.leaderDamageShield) v -= 3;
 
-    // アーキタイプ固有進捗（つぶまる: ハム累計 & 手札の真の姿とコンボ数 / YORUKA: 墓地閾値）
+    // アーキタイプ固有進捗（つぶまる: ハム累計 & 手札のコンボ数で強くなるカード / YORUKA: 墓地閾値）
     const hamCount = a.hamuchanSummonedCount ?? 0;
     if (a.class === 'TSUBUMARU' || hamCount > 0) {
         v += Math.min(hamCount, 10) * 1.2 + (hamCount >= 10 ? 7 : 0);
-        if (!afterEndTurn && a.hand.some(c => (defIdOf(c) ?? c.id) === 'c_tsubumaru_truth')) {
+        if (!afterEndTurn && a.hand.some(c => COMBO_SCALERS.has(defIdOf(c) ?? c.id))) {
             v += (a.comboCount ?? 0) * 1.6;
         }
     }
