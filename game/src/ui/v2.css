@@ -3,8 +3,8 @@
    大きさ: これらの画面が出ている間だけ html に v2-rem を付け、1rem を画面に合わせる。
      PC: 100rem × 56.25rem（16:9）が必ず入る。スマホ横向き（高さ 500px 以下）: 84.4rem × 39rem が必ず入る。
    対戦の画面は今までどおり 1rem=16px（v2-rem は付かない）。 */
-html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
-@media (max-height: 500px) { html.v2-rem { font-size: min(calc(100vw / 84.4), calc(100vh / 39)); } }
+html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); font-size: min(calc(100vw / 100), calc(100dvh / 56.25)); }
+@media (max-height: 500px) { html.v2-rem { font-size: min(calc(100vw / 84.4), calc(100vh / 39)); font-size: min(calc(100vw / 84.4), calc(100dvh / 39)); } }
 
 .v2 {
     --gold-rim: linear-gradient(160deg, #fff1c2 0%, #d9b25a 22%, #8a6426 50%, #e8c877 74%, #6b4a1b 100%);
@@ -144,6 +144,21 @@ html.v2-rem { font-size: min(calc(100vw / 100), calc(100vh / 56.25)); }
 
 /* ホームの BGM のオン・オフ（♪。切ると斜めの線が走る） */
 .v2 .v-bgm-btn { --c: #9a5fe0; width: 2.2rem; height: 2.2rem; padding: 0; border-radius: 50%; position: relative; }
+.v2 .v-round-btn { --c: #4f7fd6; width: 2.2rem; height: 2.2rem; padding: 0; border-radius: 50%; position: relative; color: #e6f0ff; }
+.v-round-btn svg { width: 1.15rem; height: 1.15rem; } .v-round-btn::before { content: ''; position: absolute; inset: -.5rem -.35rem; }
+/* v2 の外（タイトル・縦向きの案内）に置く全画面のボタン */
+.fs-corner { position: absolute; right: 14px; top: 14px; z-index: 5; width: 48px; height: 48px; padding: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: radial-gradient(circle at 35% 28%, rgba(110,140,210,.95), rgba(32,30,62,.92)); border: 2px solid #e8c877; box-shadow: 0 3px 12px rgba(0,0,0,.5), 0 0 14px rgba(140,180,255,.35); transition: scale .18s ease, filter .18s ease; }
+.fs-corner svg, .fs-start svg { fill: currentColor; } .fs-corner svg { width: 26px; height: 26px; } .fs-corner:active, .fs-start:active { scale: .93; filter: brightness(1.25); }
+.fs-start { margin-top: 26px; display: inline-flex; align-items: center; gap: 10px; padding: 14px 26px; border-radius: 999px; border: 2px solid #e8c877; color: #fff; font-size: 1.05rem; font-weight: 700; background: linear-gradient(180deg, #6f8fe0, #33407e); box-shadow: 0 4px 16px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.4); transition: scale .18s ease, filter .18s ease; }
+.fs-start svg { width: 22px; height: 22px; }
+/* iPhone: ホーム画面に追加する手順 */
+.v-pop.fs-guide { top: 50%; width: 44rem; }
+.fs-guide ol { list-style: none; margin: 1.2rem 0 1rem; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.6rem; }
+.fs-guide li { position: relative; display: grid; justify-items: center; gap: .35rem; text-align: center; } .fs-guide li b { font-size: 1.15rem; white-space: nowrap; } .fs-guide li small { font-size: .85rem; color: var(--dim); white-space: nowrap; }
+.fs-guide li i { width: 4.2rem; height: 4.2rem; border-radius: 1rem; display: grid; place-items: center; color: #cfe2ff; background: radial-gradient(circle at 35% 25%, #55699e, #1f2340); border: .1rem solid var(--gold); box-shadow: 0 .3rem .9rem rgba(0,0,0,.45); overflow: hidden; }
+.fs-guide li svg { width: 2.3rem; height: 2.3rem; } .fs-guide li img { width: 100%; height: 100%; }
+.fs-guide li + li::before { content: ''; position: absolute; left: -1.25rem; top: 1.65rem; width: .8rem; height: .8rem; border: solid #ffd98a; border-width: .18rem .18rem 0 0; rotate: 45deg; }
+.fs-guide .fine, .fs-guide .warn { margin: 0 0 .9rem; font-size: .9rem; line-height: 1.6; color: #e6dcef; } .fs-guide .warn { margin: .8rem 0 0; color: #ffb27a; font-weight: 700; }
 .v-bgm-btn .nt { font-size: 1.35rem; line-height: 1; color: #ffe9a8; text-shadow: 0 0 .5rem rgba(255,214,120,.9); transition: color .25s, text-shadow .25s, scale .25s var(--ease); }
 .v-bgm-btn i { position: absolute; left: 50%; top: 50%; width: 1.8rem; height: .14rem; margin: -.07rem 0 0 -.9rem; border-radius: .1rem; background: linear-gradient(90deg, #ff9aa8, #e23b52); box-shadow: 0 0 0 .07rem rgba(20,12,28,.85), 0 0 .45rem rgba(255,80,100,.7); rotate: 45deg; scale: 0 1; transition: scale .25s var(--ease); pointer-events: none; }
 .v-bgm-btn::before { content: ''; position: absolute; inset: -.5rem -.35rem; }   /* 指で押せる広さ */
@@ -795,6 +810,8 @@ dialog.v-frame-dialog::backdrop {
     .v-card .spell { font-size: .8rem; bottom: 1.7rem; }
     .v-card .ex { font-size: .85rem; top: 2.4rem; }
     .v-support { height: 2.8rem; font-size: 1.1rem; }
+    .v2 .v-round-btn { width: 2.8rem; height: 2.8rem; } .v-round-btn svg { width: 1.45rem; height: 1.45rem; }
+    .v-pop.fs-guide { width: 52rem; } .fs-guide li b { font-size: 1.45rem; } .fs-guide li small { font-size: 1.1rem; } .fs-guide .fine, .fs-guide .warn { font-size: 1.1rem; } .fs-guide ol { margin: .8rem 0 .7rem; }
     .v2 .v-bgm-btn { width: 2.8rem; height: 2.8rem; } .v-bgm-btn .nt { font-size: 1.7rem; } .v-bgm-btn i { width: 2.2rem; margin-left: -1.1rem; }
     .v-pop.et-ask { width: 46rem; } .et-ask .left p { font-size: 1.45rem; } .v-pop.et-ask h3 { font-size: 1.9rem; } .et-ask .never { font-size: 1.25rem; } .et-ask .never .box { width: 2rem; height: 2rem; } .et-ask .never .box svg { width: 1.5rem; height: 1.5rem; }
     .v2 .v-notice-btn { height: 2.8rem; font-size: 1.1rem; padding: 0 1.05rem; }

@@ -18,6 +18,8 @@ import { deckCloud } from './firebase/deckData';
 import { moveGuestCoinsTo } from './core/leaderFrameStorage';
 import { getOrCreatePlayerData } from './firebase/playerData';
 import { setActiveClass } from './core/deckStorage';
+import { enterFullscreen, FULLSCREEN_MODE } from './core/fullscreen';
+import { Icon } from './ui/Icon';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
 const getAssetUrl = (path: string): string => {
@@ -620,6 +622,7 @@ function App() {
                     }}>
                         端末を横向きに回転させてください
                     </p>
+                    {FULLSCREEN_MODE === 'api' && <button type="button" className="fs-start" onClick={() => void enterFullscreen()}><Icon name="expand" />全画面ではじめる</button>}
                     <style>{`
                         @keyframes rotatePhone {
                             0%, 100% { transform: rotate(0deg); }

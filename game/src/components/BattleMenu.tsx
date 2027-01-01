@@ -4,6 +4,7 @@ import { AudioSettingRows } from '../ui/AudioSettingRows';
 import { ConfirmEndTurnRow } from '../ui/ConfirmEndTurnRow';
 import { BattleOverlay, useLeave } from '../ui/BattleOverlay';
 import { CLASS_INFO, leaderFace } from '../ui/classInfo';
+import { FullscreenRow } from '../ui/Fullscreen';
 import { Icon } from '../ui/Icon';
 
 interface Side { cls: ClassType; name: string; hp: number }
@@ -37,6 +38,7 @@ export const BattleMenu: React.FC<{
                     <h2 className="t">設定</h2>
                     <AudioSettingRows settings={audioSettings} onChange={onAudioSettingsChange} />
                     <ConfirmEndTurnRow />
+                    <FullscreenRow />
                 </div>
                 <div className="side">
                     <div className="bm-vs">

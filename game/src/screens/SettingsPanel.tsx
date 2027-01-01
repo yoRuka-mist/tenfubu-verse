@@ -2,6 +2,7 @@ import React, { useState, useSyncExternalStore } from 'react';
 import type { AudioSettings } from '../core/types';
 import { AudioSettingRows, Switch } from '../ui/AudioSettingRows';
 import { ConfirmEndTurnRow } from '../ui/ConfirmEndTurnRow';
+import { FullscreenRow } from '../ui/Fullscreen';
 import { Icon } from '../ui/Icon';
 import { SupportButton } from '../ui/SupportButton';
 import { CreditsModal } from './CreditsModal';
@@ -42,6 +43,7 @@ export const SettingsPanel: React.FC<{
                         <Switch on={timerEnabled} label="ターンのタイマー" onChange={on => onTimerEnabledChange?.(on)} />
                     </div>
                     <ConfirmEndTurnRow />
+                    <FullscreenRow />
                 </section>
                 <div className="v-setcol">
                 <section className="v-setbox v-panel v-rise" style={{ animationDelay: '.06s' }}>

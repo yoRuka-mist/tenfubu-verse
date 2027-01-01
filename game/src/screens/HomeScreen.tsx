@@ -14,6 +14,7 @@ import { CLASS_INFO, CLASS_ORDER, TITLE_BG, assetUrl, useV2Rem, leaderFace } fro
 import { activeDeckInfo, cardById, cardImage, deckSignature, summarize } from '../ui/deckUtil';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { Icon, type IconName } from '../ui/Icon';
+import { FullscreenButton } from '../ui/Fullscreen';
 import { SupportButton } from '../ui/SupportButton';
 import { Nameplate } from '../ui/Nameplate';
 import { ClickFx } from '../ui/ClickFx';
@@ -328,6 +329,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         <Nameplate name={playerLabel} cls={activeClass} banner={look?.banner} icon={look?.icon}><span className="rk">{rankName} <b>{rating}</b></span></Nameplate>
                     </button>
                     <div className="v-topright">
+                        <FullscreenButton />
                         <button type="button" className={`v-btn v-bgm-btn${audioSettings.bgmEnabled ? '' : ' mute'}`} aria-pressed={audioSettings.bgmEnabled}
                             aria-label={audioSettings.bgmEnabled ? 'BGM をオフにする' : 'BGM をオンにする'}
                             onClick={() => onAudioSettingsChange({ bgmEnabled: !audioSettings.bgmEnabled })}>

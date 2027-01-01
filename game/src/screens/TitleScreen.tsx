@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { HomeScreen, type HomeScreenProps } from './HomeScreen';
 import { playSe, preloadSe } from '../audio/se';
+import { enterFullscreen, readFullscreenPref } from '../core/fullscreen';
+import { FullscreenButton } from '../ui/Fullscreen';
 import { playVoice, TITLE_VOICE } from '../audio/voice';
 
 // Helper function to resolve asset paths with base URL for GitHub Pages deployment
@@ -59,6 +61,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ returnToHome = false, 
     // 決定: 文字はその場に残し、光が脈打って広がってから静かに消える（約 1.4 秒）
     const handleGameStart = (event: React.MouseEvent) => {
         if (titleAnimating) return;
+        if (readFullscreenPref()) void enterFullscreen(); // 前に全画面で遊んでいたら、同じにして始める
         setPressAt({ x: event.clientX, y: event.clientY });
         setTitleAnimating(true);
         const settings = homeProps.audioSettings;
@@ -92,6 +95,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ returnToHome = false, 
                     cursor: 'pointer'
                 }}
             >
+                <FullscreenButton className="fs-corner" />
                 {/* Background */}
                 <div style={{
                     position: 'absolute',
