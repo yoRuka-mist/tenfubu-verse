@@ -73,6 +73,7 @@ export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
                 heading: 'ひとりで遊ぶ',
                 items: [
                     '「ふつう」「オニ」のあじゃが、あじゃや〈ゴッド〉あじゃのために超進化を残すようになりました。',
+                    '「ふつう」「オニ」のCPUが、全体を強化する効果を、フォロワーを出した後に使いやすくなりました。',
                 ],
             },
         ],

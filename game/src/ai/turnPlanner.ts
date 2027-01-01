@@ -523,6 +523,15 @@ function leaderEffectValue(p: Player, effId: string, isSelf: boolean): number {
 /** 超進化を残すか考える時に、先に引けると見込む枚数 */
 const HOLD_DRAWS = 6;
 
+/**
+ * 超進化を残しておく「本命」。相手のフォロワーを壊すだけの物（sara など）は、相手の場が空なら空振りになるので本命に数えない
+ */
+const ENEMY_BOARD_EFFECTS = ['DESTROY', 'RANDOM_DESTROY'];
+function isSuperFinisher(c: Card | BoardCard): boolean {
+    return !!c.immuneOnSuperEvolve || !!c.superEvolveChoices ||
+        !!c.triggers?.some(t => t.trigger === 'SUPER_EVOLVE' && t.effects.some(e => !ENEMY_BOARD_EFFECTS.includes(e.type)));
+}
+
 function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false, rootTurnCount = state.turnCount): number {
     if (state.winnerId) return state.winnerId === me ? 1_000_000 : -1_000_000;
     const foeId = otherId(me);
@@ -559,9 +568,10 @@ function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false, 
     // 本命（あじゃ等）がまだ山札にあるうちは、つなぎのカードに超進化を切らない。山札の分は、この先の数ターンで引けそうな枚数だけ数える。
     // 本命に使った分は減点しない（超進化したカードは自分のターン中は倒れないので、攻撃の損得には響かない）
     if (policy.superEvolveHold) {
-        const soon = a.deck.filter(isSuperPayoff).length * Math.min(1, HOLD_DRAWS / Math.max(1, a.deck.length));
-        const spentWell = mine.filter(c => c.hasEvolved && isSuperPayoff(c) && hasPassive(c, 'IMMUNE_TO_DAMAGE_MY_TURN')).length;
-        v += policy.superEvolveHold * (Math.min(sepLeft, superPayoffs + soon) + spentWell);
+        const inHand = a.hand.filter(isSuperFinisher).length + mine.filter(c => !c.hasEvolved && isSuperFinisher(c)).length * boardWeight;
+        const soon = a.deck.filter(isSuperFinisher).length * Math.min(1, HOLD_DRAWS / Math.max(1, a.deck.length));
+        const spentWell = mine.filter(c => c.hasEvolved && isSuperFinisher(c) && hasPassive(c, 'IMMUNE_TO_DAMAGE_MY_TURN')).length;
+        v += policy.superEvolveHold * (Math.min(sepLeft, inHand + soon) + spentWell);
     }
 
     // リーダー効果
@@ -951,6 +961,88 @@ interface SearchContext {
     onPhase?: PlanOptions['onPhase'];
 }
 
+/** 場のフォロワーすべてを強化する手（ユキの進化・侍茶・〈てんむほ〉盞華の超進化など）か */
+function isTeamBuffMove(state: GameState, me: 'p1' | 'p2', action: GameAction): boolean {
+    const p = state.players[me];
+    const buffs = (card: Card | BoardCard | null | undefined, kinds: string[]): boolean =>
+        !!card?.triggers?.some(t => kinds.includes(t.trigger) && t.effects.some(e =>
+            e.type === 'BUFF_STATS' && (e.targetType === 'ALL_FOLLOWERS' || e.targetType === 'ALL_OTHER_FOLLOWERS')));
+    if (action.type === 'PLAY_CARD') return buffs(p.hand[action.payload.cardIndex], ['FANFARE']);
+    if (action.type === 'EVOLVE') return buffs(p.board[action.payload.followerIndex], action.payload.useSep ? ['EVOLVE', 'SUPER_EVOLVE'] : ['EVOLVE']);
+    return false;
+}
+
+/** 決めた手順を探索の最初の状態からなぞり直す。並べ替えで変わるカードの番号と場所は付け直す。通らない順なら null */
+function replaySteps(ctx: SearchContext, steps: PlannedStep[]): { steps: PlannedStep[]; score: number; teamBuffs: number[] } | null {
+    const idMap = new Map<string, string>();
+    const out: PlannedStep[] = [];
+    const teamBuffs: number[] = [];
+    let cur = ctx.root;
+    for (const step of steps) {
+        const action = resolvePlannedAction(cur, ctx.me, step.move, idMap);
+        if (!action) return null;
+        if (isTeamBuffMove(cur, ctx.me, action)) teamBuffs.push(out.length);
+        const next = drainEffects(gameReducer(cur, action));
+        const expectedKey = computeExpectedKey(next, ctx.me);
+        if (next.winnerId || expectedKey === computeExpectedKey(cur, ctx.me)) return null;
+        const spawned = captureSpawned(cur, next, ctx.me);
+        const link = (from: { simId: string; defId: string }[] = [], to: { simId: string; defId: string }[] = []) => {
+            const rest = [...to];
+            for (const ref of from) {
+                const i = rest.findIndex(r => r.defId === ref.defId);
+                if (i >= 0) idMap.set(ref.simId, rest.splice(i, 1)[0].simId);
+            }
+        };
+        const m = step.move;
+        const ids = (x: { targetId?: string; targetIds?: string[] }) => ({ targetId: mapId(idMap, x.targetId), targetIds: x.targetIds?.map(id => mapId(idMap, id)!) });
+        let move: PlannedAction = m;
+        if (m.type === 'PLAY_CARD' && action.type === 'PLAY_CARD') {
+            move = { ...m, ...ids(m), cardIndex: action.payload.cardIndex, instanceId: mapId(idMap, m.instanceId)! };
+        } else if (m.type === 'EVOLVE' && action.type === 'EVOLVE') {
+            move = { ...m, ...ids(m), followerIndex: action.payload.followerIndex, followerInstanceId: mapId(idMap, m.followerInstanceId)! };
+        } else if (m.type === 'ATTACK' && action.type === 'ATTACK') {
+            move = { ...m, attackerIndex: action.payload.attackerIndex, attackerInstanceId: mapId(idMap, m.attackerInstanceId)!, targetIndex: action.payload.targetIndex, targetInstanceId: mapId(idMap, m.targetInstanceId) };
+        }
+        link(step.spawnedSelfBoard, spawned.spawnedSelfBoard);
+        link(step.spawnedFoeBoard, spawned.spawnedFoeBoard);
+        link(step.spawnedSelfHand, spawned.spawnedSelfHand);
+        out.push({ move, expectedKey, score: evaluateState(next, ctx.me, false, ctx.root.turnCount), ...spawned });
+        cur = next;
+    }
+    return { steps: out, score: evaluateEndOfTurn(cur, ctx.me, ctx.root.turnCount), teamBuffs };
+}
+
+/** 並べ替えを採る最小の得（フォロワー 1 体への +1/+1 がおよそ 1.9 点） */
+const REORDER_MIN_GAIN = 0.9;
+
+/**
+ * 全体強化の後に出すつもりのカードを、強化の前に出した方が良ければ入れ替える。
+ * 探索は途中の点が高い形だけを残すので、「先に全部出してから強化」が途中で落ちることがある
+ */
+function summonBeforeTeamBuff(ctx: SearchContext, steps: PlannedStep[]): PlannedStep[] {
+    if (steps.length < 2) return steps;
+    let best = replaySteps(ctx, steps);
+    if (!best || best.teamBuffs.length === 0) return steps;
+    let changed = false;
+    for (let pass = 0; pass < 4; pass++) {
+        let better: ReturnType<typeof replaySteps> = null;
+        for (const buffAt of best.teamBuffs) {
+            for (let i = buffAt + 1; i < best.steps.length; i++) {
+                if (best.steps[i].move.type !== 'PLAY_CARD') continue;
+                // エクストラ PP とセットの手は、セットのまま動かす
+                const from = i - 1 > buffAt && best.steps[i - 1].move.type === 'TOGGLE_EXTRA_PP' ? i - 1 : i;
+                const order = [...best.steps.slice(0, buffAt), ...best.steps.slice(from, i + 1), ...best.steps.slice(buffAt, from), ...best.steps.slice(i + 1)];
+                const r = replaySteps(ctx, order);
+                if (r && r.score > (better ?? best).score + (better ? 0 : REORDER_MIN_GAIN)) better = r;
+            }
+        }
+        if (!better) break;
+        best = better;
+        changed = true;
+    }
+    return changed ? best.steps : steps;
+}
+
 function buildFinalResult(ctx: SearchContext): PlanResult {
     let winner: BeamNode;
     let winnerScore: number;
@@ -976,7 +1068,7 @@ function buildFinalResult(ctx: SearchContext): PlanResult {
     }
 
     return {
-        steps: winner.steps,
+        steps: winner.state.winnerId ? winner.steps : summonBeforeTeamBuff(ctx, winner.steps),
         bestScore: winnerScore,
         nodesExpanded: ctx.nodesExpanded,
         elapsedMs: ctx.now() - ctx.startedAt,

@@ -971,6 +971,15 @@ try {
         const supers = (s, diff) => planCpuTurn(s, { difficulty: diff, seed: 77 }).steps.filter(x => x.move.type === 'EVOLVE' && x.move.useSep);
         for (const diff of ['NORMAL', 'HARD']) {
             assert.equal(supers(make(['c_azya', 'c_god_aja', 'c_tsubumaru', 'c_mono']), diff).length, 0, `${diff}: 本命が山札にあるのに、なゆたに超進化を切った`);
+            // 相手の場が空の時に、sara（超進化時：相手のフォロワー 1 体を破壊）へ切らない
+            {
+                const s = make(['c_azya', 'c_god_aja', 'c_tsubumaru', 'c_mono']);
+                s.players.p1.hand = ['c_y', 'c_mono', 'c_amandava', 'c_urara', 'c_tsubumaru', 'c_yuri'].map(id => hand(id));
+                s.players.p1.board = [unit('c_valkyrie', { canAttack: false, hasEvolved: true }), unit('c_sara', { canAttack: false })];
+                s.players.p2.hp = 12;
+                s.players.p2.board = [];
+                assert.equal(supers(s, diff).length, 0, `${diff}: 相手の場が空なのに、sara に超進化を切った`);
+            }
             // 本命がもう無いなら、しまい込まずに使う
             assert.ok(supers(make(['c_tsubumaru', 'c_mono']), diff).length > 0, `${diff}: 本命が無いのに超進化を使わない`);
             // 本命が場に出たら使う
@@ -978,6 +987,45 @@ try {
             s.turnCount = 8;
             s.players.p1.board = [unit('c_azya', { canAttack: false })];
             assert.equal(supers(s, diff)[0]?.move.followerDefId, 'c_azya', `${diff}: あじゃに超進化を使わない`);
+        }
+    }
+
+    // 全体強化（侍茶・ユキの進化）は、出せるフォロワーを出した後に使う
+    for (const diff of ['NORMAL', 'HARD']) for (let seed = 1; seed <= 20; seed++) {
+        const tea = setup('SENKA', 'AJA', false);
+        tea.turnCount = 6;
+        Object.assign(tea.players.p1, { pp: 4, maxPp: 6, sep: 0, evolutionsUsed: 2, canEvolveThisTurn: false });
+        tea.players.p1.extraPpUsedEarly = tea.players.p1.extraPpUsedLate = true;
+        tea.players.p1.hand = [hand('s_samurai_tea'), hand('c_shieko')];
+        tea.players.p1.deck = Array.from({ length: 20 }, () => hand('c_senka_knuckler'));
+        tea.players.p1.board = [unit('c_tsubumaru', { canAttack: false })];
+        const a = planCpuTurn(tea, { difficulty: diff, seed }).steps.filter(x => x.move.type === 'PLAY_CARD').map(x => x.move.defId);
+        if (a.includes('s_samurai_tea') && a.includes('c_shieko')) assert.ok(a.indexOf('c_shieko') < a.indexOf('s_samurai_tea'), `${diff}/${seed}: 侍茶を先に使ってからフォロワーを出した`);
+
+    }
+    // ユキの超進化（自分のフォロワーすべてを+1/+1）は、しゑこを出してから
+    {
+        const scene = (turn, pp, handIds, other, otherReady) => {
+            const s = setup('SENKA', 'AJA', false);
+            s.turnCount = turn;
+            Object.assign(s.players.p1, { pp, maxPp: turn, hp: 15, sep: 2, evolutionsUsed: 0, canEvolveThisTurn: true, extraPpUsedEarly: true, extraPpUsedLate: true });
+            s.players.p1.hand = handIds.map(id => hand(id));
+            s.players.p1.deck = Array.from({ length: 20 }, () => hand('c_senka_knuckler'));
+            s.players.p1.board = [unit('c_yuki', { canAttack: false }), unit(other, { canAttack: otherReady })];
+            s.players.p2.hp = 14;
+            s.players.p2.board = [];
+            return s;
+        };
+        const order = (s, diff) => planCpuTurn(s, { difficulty: diff, seed: 7, timeBudgetMs: 5000 }).steps.map(x => x.move);
+        for (const [diff, s] of [
+            ['NORMAL', scene(7, 2, ['c_nayuta', 's_crazy_knucklers', 'c_shieko'], 'c_shieko', true)],
+            ['NORMAL', scene(8, 6, ['c_mono', 'c_alice', 'c_shieko'], 'c_tsubumaru', false)],
+            ['HARD', scene(8, 6, ['c_mono', 'c_alice', 'c_shieko'], 'c_tsubumaru', false)],
+        ]) {
+            const m = order(s, diff);
+            const evo = m.findIndex(x => x.type === 'EVOLVE' && x.followerDefId === 'c_yuki'), play = m.findIndex(x => x.type === 'PLAY_CARD' && x.defId === 'c_shieko');
+            assert.ok(evo >= 0 && play >= 0, `${diff}: ユキの超進化としゑこの両方を使う場面のはず`);
+            assert.ok(play < evo, `${diff}: しゑこを出す前にユキを超進化した`);
         }
     }
 
