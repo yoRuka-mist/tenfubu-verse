@@ -3492,12 +3492,18 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // 登場・降臨の演出が終わってから、場の表示に本物が映るまでの間だけ、同じ場所に見せておくカード（hold = 本物が映った後も残す時間）
     const [landedCard, setLandedCard] = React.useState<{ card: any; own: boolean; x: number; y: number; hold?: number } | null>(null);
+    const landedAt = React.useRef<{ of: typeof landedCard; at: number }>({ of: null, at: 0 });
     useEffect(() => {
         if (!landedCard) return;
+        // 消す時刻は置いた時に決まる（攻撃などで盤面が変わっても延ばさない。延ばすと、動いたカードの下に残る）
+        if (landedAt.current.of !== landedCard) landedAt.current = { of: landedCard, at: performance.now() };
         const shown = [...visualPlayerBoard, ...visualOpponentBoard].some(c => c?.instanceId === landedCard.card.instanceId);
-        const timer = setTimeout(() => setLandedCard(null), landedCard.hold ?? (shown ? 50 : 700));
+        const left = (landedCard.hold ?? 700) - (performance.now() - landedAt.current.at);
+        const timer = setTimeout(() => setLandedCard(null), Math.max(0, landedCard.hold === undefined && shown ? Math.min(50, left) : left));
         return () => clearTimeout(timer);
     }, [landedCard, visualPlayerBoard, visualOpponentBoard]);
+    // 本物がつかまれた・動き出した時は、すぐ消す
+    const dropLanded = (instanceId?: string) => setLandedCard(prev => prev && prev.card.instanceId === instanceId ? null : prev);
     // 切り札の登場演出（場に出るカードだけ）
     const entrance = playingCardAnim?.finalX !== undefined ? entranceOf(playingCardAnim.card) : undefined;
     const entering = entrance ? playingCardAnim : landedCard;
@@ -3533,6 +3539,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         offsetY: number;
         useSep?: boolean; // SEP (Super Evolve Point) flag
     } | null>(null);
+
+    const heldId = dragState?.sourceInstanceId;
+    useEffect(() => { if (heldId) dropLanded(heldId); }, [heldId]);
 
     const [hoveredTarget, setHoveredTarget] = React.useState<{
         type: 'LEADER' | 'FOLLOWER';
@@ -5358,6 +5367,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             return { slot, body: slot?.querySelector<HTMLElement>('[data-fx-body]') ?? null };
         };
         const attacker = find(mine, attack.attackerInstanceId);
+        dropLanded(attack.attackerInstanceId);
         const target = attack.targetIsLeader
             ? { slot: (mine ? opponentLeaderRef : playerLeaderRef).current, body: null }
             : find(!mine, attack.targetInstanceId);

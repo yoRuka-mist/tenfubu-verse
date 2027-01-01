@@ -54,6 +54,7 @@ export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
                 heading: '不具合の修正',
                 items: [
                     'CPU が、超進化の演出が終わる前に攻撃を始めることがあるのを修正。',
+                    '「〈ゴッド〉あじゃ」などが超進化した後、すぐに攻撃すると、カードが二重に見えることがあるのを修正。',
                 ],
             },
         ],
