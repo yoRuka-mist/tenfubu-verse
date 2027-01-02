@@ -1,0 +1,7 @@
+Use your built-in image generation tool to create exactly ONE image using the attached image(s) as reference.
+
+Edit the attached finished illustration. Change ONLY the part described below and keep absolutely everything else identical: same face, hair, outfit, animals, background, framing, colours and light.
+The part: her raised RIGHT hand that holds the small hamster at the left. Its fingers overlap so they cannot be counted and the wrist is bent too sharply. Redraw this hand, palm up like a shallow cup, the hamster sitting in the palm at the same place and size, the wrist bending gently and naturally into the frilled cuff. The hand is relaxed: four slender fingers of natural, equal proportions fan out slightly toward the left so each one is visible and countable, little finger nearest to the viewer, thumb on the far side just visible behind the hamster's back.
+Line art, skin tone and soft shading match the rest. No text, no grain, no noise. Square 1:1, same framing.
+
+After generating, copy the ORIGINAL generated image file byte-for-byte (do not resize, crop, recolor or edit it in any way) to a1t2.attempt1.51232.png and print its pixel size. Use ONLY the exact file path returned by your own image generation call in this session; never search for, pick or copy any other image file (other sessions may be generating images at the same time). Do not create or modify any other files.

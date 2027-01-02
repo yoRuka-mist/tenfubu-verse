@@ -1,0 +1,7 @@
+Use your built-in image generation tool to create exactly ONE image using the attached image(s) as reference.
+
+Edit the attached finished illustration. Change ONLY the part described below and keep absolutely everything else identical: same face, hair, outfit, animals, background, framing, colours and light.
+The part: the thin dark ribbon band with a small bow around her thigh. Now it is on the leg at the RIGHT of the picture. Remove it from that leg completely (plain mauve tights there), and put the same thin band with a small bow on the OTHER thigh, the leg at the LEFT of the picture, just below the skirt frill, bow on its outer left side. Do not change the skirt length, the legs or the boots.
+Line art, skin tone and soft shading match the rest. No text, no grain, no noise. Square 1:1, same framing.
+
+After generating, copy the ORIGINAL generated image file byte-for-byte (do not resize, crop, recolor or edit it in any way) to a2t1.attempt1.51232.png and print its pixel size. Use ONLY the exact file path returned by your own image generation call in this session; never search for, pick or copy any other image file (other sessions may be generating images at the same time). Do not create or modify any other files.
