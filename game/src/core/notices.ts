@@ -54,6 +54,7 @@ export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
                 heading: '見た目',
                 items: [
                     'つぶまる紺：場に出た時の演出を、つぶまる（人の姿）と同じにしました。',
+                    '継承される力：イラストを新しくしました。',
                 ],
             },
             {
