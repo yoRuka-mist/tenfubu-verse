@@ -22,6 +22,7 @@ export const ENTRANCES: Readonly<Record<string, EntranceTheme>> = {
     c_god_aja: 'GOD_AJA',
     c_yoruka: 'YORUKA',
     c_tsubumaru_human: 'TSUBUMARU',
+    c_tsubumaru_ao: 'TSUBUMARU',
     c_soushippu: 'SOUSHIPPU',
     c_masasan: 'MASASAN',
     c_yuri_nt: 'YURI_NT',

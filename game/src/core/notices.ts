@@ -35,6 +35,28 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2027-01-02-entrance-v2-35',
+        date: '2027/01/02',
+        category: 'PATCH',
+        version: 'Ver 2.35',
+        title: '「つぶまる紺」の登場演出、カードを出した時の音の修正',
+        summary: '「つぶまる紺」が場に出た時の演出を追加しました。相手を選んで出すカードで、場に出た時の音が鳴らない不具合も直しています。',
+        sections: [
+            {
+                heading: '見た目',
+                items: [
+                    'つぶまる紺：場に出た時の演出を、つぶまる（人の姿）と同じにしました。',
+                ],
+            },
+            {
+                heading: '不具合の修正',
+                items: [
+                    '対象を選んで出すフォロワーで、カードを出した音と、場に着いた時の音が鳴らないのを直しました。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2027-01-02-tsubumaru-v2-34',
         date: '2027/01/02',
         category: 'FEATURE',

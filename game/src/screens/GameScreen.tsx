@@ -9645,8 +9645,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
             // Create onComplete handler that captures necessary values
             const onComplete = () => {
-                const isSpell = animCard.type === 'SPELL';
-                if (!isSpell && !entranceOf(animCard)) triggerShake();
+                if (animCard.type !== 'SPELL') landImpact(animCard);
                 dispatchAndSend({
                     type: 'PLAY_CARD',
                     playerId: currentPlayerId,
@@ -9710,6 +9709,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             }
             if (spectatorHub) spectatorHub.fx({ kind: 'play', pid: currentPlayerId, card: animCard, targetBoardIndex });
 
+            playSE('card.mp3', 0.5); // 対象を選ばないカード（handlePlayCard）と同じ音
             setPlayingCardAnim({
                 card: animCard,
                 sourceIndex: targetingState.sourceIndex ?? -1, // Index of card being played
