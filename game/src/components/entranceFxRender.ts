@@ -5,7 +5,7 @@
 
 import { SHARD_ATTRS, SHARD_FS, SHARD_STRIDE, SHARD_VS, buildShards } from './crestShards.ts';
 
-export type EntranceTheme = 'SENKA' | 'AJA' | 'GOD_AJA' | 'YORUKA' | 'TSUBUMARU' | 'SOUSHIPPU' | 'MASASAN' | 'YURI_NT';
+export type EntranceTheme = 'SENKA' | 'AJA' | 'GOD_AJA' | 'YORUKA' | 'TSUBUMARU' | 'SOUSHIPPU' | 'MASASAN' | 'YURI_NT' | 'RUIYU';
 
 /**
  * DESCENT = 〈ゴッド〉あじゃの超進化の降臨（DescentFx.tsx）, SHADOW_SEA = yoRuka の超進化。影の海から上がってくる（ShadowSeaFx.tsx）,
@@ -25,6 +25,7 @@ export const ENTRANCES: Readonly<Record<string, EntranceTheme>> = {
     c_soushippu: 'SOUSHIPPU',
     c_masasan: 'MASASAN',
     c_yuri_nt: 'YURI_NT',
+    c_ruiyu: 'RUIYU',
 };
 export const entranceOf = (card: { id: string; defId?: string } | null | undefined): EntranceTheme | undefined =>
     card ? ENTRANCES[card.defId ?? card.id] : undefined;
@@ -37,6 +38,9 @@ export const DESCENT_LAND_MS = 2500;
 /** まささん: モアイが落ち始める時刻と、盤面に突き刺さる時刻（爆発は ENTRANCE_TIME の burst） */
 export const MOAI_FALL_MS = 1000;
 export const MOAI_LAND_MS = 1420;
+/** ルイ・ユー: 狐火が 1 つずつ灯る時刻と、刻印が浮き上がり始める時刻（大きな狐火は burst、弾けるのは clear） */
+export const FOX_LIT_MS = [700, 890, 1080] as const;
+export const FOX_SEAL_MS = 1180;
 /** 影の海（盤面を真上から見た水面）: 海が広がり始める時刻、水の下に姿が見え始める時刻、水面を割ってから盤面に落ち着くまでの長さ */
 export const SEA_FLOOD_MS = 250;
 export const SEA_SHOW_MS = 950;
@@ -62,6 +66,7 @@ export const ENTRANCE_TIME: Readonly<Record<ScreenFxTheme, { burst: number; show
     SOUSHIPPU: { burst: 1450, show: 1460, clear: 1600, end: 2400 },
     MASASAN: { burst: 1680, show: 1780, clear: 2200, end: 2950 },
     YURI_NT: { burst: 1120, show: 1350, clear: 2060, end: 2750 },
+    RUIYU: { burst: 1760, show: 2050, clear: 2360, end: 3000 },
     DESCENT: { burst: 3150, show: 0, clear: 3250, end: 3850 },
     SHADOW_SEA: { burst: 1450, show: 1450, clear: 2550, end: 3200 },
     DARK_CUT: { burst: 380, show: 0, clear: 760, end: 1300 },
@@ -69,7 +74,7 @@ export const ENTRANCE_TIME: Readonly<Record<ScreenFxTheme, { burst: number; show
 };
 
 /** 揺れの強さ（1〜3）。つぶまると神は静かに着く */
-export const ENTRANCE_SHAKE: Readonly<Record<EntranceTheme, 0 | 1 | 2 | 3>> = { SENKA: 3, AJA: 2, GOD_AJA: 1, YORUKA: 2, TSUBUMARU: 0, SOUSHIPPU: 2, MASASAN: 3, YURI_NT: 1 };
+export const ENTRANCE_SHAKE: Readonly<Record<EntranceTheme, 0 | 1 | 2 | 3>> = { SENKA: 3, AJA: 2, GOD_AJA: 1, YORUKA: 2, TSUBUMARU: 0, SOUSHIPPU: 2, MASASAN: 3, YURI_NT: 1, RUIYU: 2 };
 export const entranceSe = (theme: EntranceTheme): string => `entrance_${theme.toLowerCase()}`;
 
 const HEAD = `
@@ -368,6 +373,88 @@ void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float
       float sp = 0.0, gl = 0.0; for (int i = 0; i < 4; i++) { float m = float(i); vec2 q = drops(d, fract(th + m * 0.137), g - 0.02 * m, 15.0 + 7.0 * m, 5.2 - 0.8 * m, 2.0 + 3.0 * m); sp = max(sp, q.x); gl = max(gl, q.x * q.y); }
       tint = mix(tint, mix(W1, W2, 0.6), sp); dark = max(dark, sp * 0.92); col += W3 * gl * 0.9;
       float o = box(p, CARD, 0.05); col += mix(W2, W3, smoothstep(2.4, 0.3, d)) * exp(-g * 15.0) * 1.5 * smoothstep(4.0, 0.0, d) + W2 * exp(-max(o, 0.0) * 8.0) * exp(-g * 3.2) * 1.0 * outside(p, g);
+    }
+  }
+}`,
+    // ルイ・ユー: 夜の盤面に狐火が 3 つ、三つ巴に灯る。狐の刻印が手前へ浮き上がり、3 つが吸い込まれて大きな狐火になり、弾けるとカードがある
+    RUIYU: `
+uniform sampler2D uSeal;   // 狐の刻印。R くっきり G 少しぼかし B 大きくぼかし
+const vec3 F0 = vec3(0.012, 0.030, 0.20), F1 = vec3(0.03, 0.24, 0.92), F2 = vec3(0.22, 0.78, 1.0), F3 = vec3(0.93, 1.0, 1.0);
+vec3 foxCol(float h) { vec3 c = mix(F0, F1, smoothstep(0.02, 0.34, h)); c = mix(c, F2, smoothstep(0.34, 0.62, h)); return mix(c, F3, smoothstep(0.66, 0.90, h)); }
+float lit(int i) { return i == 0 ? ${(FOX_LIT_MS[0] / 1000).toFixed(3)} : i == 1 ? ${(FOX_LIT_MS[1] / 1000).toFixed(3)} : ${(FOX_LIT_MS[2] / 1000).toFixed(3)}; }
+// 狐火 1 つ。q は頭の半径を 1 とした座標で、尾は +y へ伸びる。返すのは熱さ（0 = 外）
+float fox(vec2 q, float len, float sd) {
+  float k = clamp(q.y / len, 0.0, 1.0), t = uT * 1.15 + sd;
+  float n = fbm(vec2(q.x * 0.9 + sd, q.y * 0.85 - t * 4.2)) - 0.5, n2 = noise(vec2(q.x * 2.6 - sd, q.y * 2.0 - t * 8.0)) - 0.5;
+  float x = q.x + (n * 2.0 + 0.34 * sin(q.y * 1.5 - t * 7.0)) * k + n2 * 0.55 * k;
+  float w = q.y < 0.0 ? sqrt(max(1.0 - q.y * q.y, 0.0)) : pow(1.0 - k, 0.85) * (1.0 + 0.30 * sin(k * 3.1416));
+  float f = q.y < -0.6 ? length(vec2(x, q.y)) - 1.0 : (abs(x) - w) * (q.y > 0.0 ? 1.0 : 0.9);
+  f = max(f, length(vec2(x, min(q.y, 0.0))) - 1.35); f += (n * 0.5 + n2 * 0.25) * (0.35 + k);
+  return smoothstep(0.16, -0.95, f) * (1.0 - 0.45 * k);
+}
+void paint(vec2 s, vec2 p, float u, inout vec3 col, inout vec3 tint, inout float dark) {
+  float e = fieldEnv(), d = length(p), th = ang(p), g = uT - CLR, suck = smoothstep(B - 0.30, B + 0.02, uT); suck *= suck;
+  float S0 = ${(FOX_SEAL_MS / 1000).toFixed(3)}, up = clamp((uT - S0) / 0.34, 0.0, 1.0); up = 1.0 - pow(1.0 - up, 3.0);
+  // 3 つの狐火の場所（ゆっくり回り、山場の前に渦を巻いて真ん中へ）
+  float R = mix(1.30, 0.0, suck), turn = 0.16 * (uT - lit(0)) + 2.4 * suck;
+  if (uFront < 0.5) {
+    float fog = fbm(s * 2.4 + vec2(uT * 0.16, -uT * 0.10)), fog2 = fbm(s * 4.2 - vec2(uT * 0.24, uT * 0.05) + 4.0);
+    tint = mix(vec3(0.006, 0.010, 0.050), vec3(0.030, 0.050, 0.17), smoothstep(0.35, 0.75, fog)); dark = 0.84 * e;
+    col += vec3(0.04, 0.11, 0.32) * smoothstep(0.48, 0.85, fog2) * smoothstep(5.0, 0.8, d) * 0.9 * e;
+    // 狐火が盤面を照らす
+    for (int i = 0; i < 3; i++) { float k = uT - lit(i); if (k > 0.0) {
+      float a = TAU * (float(i) / 3.0 + 0.25) - turn; vec2 c = R * vec2(cos(a), sin(a)), q = p - c; float fl = 0.85 + 0.15 * noise(vec2(uT * 13.0, float(i) * 9.0));
+      col += F1 * (0.55 * exp(-dot(q, q) * 1.5) + 0.9 * exp(-k * 9.0) * exp(-dot(q, q) * 0.7)) * fl * (1.0 - suck);
+      float rr = 0.25 + 1.1 * (1.0 - exp(-k * 7.0)); col += F2 * smoothstep(0.07, 0.0, abs(length(q) - rr)) * exp(-k * 7.0) * 0.8; } }
+    // 刻印: 小さく暗い所から、線が燃えながら一周つながり、手前へ浮き上がる（下に影が残る）
+    if (uT > S0) {
+      float beat = exp(-max(uT - S0 - 0.30, 0.0) * 7.0) * step(S0 + 0.30, uT), sz = 1.16 * (0.70 + 0.30 * up + 0.05 * beat) * (1.0 - 0.16 * suck) * (1.0 + 0.55 * (1.0 - exp(-max(u, 0.0) * 7.0)) * step(0.0, u));
+      float spin = 0.30 * (1.0 - up) - 0.9 * suck * suck, gone = smoothstep(0.0, 0.34, u);
+      vec2 q = rot(spin) * p / sz; vec3 m = abs(q.x) < 1.0 && abs(q.y) < 1.0 ? texture2D(uSeal, q * 0.5 + 0.5).rgb * smoothstep(1.0, 0.965, length(q)) : vec3(0.0);
+      float sweep = fract(3.0 * (0.75 - turn / TAU - th) + 0.85 * (1.0 - length(q)) + 0.10 * (fbm(p * 5.0) - 0.5)), head = up * 1.45, on = smoothstep(head, head - 0.26, sweep) * mix(smoothstep(0.0, 0.22, sweep), 1.0, smoothstep(0.55, 0.95, up)), hot = on * smoothstep(head - 0.42, head - 0.06, sweep) * (1.0 - up);   // 3 つの狐火から、それぞれ線が走る
+      vec2 qs = (p - vec2(0.05, -0.09) * up) / sz; float sh = abs(qs.x) < 1.0 && abs(qs.y) < 1.0 ? texture2D(uSeal, qs * 0.5 + 0.5).g * on * up : 0.0;
+      dark = mix(dark, 0.97, sh * 0.5 * (1.0 - gone)); tint *= 1.0 - 0.8 * sh;
+      float eat = smoothstep(gone * 1.25 - 0.18, gone * 1.25, fbm(q * 5.0 + 3.0)), pw = (0.95 + 0.9 * beat + 1.3 * suck) * (1.0 - gone) * eat;
+      float run = 0.72 + 0.28 * sin(length(q) * 9.0 - uT * 9.0);
+      col += (mix(F1, F2, 0.45 + 0.55 * run) * m.r * 1.15 + F3 * m.r * (0.28 + 1.6 * hot + 0.5 * beat) + F1 * (m.g * 0.35 + m.b * 0.75)) * on * pw;
+      col += F1 * (smoothstep(1.25, 0.0, length(q)) * 0.22 + 0.55 * exp(-abs(length(q) - 0.96) * 9.0)) * up * (1.0 - gone);
+    }
+    if (u > 0.0) col += F2 * (shock(d, u, 0.6, 2.6, 4.2) * 1.1 + shock(d, u - 0.10, 0.4, 1.8, 4.2) * 0.5) + F1 * exp(-d * 0.9) * (0.65 * exp(-u * 1.2) + 0.5 * exp(-u * 10.0)) * (1.0 - smoothstep(0.0, 0.4, g));
+    if (g > 0.0) col += F2 * (shock(d, g, 0.6, 3.4, 4.0) * 0.8 + shock(d, g - 0.08, 0.5, 2.5, 4.0) * 0.35) + F1 * exp(-d * 1.1) * exp(-g * 5.0) * 1.2;
+  } else {
+    // ボッ・ボッ・ボッ
+    for (int i = 0; i < 3; i++) { float k = uT - lit(i); if (k > 0.0 && uT < B + 0.05) {
+      float fi = float(i), a = TAU * (fi / 3.0 + 0.25) - turn; vec2 c = R * vec2(cos(a), sin(a)), o = vec2(cos(a), sin(a)), tl = normalize(o * 0.72 + vec2(-o.y, o.x) * (0.70 + 1.6 * suck));
+      float pop = 1.0 - exp(-k * 24.0), sz = 0.27 * pop * (1.0 + 0.95 * exp(-k * 8.0) * sin(min(k * 26.0, 3.1416))) * (1.0 - 0.45 * suck);
+      vec2 q = p - c; q = vec2(dot(q, vec2(tl.y, -tl.x)), dot(q, tl)) / max(sz, 0.001); q.x += 0.055 * q.y * abs(q.y);   // 尾は外へ流れながら曲がる
+      float h = fox(q, 3.7 + 1.2 * exp(-k * 6.0), fi * 5.3), al = smoothstep(0.02, 0.12, h); h = min(h * 1.25 + 0.55 * exp(-k * 13.0) * al, 1.0);
+      float core = smoothstep(1.0, 0.15, length(q + vec2(0.0, -0.15))); h = clamp(h * (0.72 + 0.42 * core), 0.0, 1.0);
+      tint = mix(tint, foxCol(h), al); dark = max(dark, al); col += F2 * smoothstep(0.55, 0.95, h) * 0.25 + F1 * exp(-length(q - vec2(0.0, 0.8)) * 0.85) * 0.50 * (1.0 - al) * pop + F3 * exp(-k * 20.0) * exp(-dot(q, q) * 0.35) * 0.9;
+    } }
+    // 大きな狐火: 手前へ燃え上がる炎を真上から見る。舌は外へ流れ、3 本の腕が巻く
+    if (u > -0.06) {
+      float rise = 1.0 - exp(-max(u + 0.06, 0.0) * 11.0), over = 1.0 + 0.24 * exp(-max(u, 0.0) * 6.0) * sin(min(max(u, 0.0) * 16.0, 3.1416)), pinch = smoothstep(CLR - 0.17, CLR - 0.01, uT);
+      float Rb = 1.42 * rise * over * (1.0 + 0.05 * sin(uT * 17.0)) * (1.0 - 0.24 * pinch), lg = log(d + 0.16), tw = th + 0.13 * lg + 0.05 * uT;
+      float a1 = ringFbm(vec2(tw * 9.0, lg * 1.5 - uT * 3.4), 9.0), a2 = ringFbm(vec2(tw * 22.0 + a1 * 1.6, lg * 3.0 - uT * 5.6), 22.0), arm = 0.5 + 0.5 * cos(TAU * (th * 3.0 + 0.42 * lg * 3.0 - uT * 1.05));
+      float tip = 0.62 + 0.50 * smoothstep(0.30, 0.75, a1) + 0.34 * arm * arm + 0.26 * (a2 - 0.5), f = d / max(Rb, 0.001) / tip;
+      float body = smoothstep(1.0, 0.93, f);
+      if (g < 0.0) {
+        float vein = 1.0 - abs(2.0 * a2 - 1.0) * 2.2, h = clamp((1.0 - f) * 0.85 + 0.30 * smoothstep(0.35, 0.75, a1) + 0.30 * max(vein, 0.0) + 0.18 * arm - 0.12, 0.0, 1.0);
+        h = mix(h, floor(h * 5.0 + 0.5) / 5.0, 0.55); h = min(h + 0.9 * exp(-max(u, 0.0) * 13.0) + 0.45 * pinch * smoothstep(1.0, 0.2, f), 1.0);
+        h = max(h, smoothstep(0.62, 0.20, f) * 0.72);
+        tint = mix(tint, foxCol(h), body); dark = max(dark, body); col += F2 * smoothstep(0.6, 1.0, h) * body * 0.16 + F1 * exp(-max(d - Rb * tip, 0.0) * 3.2) * (1.0 - body) * 0.65 * rise;
+      } else {
+        // 弾ける: 炎がちぎれて外へ。真ん中から晴れてカードが出る
+        float go = 1.0 - exp(-g * 5.4), rr = 1.15 + 2.7 * go, hole = 0.20 + 3.3 * (1.0 - exp(-g * 5.6)), lim = mix(0.30, 0.74, smoothstep(0.0, 0.50, g));
+        vec2 nq = vec2(tw * 11.0, lg * 2.4 - g * 2.6); float b1 = ringFbm(nq, 11.0), b2 = ringFbm(vec2(tw * 27.0 + b1 * 2.0, lg * 5.0 - g * 4.0), 27.0), tear = b1 * 0.66 + b2 * 0.34;
+        float edge = rr * (0.50 + 0.85 * b1), zone = smoothstep(edge + 0.02, edge - 0.10, d) * smoothstep(hole - 0.10, hole + 0.10, d + 1.1 * (b2 - 0.5)), sheet = zone * smoothstep(lim, lim + 0.035, tear);
+        sheet = max(sheet, body * (1.0 - smoothstep(0.0, 0.045, g))); sheet *= 1.0 - smoothstep(0.36, 0.58, g);
+        float h = clamp(0.10 + 2.4 * (tear - lim) + 0.5 * exp(-g * 20.0), 0.0, 1.0); h = mix(h, floor(h * 5.0 + 0.5) / 5.0, 0.55); tint = foxCol(h); dark = sheet; col += F2 * sheet * smoothstep(0.6, 1.0, h) * 0.12;
+        float sp = 0.0, gl = 0.0; for (int i = 0; i < 4; i++) { float m = float(i); vec2 q = drops(d, fract(th + m * 0.137), g - 0.02 * m, 13.0 + 6.0 * m, 4.6 - 0.7 * m, 2.0 + 3.0 * m); sp = max(sp, q.x); gl = max(gl, q.x * q.y); }
+        col += mix(F1, F2, 0.55) * sp * 0.95 + F3 * gl * 0.8;
+        col += F3 * exp(-g * 30.0) * 1.3 * smoothstep(1.9, 0.0, d);
+        float o = box(p, CARD, 0.05); col += mix(F1, F2, 0.5) * exp(-max(o, 0.0) * 9.0) * exp(-g * 3.0) * 1.1 * outside(p, g);
+      }
     }
   }
 }`,
@@ -762,6 +849,7 @@ const LOOK: Record<ScreenFxTheme, Look> = {
     SOUSHIPPU: { shapes: [0, 0, 5], sizes: [0.045, 0.050, 0.17], c1: [0.55, 0.88, 1.0], c2: [0.16, 0.58, 1.0], wind: [2.4, -0.15], fall: 0.25 },
     MASASAN: { shapes: [0, 0, 5], sizes: [0.050, 0.055, 0.20], c1: [0.34, 0.25, 0.21], c2: [1.0, 0.45, 0.10], wind: [0.07, 0.10], fall: 0 },
     YURI_NT: { shapes: [4, 0, 5], sizes: [0.075, 0.050, 0.13], c1: [0.30, 0.78, 1.0], c2: [0.85, 1.0, 1.0], wind: [0.06, 0.22], fall: 0.25 },
+    RUIYU: { shapes: [2, 0, 0], sizes: [0.17, 0.055, 0.060], c1: [0.38, 0.66, 1.0], c2: [0.94, 0.82, 1.0], wind: [0.10, -0.08], fall: 0 },
     DESCENT: { shapes: [3, 0, 0], sizes: [0.27, 0.060, 0.055], c1: [1.0, 0.98, 0.92], c2: [1.0, 0.86, 0.56], wind: [0.05, -0.05], fall: 0.1 },
     SHADOW_SEA: { shapes: [6, 6, 6], sizes: [0.050, 0.075, 0.11], c1: [0.02, 0.012, 0.035], c2: [0.30, 0.23, 0.44], wind: [-0.07, 0.04], fall: 0 },
     DARK_CUT: { shapes: [6, 6, 6], sizes: [0.05, 0.10, 0.10], c1: [0.02, 0.012, 0.03], c2: [0.22, 0.12, 0.38], wind: [-0.5, 0.05], fall: 0.35 },
@@ -911,6 +999,7 @@ const FX_ART: Partial<Record<ScreenFxTheme, { file: string; uniform: string; als
     MASASAN: { file: MOAI_ART.blast, uniform: 'uBlast', also: [MOAI_ART.moai, MOAI_ART.shards] },
     SENKA: { file: 'fx/crest.webp', uniform: 'uCrest', also: [] },
     AJA: { file: 'fx/crest.webp', uniform: 'uCrest', also: [] },
+    RUIYU: { file: 'fx/fox_seal.webp', uniform: 'uSeal', also: [] },
 };
 const artUrl = (file: string) => import.meta.env.BASE_URL + file;
 export const moaiUrl = artUrl;
@@ -1058,8 +1147,8 @@ export function drawEntrance(theme: ScreenFxTheme, back: HTMLCanvasElement, fron
                 gl.uniform1f(u('uFall'), look.fall);
                 gl.uniform1f(u('uHelix'), look.helix ? 1 : 0);
                 gl.uniform1f(u('uCut'), theme === 'DARK_CUT' ? 1 : 0);
-                // 粒が集まりきる時刻（yoRuka は切った後、ユウリ-NT は水柱が弾ける前に集まる）
-                gl.uniform1f(u('uGather'), (theme === 'YORUKA' || theme === 'YURI_NT' ? time.clear : time.burst) / 1000);
+                // 粒が集まりきる時刻（yoRuka は切った後、ユウリ-NT は水柱、ルイ・ユーは大きな狐火が弾ける前に集まる）
+                gl.uniform1f(u('uGather'), (theme === 'YORUKA' || theme === 'YURI_NT' || theme === 'RUIYU' ? time.clear : time.burst) / 1000);
             }
             gl.blendFunc(gl.ONE, prog === mote ? gl.ONE_MINUS_SRC_ALPHA : gl.ZERO);
             gl.drawArrays(mode, 0, count);
