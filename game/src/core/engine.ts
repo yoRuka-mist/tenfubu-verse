@@ -3333,9 +3333,9 @@ function processSingleEffect(
             break;
         }
         case 'DRAW_UNTIL': {
-            // 手札がN枚になるまでドロー（value が無ければ手札の最大枚数まで）
+            // 手札がN枚になるまでドロー（value が無ければ手札の最大枚数まで。belowHandLimit はそこから引く枚数）
             const player = newState.players[sourcePlayerId];
-            const targetCount = effect.value ?? handLimitOf(player);
+            const targetCount = effect.value ?? handLimitOf(player) - (effect.belowHandLimit ?? 0);
             let drawn = 0;
             while (player.hand.length < targetCount) {
                 if (player.deck.length === 0) {

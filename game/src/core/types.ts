@@ -53,6 +53,7 @@ export interface AbilityEffect {
     skipSameCard?: boolean; // TRANSFORM: 変化した後と同じカードは、ランダムな対象から外す
     hitDamage?: number; // RECALL_ALLIES: 手札に戻した数だけ、相手のランダムなフォロワー1体にこのダメージ
     minCost?: number; // REDUCE_ALL_HAND_COST用: コスト減少の下限
+    belowHandLimit?: number; // DRAW_UNTIL: 手札の最大枚数より何枚少ない所まで引くか
     // 対象を複数選ぶ（targetType の SELECT_* の中から、順番つきで min〜max 体）。選べる数が足りなければ min・max も選べる数まで下がる。
     // 出す時の操作で instanceId の配列（targetIds）を送り、ホストが数・順番・選べる対象かを確かめる
     select?: { min: number; max: number };

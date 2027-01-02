@@ -1009,6 +1009,42 @@ try {
         assert.equal(make(['c_mono'], [ace, 'c_tsubumaru', 'c_mono'], [ace], 8)[0]?.move.followerDefId, ace, `${cls}/${diff}: 切り札に超進化を使わない`);
     }
 
+    // ハムチャンなどで取れる小さい相手には、ハムキングの超進化を切らない（大きい相手には使う）
+    for (const diff of ['NORMAL', 'HARD']) for (const seed of [77, 90, 103]) {
+        const supers = (foes) => {
+            const s = setup('TSUBUMARU', 'TSUBUMARU', false);
+            s.turnCount = 6;
+            Object.assign(s.players.p1, { pp: 6, maxPp: 6, hp: 18, sep: 2, evolutionsUsed: 2, canEvolveThisTurn: true, hamuchanSummonedCount: 6 });
+            s.players.p1.extraPpUsedEarly = s.players.p1.extraPpUsedLate = true;
+            s.players.p1.hand = ['c_hamu_king', 'c_gorilla', 'c_gorilla', 'c_sara', 'c_tsulion', 'TOKEN_HAMUCHAN'].map(id => hand(id));
+            s.players.p1.deck = Array.from({ length: 28 }, (_, i) => hand(i < 2 ? 'c_tsubumaru_human' : ['c_tsubumaru', 'c_mono', 'c_ikirin', 'c_panda'][i % 4]));
+            s.players.p1.board = [];
+            s.players.p2.hp = 19;
+            s.players.p2.board = foes.map(([id, a, h]) => unit(id, { currentAttack: a, currentHealth: h, maxHealth: h }));
+            return planCpuTurn(s, { difficulty: diff, seed }).steps.filter(x => x.move.type === 'EVOLVE' && x.move.useSep).length;
+        };
+        assert.equal(supers([['TOKEN_HAMUCHAN', 1, 1], ['c_tsubumaru', 2, 1]]), 0, `${diff}/${seed}: ハムチャンで取れる相手に超進化を切った`);
+        assert.equal(supers([['TOKEN_HAMUCHAN', 1, 1], ['TOKEN_HAMUCHAN', 1, 1]]), 0, `${diff}/${seed}: ハムチャン 2 体に超進化を切った`);
+        assert.ok(supers([['c_sara', 5, 5]]) > 0, `${diff}/${seed}: 大きい相手に超進化を使わない`);
+    }
+
+    // ゴリラ（コンボ 3：さらに 3 ダメージ）は、同じターンに出すほかのカードの後に出す
+    for (const diff of ['NORMAL', 'HARD']) for (const [name, pp, handIds, foes] of [
+        ['ハムチャンと Mono', 9, [['c_gorilla', 4], ['TOKEN_HAMUCHAN', 1], ['TOKEN_HAMUCHAN', 1], ['c_mono', 3]], [['c_soushippu', 7, 5], ['c_y', 3, 3], ['c_tsukasa', 5, 4]]],
+        ['ハムチャン 2 体', 6, [['c_gorilla', 4], ['TOKEN_HAMUCHAN', 1], ['TOKEN_HAMUCHAN', 1]], [['c_sara', 4, 4], ['c_nayuta', 3, 3]]],
+    ]) for (const seed of [5, 18, 31]) {
+        const s = setup('TSUBUMARU', 'GENEI', false);
+        s.turnCount = pp;
+        Object.assign(s.players.p1, { pp, maxPp: pp, hp: 15, sep: 0, evolutionsUsed: 2, canEvolveThisTurn: false, extraPpUsedEarly: true, extraPpUsedLate: true });
+        s.players.p1.hand = handIds.map(([id, cost]) => hand(id, { cost, baseCost: cost }));
+        s.players.p1.deck = Array.from({ length: 20 }, () => hand('c_tsubumaru'));
+        s.players.p1.board = [];
+        s.players.p2.hp = 17;
+        s.players.p2.board = foes.map(([id, a, h]) => unit(id, { currentAttack: a, currentHealth: h, maxHealth: h }));
+        const plays = planCpuTurn(s, { difficulty: diff, seed }).steps.filter(x => x.move.type === 'PLAY_CARD').map(x => x.move.defId);
+        assert.ok(plays.indexOf('c_gorilla') >= 2, `${diff}/${seed} ${name}: ゴリラをコンボ 3 より前に出した（${plays.join(' → ')}）`);
+    }
+
     // 全体強化（侍茶・ユキの進化）は、出せるフォロワーを出した後に使う
     for (const diff of ['NORMAL', 'HARD']) for (let seed = 1; seed <= 20; seed++) {
         const tea = setup('SENKA', 'AJA', false);

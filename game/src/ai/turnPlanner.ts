@@ -17,6 +17,7 @@ import {
     selectEffectsOf,
     withActivePlayTargets,
     slottedSelectEffectsOf,
+    getCardDefinition,
 } from '../core/engine';
 import { selfDamageAmount, survivesSelfDamage } from '../core/leaderSkills';
 import { pickCpuTargets } from '../core/multiTarget';
@@ -563,7 +564,8 @@ function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false, 
     const superPayoffs = a.hand.filter(isSuperPayoff).length + mine.filter(c => !c.hasEvolved && isSuperPayoff(c)).length * boardWeight;
     const evolvePayoffs = a.hand.filter(isEvolvePayoff).length + mine.filter(c => !c.hasEvolved && isEvolvePayoff(c)).length * boardWeight;
     const EP_RESERVE = [0, 5.6, 10.6];
-    const SEP_RESERVE = [0, 8.4, 16.0];
+    // 2 回目の重みが軽いと（16.0 の時は差が 7.6）、ほかの手で取れる小さい相手にも超進化を切ってしまう
+    const SEP_RESERVE = [0, 8.4, 20.0];
     const evoDecay = rootTurnCount >= 10 ? 0.90 : 1.0;
     const epLeft = Math.max(0, Math.min(2, 2 - a.evolutionsUsed));
     const sepLeft = Math.max(0, Math.min(2, a.sep));
@@ -982,14 +984,63 @@ function isTeamBuffMove(state: GameState, me: 'p1' | 'p2', action: GameAction): 
     return false;
 }
 
-/** 決めた手順を探索の最初の状態からなぞり直す。並べ替えで変わるカードの番号と場所は付け直す。通らない順なら null */
-function replaySteps(ctx: SearchContext, steps: PlannedStep[]): { steps: PlannedStep[]; score: number; teamBuffs: number[] } | null {
+/** 並べ替えで通らなくなった手を、今の盤面に合わせて選び直す（コストの変化・先に倒れた的）。攻撃で狙える的が無ければ 'drop'、直せなければ null */
+function adaptMove(ctx: SearchContext, state: GameState, move: PlannedAction, idMap: Map<string, string>): PlannedAction | 'drop' | null {
+    const me = ctx.me;
+    const self = state.players[me];
+    const best = (moves: PlannedAction[], floor: number): PlannedAction | null => {
+        let pick: PlannedAction | null = null;
+        let top = floor;
+        for (const m of moves) {
+            const next = applyMove(state, me, m);
+            if (!next) continue;
+            const score = evaluateState(next, me, false, ctx.root.turnCount);
+            if (score > top) { top = score; pick = m; }
+        }
+        return pick;
+    };
+    if (move.type === 'TOGGLE_EXTRA_PP') return null;
+    if (move.type === 'ATTACK') {
+        const id = mapId(idMap, move.attackerInstanceId);
+        const attacks = generateLegalMoves(state, me).flatMap(m => m.actions).filter(m => m.type === 'ATTACK' && m.attackerInstanceId === id);
+        return best(attacks, evaluateState(state, me, false, ctx.root.turnCount)) ?? 'drop';
+    }
+    const id = mapId(idMap, move.type === 'PLAY_CARD' ? move.instanceId : move.followerInstanceId)!;
+    if (move.type === 'PLAY_CARD') {
+        const cardIndex = self.hand.findIndex(c => c.instanceId === id);
+        const card = self.hand[cardIndex];
+        if (!card) return null;
+        const now = { ...move, cardIndex, instanceId: id, cost: card.cost };
+        const kept = { ...now, targetId: mapId(idMap, move.targetId), targetIds: move.targetIds?.map(t => mapId(idMap, t)!) };
+        if (resolvePlannedAction(state, me, kept, new Map())) return kept;
+        return best(targetOptions(state, me, card, 'PLAY', move.choice).map(t => ({ ...now, ...t })), -Infinity);
+    }
+    const followerIndex = self.board.findIndex(c => c?.instanceId === id);
+    const follower = self.board[followerIndex];
+    if (!follower) return null;
+    return best(targetOptions(state, me, follower, move.useSep ? 'SUPER_EVOLVE' : 'EVOLVE', move.choice)
+        .map(t => ({ ...move, followerIndex, followerInstanceId: id, targetId: t.targetId, targetIds: t.targetIds })), -Infinity);
+}
+
+/** 決めた手順を探索の最初の状態からなぞり直す。並べ替えで変わるカードの番号と場所は付け直す。通らない順なら null（adapt なら、通らない手を選び直す） */
+function replaySteps(ctx: SearchContext, steps: PlannedStep[], adapt = false): { steps: PlannedStep[]; score: number; teamBuffs: number[] } | null {
     const idMap = new Map<string, string>();
     const out: PlannedStep[] = [];
     const teamBuffs: number[] = [];
     let cur = ctx.root;
     for (const step of steps) {
-        const action = resolvePlannedAction(cur, ctx.me, step.move, idMap);
+        let m = step.move;
+        let adapted = false;
+        let action = resolvePlannedAction(cur, ctx.me, m, idMap);
+        if (!action && adapt) {
+            const fixed = adaptMove(ctx, cur, m, idMap);
+            if (fixed === 'drop') continue;
+            if (fixed) {
+                m = fixed;
+                adapted = true;
+                action = toEngineAction(cur, ctx.me, m);
+            }
+        }
         if (!action) return null;
         if (isTeamBuffMove(cur, ctx.me, action)) teamBuffs.push(out.length);
         const next = drainEffects(gameReducer(cur, action));
@@ -1003,10 +1054,11 @@ function replaySteps(ctx: SearchContext, steps: PlannedStep[]): { steps: Planned
                 if (i >= 0) idMap.set(ref.simId, rest.splice(i, 1)[0].simId);
             }
         };
-        const m = step.move;
         const ids = (x: { targetId?: string; targetIds?: string[] }) => ({ targetId: mapId(idMap, x.targetId), targetIds: x.targetIds?.map(id => mapId(idMap, id)!) });
         let move: PlannedAction = m;
-        if (m.type === 'PLAY_CARD' && action.type === 'PLAY_CARD') {
+        if (adapted) {
+            // 選び直した手は、もう今の盤面の番号になっている
+        } else if (m.type === 'PLAY_CARD' && action.type === 'PLAY_CARD') {
             move = { ...m, ...ids(m), cardIndex: action.payload.cardIndex, instanceId: mapId(idMap, m.instanceId)! };
         } else if (m.type === 'EVOLVE' && action.type === 'EVOLVE') {
             move = { ...m, ...ids(m), followerIndex: action.payload.followerIndex, followerInstanceId: mapId(idMap, m.followerInstanceId)! };
@@ -1053,6 +1105,67 @@ function summonBeforeTeamBuff(ctx: SearchContext, steps: PlannedStep[]): Planned
     return changed ? best.steps : steps;
 }
 
+/** 出す時のコンボ数で効果が増えるカードに必要なコンボ数。0＝コンボの効果なし、Infinity＝多いほど良い（COMBO_BUFF_SELF） */
+function comboNeed(defId: string): number {
+    let need = 0;
+    for (const t of getCardDefinition(defId)?.triggers ?? []) {
+        if (t.trigger !== 'FANFARE') continue;
+        for (const e of t.effects) need = Math.max(need, e.type === 'COMBO_BUFF_SELF' ? Infinity : e.conditions?.combo ?? 0);
+    }
+    return need;
+}
+
+/** コンボの並べ替えを採る最小の得。「コンボ N」は同じ点なら効果が乗る順を選ぶ。多いほど良いカードは、はっきり得な時だけ */
+const comboReorderMinGain = (need: number): number => need === Infinity ? 0.3 : -0.05;
+
+/** 同じターンに後から出すつもりのカードを、コンボで効果が増えるカード（ゴリラなど）の前に出した方が良ければ入れ替える */
+function playBeforeCombo(ctx: SearchContext, steps: PlannedStep[]): PlannedStep[] {
+    const isPlay = (s: PlannedStep): boolean => s.move.type === 'PLAY_CARD';
+    if (steps.filter(isPlay).length < 2) return steps;
+    let best: ReturnType<typeof replaySteps> = null;
+    let changed = false;
+    for (let pass = 0; pass < 3; pass++) {
+        const cur: PlannedStep[] = best?.steps ?? steps;
+        let better: ReturnType<typeof replaySteps> = null;
+        let combo = ctx.root.players[ctx.me].comboCount ?? 0;
+        for (let at = 0; at < cur.length; at++) {
+            const move = cur[at].move;
+            if (move.type !== 'PLAY_CARD') continue;
+            combo++;
+            const need = comboNeed(move.defId);
+            if (combo >= need) continue;
+            const later = cur.map((_, i) => i).filter(i => i > at && isPlay(cur[i]));
+            const counts = need === Infinity ? later.map((_, i) => i + 1) : later.length >= need - combo ? [need - combo, later.length] : [];
+            for (const count of new Set(counts)) {
+                const moved = new Set<number>();
+                for (const i of later.slice(0, count)) {
+                    // エクストラ PP とセットの手は、セットのまま動かす
+                    if (i - 1 > at && cur[i - 1].move.type === 'TOGGLE_EXTRA_PP') moved.add(i - 1);
+                    moved.add(i);
+                }
+                best ??= replaySteps(ctx, steps);
+                if (!best) return steps;
+                const end = later[count - 1];
+                const from = at > 0 && cur[at - 1].move.type === 'TOGGLE_EXTRA_PP' ? at - 1 : at;
+                const orders = [
+                    // 後のカードだけを前へ
+                    [...cur.slice(0, at), ...cur.filter((_, i) => moved.has(i)), ...cur.filter((_, i) => i >= at && !moved.has(i))],
+                    // 間の攻撃ごと先に済ませ、このカードを後ろへ（場が埋まっている時など）
+                    [...cur.slice(0, from), ...cur.slice(at + 1, end + 1), ...cur.slice(from, at + 1), ...cur.slice(end + 1)],
+                ];
+                for (const order of orders) {
+                    const r = replaySteps(ctx, order, true);
+                    if (r && r.score > (better?.score ?? best.score + comboReorderMinGain(need))) better = r;
+                }
+            }
+        }
+        if (!better) break;
+        best = better;
+        changed = true;
+    }
+    return changed && best ? best.steps : steps;
+}
+
 function buildFinalResult(ctx: SearchContext): PlanResult {
     let winner: BeamNode;
     let winnerScore: number;
@@ -1078,7 +1191,7 @@ function buildFinalResult(ctx: SearchContext): PlanResult {
     }
 
     return {
-        steps: winner.state.winnerId ? winner.steps : summonBeforeTeamBuff(ctx, winner.steps),
+        steps: winner.state.winnerId ? winner.steps : playBeforeCombo(ctx, summonBeforeTeamBuff(ctx, winner.steps)),
         bestScore: winnerScore,
         nodesExpanded: ctx.nodesExpanded,
         elapsedMs: ctx.now() - ctx.startedAt,

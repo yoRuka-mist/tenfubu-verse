@@ -207,14 +207,15 @@ export const APPROVED_CARDS: Card[] = [
     {
         id: 'c_tsubumaru_ao', name: 'つぶまる紺', cost: 8, type: 'FOLLOWER', attack: 3, health: 3, attackEffectType: 'ICE',
         imageUrl: '/cards/tsubumaru_ao.webp', evolvedImageUrl: '/cards/tsubumaru_ao_2.webp',
-        description: '[守護]\nファンファーレ：相手のフォロワー1体を選び、「ハムチャン」に変化させる。「つぶまる茶」、「つぶまる」、「ハムチャン」を場に出す。それらは[突進]を得る。\n超進化時：相手の「ハムチャン」以外のランダムなフォロワー2体を「ハムチャン」に変化させる。自分の他のフォロワーすべてを+1/+1する。「退職代行」1枚を手札に加える。',
+        description: '[守護]\nファンファーレ：相手のフォロワー1体を選び、「ハムチャン」に変化させる。「つぶまる茶」、「つぶまる」、「ハムチャン」を場に出す。それらは[突進]を得る。自分の手札が最大枚数-3になるまでドローする。\n超進化時：相手の「ハムチャン」以外のランダムなフォロワー2体を「ハムチャン」に変化させる。自分の他のフォロワーすべてを+1/+1する。「退職代行」1枚を手札に加える。',
         passiveAbilities: ['WARD'],
         relatedCards: ['c_shintsubu', 'c_tsubumaru', 'TOKEN_HAMUCHAN', 's_resignation_proxy'],
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'TRANSFORM', value: 1, targetCardId: 'TOKEN_HAMUCHAN', targetType: 'SELECT_FOLLOWER' },
             { type: 'SUMMON_CARD_RUSH', targetCardId: 'c_shintsubu' },
             { type: 'SUMMON_CARD_RUSH', targetCardId: 'c_tsubumaru' },
-            { type: 'SUMMON_CARD_RUSH', targetCardId: 'TOKEN_HAMUCHAN' }
+            { type: 'SUMMON_CARD_RUSH', targetCardId: 'TOKEN_HAMUCHAN' },
+            { type: 'DRAW_UNTIL', belowHandLimit: 3 }
         ] }, { trigger: 'SUPER_EVOLVE', effects: [
             { type: 'TRANSFORM', value: 2, targetCardId: 'TOKEN_HAMUCHAN', targetType: 'OPPONENT', skipSameCard: true },
             { type: 'BUFF_STATS', value: 1, value2: 1, targetType: 'ALL_OTHER_FOLLOWERS' },
