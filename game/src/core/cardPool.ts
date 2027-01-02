@@ -84,7 +84,7 @@ export const CARD_POOL: Readonly<Record<string, CardAffiliation>> = {
     c_sara: 'NEUTRAL',              // sara（制限）
     c_blue_tsubaki: 'NEUTRAL',      // 青ツバキ
     c_alice: 'NEUTRAL',             // ありす
-    s_keishou: 'YORUKA',            // 継承される力（yoRuka のデッキ専用・12-11 決定。制限にはしない）
+    s_keishou: 'YORUKA',            // 継承される力（yoRuka のデッキ専用・12-11 決定。1 枚まで・2027-01-02 決定）
 
     // デッキに入れられない（表に載せない）: TOKEN_* 全部、c_manary（ぶっちーが出す）、c_cyoriena（ルイ・ユーが出す）、
     // s_resignation_proxy（つぶまるが生成）、s_yucho_of_the_abyss・s_thats_mine（あじゃが生成）、
@@ -112,7 +112,9 @@ export const isClassOnlyCard = (cardId: string): boolean => {
 };
 
 // 制限カード（デッキに 1 枚まで）。コスト 10 のカードは自動で制限カードになるので、ここにはそれ以外を足す。
-export const RESTRICTED_CARDS: readonly string[] = [];
+export const RESTRICTED_CARDS: readonly string[] = [
+    's_keishou', // 継承される力（攻撃力が最も高い相手を破壊して手札に加えるようにした時に、1 枚までにした・2027-01-02 決定）
+];
 
 // カードのタグ（Card.tags）の表示名。表に無いタグはそのまま出す
 export const TAG_LABELS: Readonly<Record<string, string>> = {

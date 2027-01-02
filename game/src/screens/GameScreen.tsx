@@ -4518,7 +4518,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
             // case B: Visual Effects (Damage, Destroy, Heal, Buff)
             const isDamageEffect = current.effect.type === 'DAMAGE' || current.effect.type === 'AOE_DAMAGE' || current.effect.type === 'RANDOM_DAMAGE' || current.effect.type === 'RANDOM_DAMAGE_BY_TURN';
-            const isDestroyEffect = current.effect.type === 'DESTROY' || current.effect.type === 'RANDOM_DESTROY';
+            const isDestroyEffect = current.effect.type === 'DESTROY' || current.effect.type === 'RANDOM_DESTROY'
+                || current.effect.targetType === 'HIGHEST_ATTACK_ENEMY_FOLLOWER';
             const isHealEffect = current.effect.type === 'HEAL_LEADER';
             const isSetHpEffect = current.effect.type === 'RANDOM_SET_HP';
             const isSetMaxHpEffect = current.effect.type === 'SET_MAX_HP' ||

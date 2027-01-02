@@ -805,6 +805,32 @@ try {
             assert.equal(si.players.p2.board.find(Boolean).instanceId, imm.instanceId);
         }
 
+        // 継承される力: 攻撃力（今の値）が最も高い相手を破壊して、コスト-9 で手札に加える
+        {
+            const cast = (board, seed = 1) => {
+                const st = setup(); st.rngSeed = seed; st.players.p1.pp = st.players.p1.maxPp = 10; st.players.p2.board = board;
+                return play(st, 's_keishou');
+            };
+            const ids = st => st.players.p2.board.filter(Boolean).map(c => c.defId);
+            for (let seed = 1; seed <= 8; seed++) {
+                const st = cast([{ ...unit('c_yuki'), currentAttack: 2 }, { ...unit('c_dog'), currentAttack: 6, passiveAbilities: ['STEALTH', 'AURA'] }, unit('c_tsubumaru')], seed);
+                assert.deepEqual(ids(st), ['c_yuki', 'c_tsubumaru'], '強化で最も高くなった相手が対象。隠密・オーラでも外れない');
+                const got = st.players.p1.hand.find(c => c.defId === 'c_dog');
+                assert.deepEqual([got.cost, got.baseCost, got.currentAttack], [0, 0, undefined], '元のカードを、コスト-9 で手札に加える');
+            }
+            const ties = new Set();
+            for (let seed = 1; seed <= 24; seed++) ties.add(ids(cast([{ ...unit('c_yuki'), currentAttack: 4 }, { ...unit('c_dog'), currentAttack: 4 }, unit('c_tsubumaru')], seed)).join());
+            assert.deepEqual([...ties].sort(), ['c_dog,c_tsubumaru', 'c_yuki,c_tsubumaru'], '並んだら、その中からランダム。低い相手は選ばれない');
+            const god = { ...unit('c_god_aja'), immuneToEffects: true, currentAttack: 10 };
+            const blocked = cast([god, { ...unit('c_yuki'), currentAttack: 9 }]);
+            assert.deepEqual(ids(blocked), ['c_god_aja', 'c_yuki'], '超進化した〈ゴッド〉あじゃが最も高ければ対象になるが、破壊できない。ほかの相手にも移らない');
+            assert.ok(!blocked.players.p1.hand.some(c => ['c_god_aja', 'c_yuki'].includes(c.defId)), '手札にも加わらない');
+            assert.equal(blocked.players.p2.graveyard.length, 0);
+            assert.deepEqual(ids(cast([{ ...god, currentAttack: 3 }, { ...unit('c_yuki'), currentAttack: 9 }])), ['c_god_aja'], '〈ゴッド〉あじゃより高い相手がいれば、そちらを破壊する');
+            assert.deepEqual(ids(cast([{ ...unit('c_god_aja'), currentAttack: 10 }])), [], '超進化していない〈ゴッド〉あじゃは破壊できる');
+            assert.deepEqual(ids(cast([])), [], '相手がいなくても止まらない');
+        }
+
         // 7) 突進: プレイ直後に RUSH/攻撃可、同ターンリーダー攻撃不可、同ターンフォロワー攻撃可、攻撃後進化で攻撃権復活なし・RUSH重複なし、次ターンリーダー攻撃可
         {
             let sr = setup();

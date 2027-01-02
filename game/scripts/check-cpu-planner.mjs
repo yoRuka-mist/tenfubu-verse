@@ -347,7 +347,7 @@ try {
         }
     }
 
-    // 11) 回帰テスト（Codex #1）: s_keishou（RANDOM_ENEMY_FOLLOWER）絡みの勝利は確定リーサル扱いしない
+    // 11) 回帰テスト（Codex #1）: s_keishou は、攻撃力が最も高い相手が並ぶとランダムなので、確定リーサル扱いしない。1 体に決まる時は確定リーサル
     {
         const s = setup('YORUKA', 'TSUBUMARU', true);
         s.turnCount = 10;
@@ -356,9 +356,12 @@ try {
         s.players.p1.board = [unit('c_yuka', { currentAttack: 3, currentHealth: 3, canAttack: true, turnPlayed: 9 })];
         s.players.p1.hand = [hand('s_keishou')];
         s.players.p2.hp = 1;
-        s.players.p2.board = [unit('c_tsubumaru', { passiveAbilities: ['WARD'] }), unit('c_yuki')];
+        s.players.p2.board = [unit('c_tsubumaru', { passiveAbilities: ['WARD'], currentAttack: 3 }), unit('c_yuki')];
         const r = planCpuTurn(s, { difficulty: 'HARD', seed: 1, timeBudgetMs: 5000, maxNodes: 500 });
-        assert.equal(r.isDeterministicLethal, false, 'RANDOM_ENEMY_FOLLOWER kill must never be flagged deterministic lethal');
+        assert.equal(r.isDeterministicLethal, false, 'a tie-broken kill must never be flagged deterministic lethal');
+        s.players.p2.board[0].currentAttack = 1; // ユキだけが最も高い: 奪ったユキの突進で守護を倒し、悠霞で決まる
+        const sure = planCpuTurn(s, { difficulty: 'HARD', seed: 1, timeBudgetMs: 5000, maxNodes: 500 });
+        assert.equal(sure.isDeterministicLethal, true, 'a unique highest-attack target is deterministic');
     }
 
     // 12) 回帰テスト（Codex #2）: ランダム候補の再評価がすべてパスより悪い場合はパス（[]）を選び、bestScore も一致する
@@ -485,7 +488,7 @@ try {
         s.players.p1.canEvolveThisTurn = false;
         s.players.p1.hand = [hand('s_keishou')];
         s.players.p2.hp = 20;
-        s.players.p2.board = [unit('c_dog', { currentAttack: 1 }), unit('c_yuki', { currentAttack: 5, currentHealth: 5 })];
+        s.players.p2.board = [unit('c_dog', { currentAttack: 5 }), unit('c_yuki', { currentAttack: 5, currentHealth: 5 })]; // 攻撃力が並ぶ＝対象はランダム
 
         // 17a: 再評価フェーズ進入 → スライス中断＆再開 → 全 3 試行完了
         {
@@ -523,7 +526,7 @@ try {
             }
         }
 
-        // 17b: seed 4（1試行目と2試行目で評価値が異なる）で、途中打切り時に未完了の2試行目が平均に含まれないことを厳密検証
+        // 17b: seed 1（1試行目と2試行目で評価値が異なる）で、途中打切り時に未完了の2試行目が平均に含まれないことを厳密検証
         {
             const runCut = async (cutMode) => {
                 let t = 0;
@@ -535,7 +538,7 @@ try {
                     maxNodes: 8,
                     timeBudgetMs: 100,
                     sliceMs: 500,
-                    seed: 4,
+                    seed: 1,
                     now: () => t,
                     onPhase: (ph) => {
                         if (ph === 'reeval_start') sawStart = true;
@@ -552,7 +555,7 @@ try {
             let restored = false;
             console.log = () => { restored = true; };
             try {
-                const passScore = planCpuTurn(s, { difficulty: 'HARD', maxDepth: 0, seed: 4 }).bestScore;
+                const passScore = planCpuTurn(s, { difficulty: 'HARD', maxDepth: 0, seed: 1 }).bestScore;
                 const cutBefore2 = await runCut('before2');
                 const cutMid2 = await runCut('mid2');
                 const cutAfter2 = await runCut('after2');

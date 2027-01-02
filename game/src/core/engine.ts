@@ -954,14 +954,14 @@ export const MOCK_CARDS: Card[] = [
     // --- 継承される力 ---
     {
         id: 's_keishou', name: '継承される力', cost: 9, type: 'SPELL',
-        description: '相手のランダムなフォロワー1体を破壊する。破壊したフォロワーを自分の手札に加え、そのコストを-9する。',
+        description: '相手の最も攻撃力の高いフォロワーを1体破壊する。破壊したフォロワーを自分の手札に加え、そのコストを-9する。',
         flavorText: 'かつての輝きは受け継がれ\n　静かに燃え上がる',
         imageUrl: '/cards/keisyopower.webp',
         triggers: [
             {
                 trigger: 'FANFARE',
                 effects: [
-                    { type: 'DESTROY_AND_GENERATE', targetType: 'RANDOM_ENEMY_FOLLOWER', value: -9 }
+                    { type: 'DESTROY_AND_GENERATE', targetType: 'HIGHEST_ATTACK_ENEMY_FOLLOWER', value: -9 }
                 ]
             }
         ]
@@ -2996,6 +2996,9 @@ function processSingleEffect(
 
             if (effect.targetType === 'SELECT_FOLLOWER' && targetId) {
                 destroyTargetInfo = getBoardCardById(targetId);
+            } else if (effect.targetType === 'HIGHEST_ATTACK_ENEMY_FOLLOWER') {
+                // 対象はカードを出した時に決めてある（同じ攻撃力が並んだら、その中からランダム）
+                if (targetIds?.[0]) destroyTargetInfo = getBoardCardById(targetIds[0]);
             } else if (effect.targetType === 'RANDOM_ENEMY_FOLLOWER') {
                 // ランダムな相手フォロワーを選択
                 const oppBoard = newState.players[opponentId].board;
@@ -3014,7 +3017,10 @@ function processSingleEffect(
                 }
             }
 
-            if (destroyTargetInfo && !destroyTargetInfo.card.immuneToEffects) {
+            if (destroyTargetInfo?.card.immuneToEffects) {
+                // 対象には選ばれるが、破壊も、手札に加える事もできない
+                newState.logs.push(`${destroyTargetInfo.card.name} は破壊を無効化しました！`);
+            } else if (destroyTargetInfo) {
                 const { card, player: targetOwner, index: idx } = destroyTargetInfo;
                 const ownerId = Object.keys(newState.players).find(pid => newState.players[pid] === targetOwner) || opponentId;
 
@@ -3775,6 +3781,13 @@ function isMultiTargetShuffleRandom(
     return false;
 }
 
+/** 攻撃力（今の値）が最も高いフォロワー。同じ値なら全員。効果を受けない物（超進化した〈ゴッド〉あじゃ）も、隠密・オーラも外さない */
+export function highestAttackFollowers(board: readonly (BoardCard | null)[]): BoardCard[] {
+    const followers = board.filter((c): c is BoardCard => !!c);
+    const top = Math.max(...followers.map(c => c.currentAttack));
+    return followers.filter(c => c.currentAttack === top);
+}
+
 /** 攻撃合法性の単一判定（エンジン・AI 探索・再評価で共用） */
 export function canFollowerAttackTarget(
     state: GameState,
@@ -4240,7 +4253,11 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 let resolvedTargetIds: string[] | undefined = undefined;
                 let precalcRandom = false;
 
-                if (e.targetType === 'OPPONENT' || e.targetType === 'SELF' || e.targetType === 'ALL_FOLLOWERS' || e.targetType === 'ALL_OTHER_FOLLOWERS' || e.type === 'RANDOM_DESTROY' || e.type === 'RANDOM_SET_HP' || e.type === 'AOE_DAMAGE' || e.type === 'RANDOM_DAMAGE' || e.type === 'RANDOM_DAMAGE_BY_TURN') {
+                if (e.targetType === 'HIGHEST_ATTACK_ENEMY_FOLLOWER') {
+                    const highest = highestAttackFollowers(newState.players[action.playerId === 'p1' ? 'p2' : 'p1'].board);
+                    if (highest.length > 1) precalcRandom = true;
+                    resolvedTargetIds = highest.length > 0 ? [highest[Math.floor(rng() * highest.length)].instanceId] : [];
+                } else if (e.targetType === 'OPPONENT' || e.targetType === 'SELF' || e.targetType === 'ALL_FOLLOWERS' || e.targetType === 'ALL_OTHER_FOLLOWERS' || e.type === 'RANDOM_DESTROY' || e.type === 'RANDOM_SET_HP' || e.type === 'AOE_DAMAGE' || e.type === 'RANDOM_DAMAGE' || e.type === 'RANDOM_DAMAGE_BY_TURN') {
                     // Pre-calculate targets for visualization and to snapshot the board state at effect queue time
                     // This ensures effects hit the targets that existed when the effect was triggered, not when resolved
                     const opponentPid = action.playerId === 'p1' ? 'p2' : 'p1';

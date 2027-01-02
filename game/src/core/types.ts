@@ -40,7 +40,7 @@ export interface AbilityEffect {
     value?: number; // X value (damage, count, etc)
     value2?: number; // Y value (optional second param)
     leaderValue?: number; // DAMAGE + SELECT_ENEMY_OR_LEADER: リーダーを選んだ時のダメージ（無ければ value）
-    targetType?: 'SELF' | 'OPPONENT' | 'ALL_FOLLOWERS' | 'ALL_OTHER_FOLLOWERS' | 'RANDOM_FOLLOWER' | 'RANDOM_ENEMY_FOLLOWER' | 'SELECT_FOLLOWER' | 'SELECT_ENEMY_OR_LEADER' | 'SELECT_ALLY_FOLLOWER' | 'SELECT_OTHER_ALLY_FOLLOWER'; // More specific usage
+    targetType?: 'SELF' | 'OPPONENT' | 'ALL_FOLLOWERS' | 'ALL_OTHER_FOLLOWERS' | 'RANDOM_FOLLOWER' | 'RANDOM_ENEMY_FOLLOWER' | 'HIGHEST_ATTACK_ENEMY_FOLLOWER' | 'SELECT_FOLLOWER' | 'SELECT_ENEMY_OR_LEADER' | 'SELECT_ALLY_FOLLOWER' | 'SELECT_OTHER_ALLY_FOLLOWER'; // More specific usage
     targetPassive?: PassiveAbility; // For GRANT_PASSIVE。SUMMON_CARD に付けると出したフォロワーがこの能力を得る
     targetCardId?: string; // For SUMMON
     generatedCost?: number; // GENERATE_CARD: 手札に加えたカードのコストをこの値にする（無ければ元のコスト）

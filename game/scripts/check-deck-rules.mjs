@@ -72,7 +72,8 @@ try {
     for (const id of ['s_final_cannon', 's_knuckle_four', 's_night_parade', 'c_kasuga', 's_animal_paradise']) assert.equal(getDeckLimit(id), 1, `コスト 10 は制限: ${id}`);
     assert.equal(getDeckLimit('x1_tsubumaru_hamuou'), 0);
     for (const id of ['c_sara', 'c_ruiyu']) assert.equal(getDeckLimit(id), 2, `2 枚まで: ${id}`);
-    for (const id of ['s_keishou', 'c_jinrai', 'c_tsukasa']) assert.equal(getDeckLimit(id), 3, `制限にしない: ${id}`);
+    assert.equal(getDeckLimit('s_keishou', 'YORUKA'), 1, '2027-01-02 の決定: 継承される力は 1 枚まで');
+    for (const id of ['c_jinrai', 'c_tsukasa']) assert.equal(getDeckLimit(id), 3, `制限にしない: ${id}`);
     assert.equal(getDeckLimit('c_yamato'), 0, '大和は入れられない');
     assert.equal(getDeckLimit('TOKEN_RICE'), 0, 'トークンは 0');
     assert.equal(getDeckLimit('c_manary'), 0, '生成専用は 0');
