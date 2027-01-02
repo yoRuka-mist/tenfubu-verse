@@ -30,6 +30,8 @@ for (const item of m.LOOK_ITEMS.mat) if (item.file) assert.ok(exists(m.matThumb(
 for (const item of m.LOOK_ITEMS.icon) if (item.id !== m.LOOK_ITEMS.icon[0].id) assert.ok(exists(`/ui/icon/${item.id}.webp`), `アイコンの絵が無い: ${item.id}`);
 for (const cls of ['SENKA', 'AJA', 'YORUKA', 'TSUBUMARU', 'GENEI']) for (const s of [...m.SLEEVES.map(x => x.id), undefined, 'nope', 5]) assert.ok(exists(m.sleeveFile(s, cls)), `スリーブの絵が無い: ${cls}/${s}`);
 
+assert.equal(m.sleeveFile('auto', 'TSUBUMARU'), '/sleeves/tsubu_engawa.webp', 'つぶまるの標準は縁側'); assert.equal(m.sleeveFile('tsubu_nirami', 'SENKA'), '/sleeves/tsubu_nirami.webp');
+
 // 2. 購入と装備
 const paid = m.LOOK_ITEMS.banner.find(i => i.price > 0), mat = m.LOOK_ITEMS.mat.find(i => i.price > 0), icon = m.LOOK_ITEMS.icon[3];
 const start = { ...m.createInitialCosmetics(), coins: paid.price };

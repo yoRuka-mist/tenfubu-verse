@@ -81,9 +81,12 @@ export const SLEEVES: readonly LookItem[] = [
     { id: 'senka', name: '盞華', price: 0, file: '/sleeves/senka_sleeve.png' },
     { id: 'azya', name: 'あじゃ', price: 0, file: '/sleeves/azya_sleeve.png' },
     { id: 'yoruka', name: 'yoRuka', price: 0, file: '/sleeves/yoruka_sleeve.png' },
+    { id: 'tsubu_engawa', name: 'つぶまる 縁側', price: 0, file: '/sleeves/tsubu_engawa.webp' },
+    { id: 'tsubu_ishidan', name: 'つぶまる 石段', price: 0, file: '/sleeves/tsubu_ishidan.webp' },
+    { id: 'tsubu_nirami', name: 'つぶまる にらみ', price: 0, file: '/sleeves/tsubu_nirami.webp' },
 ];
-// つぶまる・幻影の陣は専用の絵がまだ無いので、盞華の絵を使う
-const CLASS_SLEEVE: Record<ClassType, string> = { SENKA: 'senka', AJA: 'azya', YORUKA: 'yoruka', TSUBUMARU: 'senka', GENEI: 'senka' };
+// 幻影の陣は専用の絵がまだ無いので、盞華の絵を使う
+const CLASS_SLEEVE: Record<ClassType, string> = { SENKA: 'senka', AJA: 'azya', YORUKA: 'yoruka', TSUBUMARU: 'tsubu_engawa', GENEI: 'senka' };
 
 export const isSleeveId = (value: unknown): value is string => SLEEVES.some(item => item.id === value);
 export const sleeveFile = (id: unknown, cls: ClassType): string =>
