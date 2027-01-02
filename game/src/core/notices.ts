@@ -35,6 +35,30 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2027-01-02-senka-v2-33',
+        date: '2027/01/02',
+        category: 'PATCH',
+        version: 'Ver 2.33',
+        title: '「ぽてち」「メテオフィスト」の強化、iPhone の文字入力の修正',
+        summary: '盞華の「ぽてち」と「メテオフィスト」を強化しました。iPhone のホーム画面のアイコンから開いた時に、ログインなどの文字が入力しにくい不具合も直しています。',
+        sections: [
+            {
+                heading: 'カードの調整',
+                items: [
+                    'ぽてち：「進化時：相手のフォロワー1体を選び、3ダメージ。」を追加。',
+                    'メテオフィスト：追加ダメージの条件を「連携 3」から「連携 2」に変更。',
+                ],
+            },
+            {
+                heading: '文字の入力（iPhone）',
+                items: [
+                    'アイコンから開いた時、文字を打つ欄がキーボードと同じ向きで出るようになりました。',
+                    'ログインと登録のユーザー ID は、最初から英字のキーボードが出ます。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2027-01-02-mobile-v2-32',
         date: '2027/01/02',
         category: 'PATCH',

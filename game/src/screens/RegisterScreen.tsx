@@ -99,12 +99,6 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onRegisterSucces
         }
     };
 
-    const handleKeyPress = (e: React.KeyboardEvent) => {
-        if (e.key === 'Enter' && !loading) {
-            handleRegister();
-        }
-    };
-
     return (
         <div style={{
             width: '100vw',
@@ -137,7 +131,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onRegisterSucces
 
                 {/* フォーム */}
                 <form
-                    onSubmit={(e) => { e.preventDefault(); handleRegister(); }}
+                    onSubmit={(e) => { e.preventDefault(); if (!loading) handleRegister(); }}
                     style={{
                         width: 400 * scale,
                         display: 'flex',
@@ -161,15 +155,19 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onRegisterSucces
                             name="username"
                             value={userId}
                             onChange={(e) => setUserId(e.target.value)}
-                            onKeyPress={handleKeyPress}
                             placeholder="player123"
                             disabled={loading}
                             autoComplete="username"
+                            // iPhone のキーボードを最初から英字で出す
+                            inputMode="email"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
                             maxLength={20}
                             style={{
                                 width: '100%',
                                 padding: `${12 * scale}px ${16 * scale}px`,
-                                fontSize: 16 * scale,
+                                fontSize: Math.max(16, 16 * scale), // 16px より小さいと、iPhone が勝手に拡大する
                                 borderRadius: 8 * scale,
                                 border: '2px solid #444',
                                 background: '#2a2a3e',
@@ -207,14 +205,13 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onRegisterSucces
                             name="password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
-                            onKeyPress={handleKeyPress}
                             placeholder="••••••"
                             disabled={loading}
                             autoComplete="new-password"
                             style={{
                                 width: '100%',
                                 padding: `${12 * scale}px ${16 * scale}px`,
-                                fontSize: 16 * scale,
+                                fontSize: Math.max(16, 16 * scale), // 16px より小さいと、iPhone が勝手に拡大する
                                 borderRadius: 8 * scale,
                                 border: '2px solid #444',
                                 background: '#2a2a3e',
@@ -252,14 +249,13 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onRegisterSucces
                             name="confirm-password"
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
-                            onKeyPress={handleKeyPress}
                             placeholder="••••••"
                             disabled={loading}
                             autoComplete="new-password"
                             style={{
                                 width: '100%',
                                 padding: `${12 * scale}px ${16 * scale}px`,
-                                fontSize: 16 * scale,
+                                fontSize: Math.max(16, 16 * scale), // 16px より小さいと、iPhone が勝手に拡大する
                                 borderRadius: 8 * scale,
                                 border: '2px solid #444',
                                 background: '#2a2a3e',
@@ -303,6 +299,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onRegisterSucces
                         marginTop: 8 * scale
                     }}>
                         <button
+                            type="button"
                             onClick={onBack}
                             disabled={loading}
                             style={{
@@ -324,7 +321,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onRegisterSucces
                             戻る
                         </button>
                         <button
-                            onClick={handleRegister}
+                            type="submit"
                             disabled={loading}
                             style={{
                                 flex: 1,

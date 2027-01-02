@@ -127,7 +127,7 @@ export const RankingPanel: React.FC<{
                 <div className="v-me v-panel v-rise">
                     <div className="face v-face" style={leaderFace(CLASS_INFO[activeClass])} />
                     {editing ? <>
-                        <input type="text" className="v-input" autoFocus maxLength={20} value={draft} disabled={saving}
+                        <input type="text" className="v-input" aria-label="表示名" autoFocus maxLength={20} value={draft} disabled={saving}
                             onChange={event => { setDraft(event.target.value); setNameError(''); }}
                             onKeyDown={event => { if (event.key === 'Enter') void saveName(); if (event.key === 'Escape') setEditing(false); }} />
                         {nameError && <span className="err">{nameError}</span>}

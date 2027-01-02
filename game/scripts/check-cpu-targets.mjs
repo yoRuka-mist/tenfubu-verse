@@ -82,8 +82,8 @@ try {
         const s = setup([], [shieko, unit('c_mono', 'a1')]);
         assert.deepEqual(pickCpuTargets(s, 'p2', shieko, 'EVOLVE').targetIds, ['a1']);
     }
-    // 1発ごとの撃破判定: シールドありHP1に連携3メテオフィストでリーサル（敵1/1殺傷点>低HP点14なのでリーサル判定が効く）、連携2はフォロワー優先
-    for (const [allies, expected] of [[2, 'e1'], [3, 'OPPONENT_LEADER']]) {
+    // 1発ごとの撃破判定: シールドありHP1に連携2メテオフィストでリーサル（敵1/1殺傷点>低HP点14なのでリーサル判定が効く）、連携1はフォロワー優先
+    for (const [allies, expected] of [[1, 'e1'], [2, 'OPPONENT_LEADER']]) {
         const foe = { ...unit('c_mono', 'e1'), currentAttack: 3, currentHealth: 1, maxHealth: 1 };
         const s = setup([foe], Array.from({ length: allies }, (_, i) => unit('c_mono', `a${i}`)));
         s.players.p1.hp = 1; s.players.p1.leaderDamageShield = true;
@@ -94,9 +94,9 @@ try {
         const foe = { ...unit('c_mono', 'e1'), currentAttack: 3, currentHealth: 4, maxHealth: 4 };
         const mf = { ...getCardDefinition('s_meteor_fist'), defId: 's_meteor_fist', id: 'p2_mf', instanceId: 'cpu_mf' };
         for (const [leaderHp, expected] of [[2, 'OPPONENT_LEADER'], [3, 'e1']]) {
-            const s = setup([foe], Array.from({ length: 3 }, (_, i) => unit('c_mono', `a${i}`)));
+            const s = setup([foe], Array.from({ length: 2 }, (_, i) => unit('c_mono', `a${i}`)));
             s.players.p1.hp = leaderHp;
-            assert.equal(pickCpuTargets(s, 'p2', mf, 'PLAY', { best: true }).targetId, expected, `メテオフィスト連携3: リーダーの体力 ${leaderHp}`);
+            assert.equal(pickCpuTargets(s, 'p2', mf, 'PLAY', { best: true }).targetId, expected, `メテオフィスト連携2: リーダーの体力 ${leaderHp}`);
         }
     }
     {

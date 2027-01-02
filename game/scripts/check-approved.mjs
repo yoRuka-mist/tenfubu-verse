@@ -192,7 +192,7 @@ try {
         const zero = structuredClone(s); zero.players.p1.pp = 0;
         const used = drain(gameReducer(zero, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: zero.players.p1.hand[0].instanceId, targetId: ENEMY_LEADER_TARGET_ID } }));
         assert.equal(used.players.p1.hand.length, 0, 'PP 0 でも使える');
-        assert.equal(used.players.p2.hp, zero.players.p2.hp - 1, '連携 3 未満なのでリーダーに 1');
+        assert.equal(used.players.p2.hp, zero.players.p2.hp - 2, '連携 2（盞華としゑこ）なのでリーダーに 1+1');
     }
     {
         // 盞華: ファンファーレでクエイクハウリング、超進化時は残りの 2 枚だけ
@@ -314,53 +314,53 @@ try {
     s=play(s,'s_visitor',{targetId:s.players.p2.board[0].instanceId});
     assert.equal(s.players.p1.hp,13);assert.equal(s.players.p2.board[0].currentHealth,5);
 
-    // ===== メテオフィスト（s_meteor_fist）: 相手のフォロワーかリーダーを選び 1 ダメージ。連携 3 で追加（フォロワー 3・リーダー 1） =====
-    // 連携なし（味方 2 体）
-    s = setup(); s.players.p1.board = [unit(), unit()];
+    // ===== メテオフィスト（s_meteor_fist）: 相手のフォロワーかリーダーを選び 1 ダメージ。連携 2 で追加（フォロワー 3・リーダー 1） =====
+    // 連携なし（味方 1 体）
+    s = setup(); s.players.p1.board = [unit()];
     let foe = unit('c_masasan'); foe.currentHealth = 5; foe.maxHealth = 5;
     s.players.p2.board = [foe];
     s = play(s, 's_meteor_fist', { targetId: foe.instanceId });
     assert.equal(s.players.p1.pp, 9);
     assert.equal(s.players.p2.board[0].currentHealth, 4, '連携なし: フォロワーに 1 ダメージ');
-    s = setup(); s.players.p1.board = [unit(), unit()];
+    s = setup(); s.players.p1.board = [unit()];
     s = play(s, 's_meteor_fist', { targetId: ENEMY_LEADER_TARGET_ID });
     assert.equal(s.players.p2.hp, 11, '連携なし: 相手リーダーに 1 ダメージ');
-    // 連携 3（味方 3 体）: フォロワーに 1+3 = 4 ダメージ
-    s = setup(); s.players.p1.board = [unit(), unit(), unit()];
+    // 連携 2（味方 2 体）: フォロワーに 1+3 = 4 ダメージ
+    s = setup(); s.players.p1.board = [unit(), unit()];
     foe = unit('c_masasan'); foe.currentHealth = 5; foe.maxHealth = 5;
     s.players.p2.board = [foe];
     s = play(s, 's_meteor_fist', { targetId: foe.instanceId });
-    assert.equal(s.players.p2.board[0].currentHealth, 1, '連携3: フォロワーに 1+3=4 ダメージ');
+    assert.equal(s.players.p2.board[0].currentHealth, 1, '連携2: フォロワーに 1+3=4 ダメージ');
     // バリア割り + 3 ダメージ
-    s = setup(); s.players.p1.board = [unit(), unit(), unit()];
+    s = setup(); s.players.p1.board = [unit(), unit()];
     foe = unit('c_yuki'); foe.hasBarrier = true; foe.passiveAbilities = ['BARRIER']; foe.currentHealth = 4; foe.maxHealth = 4;
     s.players.p2.board = [foe];
     s = play(s, 's_meteor_fist', { targetId: foe.instanceId });
     assert.equal(s.players.p2.board[0].hasBarrier, false, '1 発目でバリア破壊');
     assert.equal(s.players.p2.board[0].currentHealth, 1, '2 発目で 3 ダメージ');
     // GUTS_ONCE 体力 1 の相手を 2 発目で倒す
-    s = setup(); s.players.p1.board = [unit(), unit(), unit()];
+    s = setup(); s.players.p1.board = [unit(), unit()];
     foe = unit('c_yuki'); foe.passiveAbilities = ['GUTS_ONCE']; foe.currentHealth = 1; foe.maxHealth = 2;
     s.players.p2.board = [foe];
     s = play(s, 's_meteor_fist', { targetId: foe.instanceId });
     assert.equal(s.players.p2.board.filter(Boolean).length, 0, 'GUTS_ONCE 体力 1 は 1 発目で耐え 2 発目で破壊');
     // 体力 1 の通常フォロワー: 1 発目で破壊され 2 発目は空振りして止まらない
-    s = setup(); s.players.p1.board = [unit(), unit(), unit()];
+    s = setup(); s.players.p1.board = [unit(), unit()];
     foe = unit('c_yuki'); foe.currentHealth = 1; foe.maxHealth = 2;
     s.players.p2.board = [foe];
     s = play(s, 's_meteor_fist', { targetId: foe.instanceId });
     assert.equal(s.players.p2.board.filter(Boolean).length, 0);
     assert.equal(s.pendingEffects.length, 0);
     // 相手リーダー: 12→10、リーサル 2→0
-    s = setup(); s.players.p1.board = [unit(), unit(), unit()];
+    s = setup(); s.players.p1.board = [unit(), unit()];
     s = play(s, 's_meteor_fist', { targetId: ENEMY_LEADER_TARGET_ID });
-    assert.equal(s.players.p2.hp, 10, '連携3: 相手リーダーに 1+1=2 ダメージ');
-    s = setup(); s.players.p1.board = [unit(), unit(), unit()]; s.players.p2.hp = 2;
+    assert.equal(s.players.p2.hp, 10, '連携2: 相手リーダーに 1+1=2 ダメージ');
+    s = setup(); s.players.p1.board = [unit(), unit()]; s.players.p2.hp = 2;
     s = play(s, 's_meteor_fist', { targetId: ENEMY_LEADER_TARGET_ID });
     assert.equal(s.players.p2.hp, 0); assert.equal(s.winnerId, 'p1');
-    s = setup(); s.players.p1.board = [unit(), unit(), unit()]; s.players.p2.hp = 3;
+    s = setup(); s.players.p1.board = [unit(), unit()]; s.players.p2.hp = 3;
     s = play(s, 's_meteor_fist', { targetId: ENEMY_LEADER_TARGET_ID });
-    assert.equal(s.players.p2.hp, 1, '連携3でもリーダーへは 2 ダメージまで（フォロワー用の 3 は入らない）');
+    assert.equal(s.players.p2.hp, 1, '連携2でもリーダーへは 2 ダメージまで（フォロワー用の 3 は入らない）');
     // 無効な対象（undefined・味方・隠密・オーラ）は拒否される
     for (const bad of ['missing', 'ally', 'stealth', 'aura']) {
         s = setup();
@@ -377,7 +377,7 @@ try {
     }
     // 通信（PeerJS pack/unpack）で相手リーダー選択とフォロワー選択が一致
     for (const pickLeader of [true, false]) {
-        const host = setup(); host.players.p1.board = [unit(), unit(), unit()];
+        const host = setup(); host.players.p1.board = [unit(), unit()];
         const e = unit('c_masasan'); e.currentHealth = 5; e.maxHealth = 5; host.players.p2.board = [e];
         const m = hand('s_meteor_fist'); host.players.p1.hand = [m];
         const tid = pickLeader ? ENEMY_LEADER_TARGET_ID : e.instanceId;
@@ -386,6 +386,16 @@ try {
         const remote = drain(gameReducer(unpack(pack(host)), unpack(pack(action))));
         assert.equal(remote.players.p2.hp, local.players.p2.hp);
         assert.deepEqual(remote.players.p2.board.map(c => c?.currentHealth), local.players.p2.board.map(c => c?.currentHealth));
+    }
+
+    // ===== ぽてち: 進化時に相手のフォロワー 1 体を選んで 3 ダメージ =====
+    for (const sep of [false, true]) {
+        s = setup(); s.players.p1.board = [unit('c_potechi')];
+        const mark = unit('c_masasan'); mark.currentHealth = 5; mark.maxHealth = 5;
+        const other = unit('c_masasan'); other.currentHealth = 5; other.maxHealth = 5;
+        s.players.p2.board = [mark, other];
+        s = evolve(s, sep, { targetId: mark.instanceId });
+        assert.deepEqual(s.players.p2.board.map(c => c.currentHealth), [2, 5], `ぽてち: 選んだ 1 体だけに 3 ダメージ（超進化 ${sep}）`);
     }
 
     // ===== バランス変更: ウララ・大盛りごはん・amandava =====

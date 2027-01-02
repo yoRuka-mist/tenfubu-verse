@@ -38,7 +38,7 @@ try {
         spectatorView, SpectatorFxQueue,
     } = E;
 
-    assert.equal(PROTOCOL_VERSION, 17, 'PROTOCOL_VERSION must be 17');
+    assert.equal(PROTOCOL_VERSION, 18, 'PROTOCOL_VERSION must be 18');
 
     let seqId = 0;
     const wire = v => unpack(pack(v));
@@ -120,7 +120,7 @@ try {
         assert.ok((p.host.statFxEvents ?? []).some(e => e.atkDelta === -1 && e.targetInstanceId === foeKeep.instanceId));
     }
 
-    // 2) 〈てんむほ〉盞華（プレイ→しゑこ召喚＆メテオフィスト生成→超進化→しゑこ疾走＆白ツバキ＆+1/+1→メテオフィスト連携3）
+    // 2) 〈てんむほ〉盞華（プレイ→しゑこ召喚＆メテオフィスト生成→超進化→しゑこ疾走＆白ツバキ＆+1/+1→メテオフィスト連携2）
     {
         const p = makePair('SENKA', 'GENEI', 9);
         const senka = card('c_tenmuho_senka');
@@ -144,7 +144,7 @@ try {
         // 次の ACTION（生成メテオフィスト）が effectsBefore を運んで追いつく
         applyBoth(p, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0, instanceId: mf.instanceId, targetId: enemy.instanceId } });
         assert.deepEqual(getStateCheck(p.guest), getStateCheck(p.host), 'guest caught up via effectsBefore');
-        assert.equal(p.host.players.p2.board[0].currentHealth, 4, 'meteor fist rally 3 deals 1+3=4 to a follower');
+        assert.equal(p.host.players.p2.board[0].currentHealth, 4, 'meteor fist rally 2 deals 1+3=4 to a follower');
         assert.ok(p.host.players.p1.board.find(c => c?.defId === 'c_shieko').passiveAbilities.includes('STORM'));
         assert.ok(p.host.players.p1.board.find(c => c?.defId === 'c_white_tsubaki'));
     }

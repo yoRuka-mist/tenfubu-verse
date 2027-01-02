@@ -268,7 +268,7 @@ export const DeckBuilderScreen: React.FC<{
                 {editingName ? (
                     <div className="v-dname">
                         <div className="em v-face" style={leaderFace(info)} />
-                        <input type="text" autoFocus maxLength={DECK_NAME_MAX} value={name} onChange={event => setName(event.target.value)}
+                        <input type="text" aria-label="デッキの名前" autoFocus maxLength={DECK_NAME_MAX} value={name} onChange={event => setName(event.target.value)}
                             onBlur={() => { setEditingName(false); setName(value => value.trim() || '新しいデッキ'); }}
                             onKeyDown={event => { if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur(); }} />
                     </div>
@@ -360,7 +360,7 @@ export const DeckBuilderScreen: React.FC<{
                         </div>
                         <div className={`v-find${findOpen ? ' open' : ''}`}>
                             <button type="button" aria-label="名前でさがす" onClick={() => { if (findOpen) setQuery(''); setFindOpen(open => !open); }}><Icon name={findOpen ? 'close' : 'search'} /></button>
-                            <input ref={findRef} type="text" value={query} tabIndex={findOpen ? 0 : -1} onChange={event => setQuery(event.target.value)} />
+                            <input ref={findRef} type="text" aria-label="名前でさがす" value={query} tabIndex={findOpen ? 0 : -1} onChange={event => setQuery(event.target.value)} />
                         </div>
                     </div>
                     <div className="v-grid" ref={gridRef}>

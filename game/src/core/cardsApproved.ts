@@ -104,12 +104,12 @@ export const APPROVED_CARDS: Card[] = [
     },
     {
         id: 's_meteor_fist', name: 'メテオフィスト', cost: 1, type: 'SPELL',
-        description: '相手のフォロワーかリーダーを選び、1ダメージを与える。\n連携 3：さらに追加で、フォロワーなら3ダメージ、リーダーなら1ダメージ。',
+        description: '相手のフォロワーかリーダーを選び、1ダメージを与える。\n連携 2：さらに追加で、フォロワーなら3ダメージ、リーダーなら1ダメージ。',
         imageUrl: '/cards/meteor_fist.webp',
         attackEffectType: 'IMPACT',
         triggers: [{ trigger: 'FANFARE', effects: [
             { type: 'DAMAGE', targetType: 'SELECT_ENEMY_OR_LEADER', value: 1 },
-            { type: 'DAMAGE', targetType: 'SELECT_ENEMY_OR_LEADER', value: 3, leaderValue: 1, conditions: { allyCount: 3 } }
+            { type: 'DAMAGE', targetType: 'SELECT_ENEMY_OR_LEADER', value: 3, leaderValue: 1, conditions: { allyCount: 2 } }
         ] }]
     },
     {

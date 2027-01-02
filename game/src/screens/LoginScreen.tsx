@@ -68,12 +68,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, onBack
         }
     };
 
-    const handleKeyPress = (e: React.KeyboardEvent) => {
-        if (e.key === 'Enter' && !loading) {
-            handleLogin();
-        }
-    };
-
     return (
         <div style={{
             width: '100vw',
@@ -106,7 +100,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, onBack
 
                 {/* フォーム */}
                 <form
-                    onSubmit={(e) => { e.preventDefault(); handleLogin(); }}
+                    onSubmit={(e) => { e.preventDefault(); if (!loading) handleLogin(); }}
                     style={{
                         width: 400 * scale,
                         display: 'flex',
@@ -130,14 +124,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, onBack
                             name="username"
                             value={userId}
                             onChange={(e) => setUserId(e.target.value)}
-                            onKeyPress={handleKeyPress}
                             placeholder="player123"
                             disabled={loading}
                             autoComplete="username"
+                            // iPhone のキーボードを最初から英字で出す
+                            inputMode="email"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
                             style={{
                                 width: '100%',
                                 padding: `${12 * scale}px ${16 * scale}px`,
-                                fontSize: 16 * scale,
+                                fontSize: Math.max(16, 16 * scale), // 16px より小さいと、iPhone が勝手に拡大する
                                 borderRadius: 8 * scale,
                                 border: '2px solid #444',
                                 background: '#2a2a3e',
@@ -167,14 +165,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, onBack
                             name="password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
-                            onKeyPress={handleKeyPress}
                             placeholder="••••••"
                             disabled={loading}
                             autoComplete="current-password"
                             style={{
                                 width: '100%',
                                 padding: `${12 * scale}px ${16 * scale}px`,
-                                fontSize: 16 * scale,
+                                fontSize: Math.max(16, 16 * scale), // 16px より小さいと、iPhone が勝手に拡大する
                                 borderRadius: 8 * scale,
                                 border: '2px solid #444',
                                 background: '#2a2a3e',
@@ -210,6 +207,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, onBack
                         marginTop: 20 * scale
                     }}>
                         <button
+                            type="button"
                             onClick={onBack}
                             disabled={loading}
                             style={{
@@ -231,7 +229,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, onBack
                             戻る
                         </button>
                         <button
-                            onClick={handleLogin}
+                            type="submit"
                             disabled={loading}
                             style={{
                                 flex: 1,

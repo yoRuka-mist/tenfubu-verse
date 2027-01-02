@@ -233,9 +233,9 @@ try {
         assert.equal(refreshQueuedAction(foeGone, queued), undefined, '相手が消えたら送信破棄');
         // メテオフィストは targetSlot 無しなので 2 発とも chosenIds[0] に当たる
         const mf = hand(getCardDefinition('s_meteor_fist'));
-        const mfBase = setup({ mine: [unit('c_mono', 'm1'), unit('c_mono', 'm2'), unit('c_mono', 'm3')], theirs: [unit('c_mono', 'e1', { currentHealth: 5, maxHealth: 5 })], cards: [mf] });
+        const mfBase = setup({ mine: [unit('c_mono', 'm1'), unit('c_mono', 'm2')], theirs: [unit('c_mono', 'e1', { currentHealth: 5, maxHealth: 5 })], cards: [mf] });
         const mfAfter = play(mfBase, mf, ['e1']);
-        assert.equal(hp(mfAfter, 'e1'), 1, 'メテオフィスト連携3は同じフォロワーに 1+3=4 ダメージ');
+        assert.equal(hp(mfAfter, 'e1'), 1, 'メテオフィスト連携2は同じフォロワーに 1+3=4 ダメージ');
 
         // refreshQueuedAction の EVOLVE 検証（〈てんむほ〉盞華の超進化・解禁ターン統一）
         const tenmuho = unit('c_tenmuho_senka', 'tenmuho_e');

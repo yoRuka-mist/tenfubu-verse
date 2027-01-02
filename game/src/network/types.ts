@@ -21,7 +21,8 @@ import type { MatchLook } from '../core/looks';
 // 15: 〈てんむほ〉盞華が加えるメテオフィストのコストを 0 に。盞華のクエイクハウリングを超進化時からファンファーレへ移動
 // 16: つぶまる（人の姿）が加えるハムチャンのコストを 0 に
 // 17: あじゃの弱体化（Ver 2.28 で上げ忘れた分も）・2/3、まなりーの [ドレイン]、ぶっちーの [隠密]、悠長・オブ・ジ・アビスのコスト 2、リーダー枠 8 種・つぶまるの新カード 5 枚の追加
-export const PROTOCOL_VERSION = 17;
+// 18: メテオフィストの追加ダメージの条件を連携 3 から 2 に。ぽてちに、進化時の 3 ダメージを追加
+export const PROTOCOL_VERSION = 18;
 
 // Protocol Types
 export type NetworkMessage =

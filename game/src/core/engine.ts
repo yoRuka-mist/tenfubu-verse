@@ -505,7 +505,7 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_potechi', name: 'ぽてち', cost: 3, type: 'FOLLOWER',
         attack: 2, health: 3,
-        description: '[守護]\nファンファーレ：カードを1枚引く。',
+        description: '[守護]\nファンファーレ：カードを1枚引く。\n進化時：相手のフォロワー1体を選び、3ダメージ。',
         flavorText: '心のおちんちんがキングギドラ',
         imageUrl: '/cards/potechi.webp',
         evolvedImageUrl: '/cards/potechi_2.webp',
@@ -514,6 +514,9 @@ export const MOCK_CARDS: Card[] = [
         triggers: [{
             trigger: 'FANFARE',
             effects: [{ type: 'DRAW', value: 1 }]
+        }, {
+            trigger: 'EVOLVE',
+            effects: [{ type: 'DAMAGE', value: 3, targetType: 'SELECT_FOLLOWER' }]
         }]
     },
     {

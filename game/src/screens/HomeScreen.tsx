@@ -475,7 +475,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             {overlay?.kind === 'join' && (
                 <section className={`v-pop v-join v-panel gem v-rise${out}`}>
                     <h3 className="t">部屋に入る</h3>
-                    <input type="text" className="v-input" autoFocus placeholder="ID を貼り付け" value={joinId}
+                    <input type="text" className="v-input" aria-label="部屋の ID" autoFocus inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="ID を貼り付け" value={joinId}
                         onChange={event => { setJoinId(event.target.value); setJoinNotice(''); }}
                         onKeyDown={event => { if (event.key === 'Enter' && joinId.trim()) join(); }} />
                     <p className="v-note" role="status">{joinNotice}</p>
@@ -517,7 +517,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         <i aria-hidden="true" />
                         <div className="col">
                             <h4 className="t">大会に入る</h4>
-                            <input type="text" className="v-input" placeholder="大会の ID を貼り付け" value={tournamentId}
+                            <input type="text" className="v-input" aria-label="大会の ID" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="大会の ID を貼り付け" value={tournamentId}
                                 onChange={event => { setTournamentId(event.target.value); setTournamentNotice(''); }} />
                             <div className="v-rowbtns">
                                 <button type="button" className="v-btn vivid" style={{ '--c': '#4f8fe8' } as React.CSSProperties} disabled={!tournamentId.trim()} onClick={() => tournamentJoin('entry')}>参加</button>
