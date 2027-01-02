@@ -31,7 +31,8 @@ export type EffectType =
     | 'HEAL_LEADER' | 'HEAL_FOLLOWER' | 'BUFF_STATS' | 'GENERATE_CARD' | 'COST_REDUCTION' | 'CUSTOM' | 'RANDOM_SET_HP'
     | 'REDUCE_HAND_COST' | 'GRANT_LEADER_DAMAGE_SHIELD' | 'VISUAL_BUFF_ONLY'
     | 'RETURN_TO_HAND_SELF' | 'RECALL_ALLIES' | 'PP_RESTORE' | 'RECOVER_SEP' | 'DRAW_UNTIL' | 'REDUCE_ALL_HAND_COST' | 'TRANSFORM' | 'GRANT_LEADER_EFFECT' | 'COMBO_BUFF_SELF' | 'RANDOM_DAMAGE_BY_HAND' // つぶまるデッキ用: バウンス(自), PP回復, 超進化権回復(上限2), N枚までドロー, 全手札コスト減, 変化, リーダー効果付与, コンボバフ, 手札枚数分ランダムダメージ
-    | 'GRANT_TAG'; // 場の味方にタグ（ナックラー等）を付ける
+    | 'GRANT_TAG' // 場の味方にタグ（ナックラー等）を付ける
+    | 'SELF_EVOLVE'; // このカード自身が進化する（superEvolve: true なら超進化）。EP・SEP も、その番の進化の権利も使わない。進化時・超進化時の効果は発動する（対象や効果を選ぶ物は、選べないので発動しない）
 
 export interface AbilityEffect {
     graveyardOverride?: { min: number; value: number };
@@ -44,7 +45,7 @@ export interface AbilityEffect {
     targetCardId?: string; // For SUMMON
     generatedCost?: number; // GENERATE_CARD: 手札に加えたカードのコストをこの値にする（無ければ元のコスト）
     targetTag?: string; // For GRANT_TAG
-    // 条件。出した時（効果を並べる時）に判定: minTurn・bothMaxPpAtLeast（両者の最大PP）・combo・maxCombo・allyCount（このカード以外の自分のフォロワーの数）
+    // 条件。出した時（効果を並べる時）に判定: minTurn・bothMaxPpAtLeast（両者の最大PP）・combo・maxCombo・hamuchanSummoned（自分の場に出たハムチャンの累計）・allyCount（このカード以外の自分のフォロワーの数）
     // 解決の直前に判定: minGraveyard・maxGraveyard（自分の墓地の枚数。スペルは自身を除く）
     // 対象の絞り込み: tag・characterIn（人物名）・passive（その能力を持つものだけ）。召喚: keepFreeSlots（場にこの数の空きを残す）
     conditions?: { [key: string]: any }; // Flexible conditions
@@ -67,6 +68,8 @@ export interface AbilityEffect {
     ignoreHidden?: boolean;
     /** AOE_DAMAGE: 対象を並べた時に決めず、解決する時に場にいる全員に当てる（同じ効果を続けて行うカード用） */
     liveTargets?: boolean;
+    /** SELF_EVOLVE: true なら超進化 */
+    superEvolve?: boolean;
 }
 
 export interface TriggerDefinition {
@@ -125,6 +128,7 @@ export interface Card {
 
 export interface BoardCard extends Card {
     transformedFrom?: { id: string; image?: string }; // 変化で場に出たカードの、元のカード（同じ場所で入れ替わって見せるため）
+    selfEvolved?: 'EVOLVE' | 'SUPER_EVOLVE'; // カードの効果で進化した（盤面の上でくるっと回る簡単な演出を出すため）
     rallyReached?: number;
     immuneToEffects?: boolean;
     instanceId: string;

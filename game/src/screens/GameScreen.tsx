@@ -14,9 +14,10 @@ import { lookItem, sanitizeMatchLook, sleeveFile, type MatchLook } from '../core
 import { calculateMatchCoinReward, getEquippedFrame, sanitizeFrameId, type LeaderCosmeticsData, type LeaderFrameId } from '../core/leaderFrames';
 import { awardMatchCoins, createMatchRewardId, loadLocalCosmetics, queueLocalMatchReward, subscribeCosmetics } from '../core/leaderFrameStorage';
 import { PROTOCOL_VERSION, type NetworkMessage } from '../network/types';
-import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState, AbilityEffect, MatchFinishReason } from '../core/types';
+import { ClassType, Player, Card as CardModel, BoardCard, StampId, StampDisplay, GameState, AbilityEffect, MatchFinishReason } from '../core/types';
 import { Card, HandBonusGlow } from '../components/Card';
 import { TransformFx } from '../components/TransformFx';
+import { SELF_EVOLVE_MS, SELF_EVOLVE_REVEAL_MS, SelfEvolveFx } from '../components/SelfEvolveFx';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { BattleIntro } from '../components/BattleIntro';
 import { BattleOutro, OutroPhase } from '../components/BattleOutro';
@@ -835,6 +836,12 @@ const ReservedBadge: React.FC<{ queue: readonly Reservation[]; cardId?: string; 
 const superEntranceOf = (card: any, useSep?: boolean): 'DESCENT' | 'SHADOW_SEA' | undefined =>
     !useSep ? undefined : ({ c_god_aja: 'DESCENT', c_yoruka: 'SHADOW_SEA' } as const)[defIdOf(card) as 'c_god_aja'];
 /** 超進化した後の見た目（数値と神の光）。演出の終わりに見せる。本物はエンジンが作る */
+// 効果で進化する前の見た目（くるっと回る演出の前半）。盤面の表示がまだ進化前なら、そのまま使う
+const beforeSelfEvolve = (card: any) => {
+    if (!card.hasEvolved) return card;
+    const gain = card.selfEvolved === 'SUPER_EVOLVE' ? 3 : 2;
+    return { ...card, hasEvolved: false, immuneToEffects: false, canAttack: false, currentAttack: card.currentAttack - gain, currentHealth: card.currentHealth - gain, maxHealth: card.maxHealth - gain };
+};
 const superEvolvedLook = (card: any, divine: boolean) => ({
     ...card, hasEvolved: true, immuneToEffects: divine, canAttack: false,
     currentAttack: (card.currentAttack ?? card.attack) + 3, currentHealth: (card.currentHealth ?? card.health) + 3, maxHealth: (card.maxHealth ?? card.health) + 3,
@@ -3714,6 +3721,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // Special Summon Tracking (for cards appearing not from hand)
     const [summonedCardIds, setSummonedCardIds] = React.useState<Set<string>>(new Set());
+    const [selfEvolvingIds, setSelfEvolvingIds] = React.useState<readonly string[]>([]); // カードの効果で進化する演出の途中のカード
 
     // 攻撃・反撃の動きは presentAttack が要素を直接動かす（状態は持たない）
 
@@ -4519,6 +4527,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const isSummonBuffedEffect = current.effect.type === 'VISUAL_BUFF_ONLY';
             const isBuffEffectType = current.effect.type === 'BUFF_STATS' || current.effect.type === 'COMBO_BUFF_SELF';
             const isTransformEffect = current.effect.type === 'TRANSFORM';
+            const isSelfEvolveEffect = current.effect.type === 'SELF_EVOLVE'
+                && gameState.players[current.sourcePlayerId].board.some(c => c?.instanceId === (current.sourceCard as any).instanceId && !c?.hasEvolved);
 
             const delay = (isHealEffect || isSummonEffect || isSummonBuffedEffect || isBuffEffectType) ? 600 : 50;
             // yoRuka の効果の破壊は、登場時が闇の一太刀、超進化時が次元斬
@@ -4685,7 +4695,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             // RANDOM_DAMAGE_BY_TURN: 最終打の演出の後に解決する（間隔 × 発数 + 余裕300ms）。途中で切らない
             const rapidDamageDelay = isRapidDamage ? (targetCount * rapidDamageInterval(targetCount) + 300) : 0;
             const stateUpdateDelay = isRapidDamage ? rapidDamageDelay : cutTheme && (current.targetId || current.targetIds?.length) ? CUT_SPLIT_MS[cutTheme] : (isDamageOrDestroy ? 700 : delay);
-            const postActionDelay = isRapidDamage ? 200 : (isDamageOrDestroy ? 700 : isTransformEffect ? 650 : 0); // 変化は入れ替わりを見せてから次へ
+            const postActionDelay = isRapidDamage ? 200 : (isDamageOrDestroy ? 700 : isTransformEffect ? 650 : isSelfEvolveEffect ? SELF_EVOLVE_MS : 0); // 変化・効果での進化は、見せ終えてから次へ
 
             effectTimeoutRef.current = setTimeout(() => {
                 resolveEffects([current]);
@@ -4799,6 +4809,24 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     }, [gameState.turnCount, gameState.activePlayerId, currentPlayerId, notifiedTurn, gameState.firstPlayerId]);
 
     const prevPlayersRef = React.useRef<Record<string, Player>>(gameState.players); // Initial State
+
+    // カードの効果で進化した（SELF_EVOLVE）: 盤面の上で光って回る。盤面の表示が変わる前に始める
+    const selfEvolvePrevRef = React.useRef(gameState.players);
+    React.useLayoutEffect(() => {
+        const prevPlayers = selfEvolvePrevRef.current;
+        selfEvolvePrevRef.current = gameState.players;
+        const evolved = Object.keys(gameState.players).flatMap(pid => gameState.players[pid].board.filter((c): c is BoardCard =>
+            !!c?.selfEvolved && !!c.hasEvolved && !!prevPlayers[pid]?.board.some(p => p?.instanceId === c.instanceId && !p.hasEvolved)));
+        if (!evolved.length) return;
+        const ids = evolved.map(c => c.instanceId);
+        setSelfEvolvingIds(list => [...list, ...ids]);
+        playSE('fon.mp3', 0.6);
+        fxLater(SELF_EVOLVE_REVEAL_MS, () => {
+            playSE('kirakira.mp3', 0.5);
+            evolved.forEach(c => playCardVoice(c, c.selfEvolved === 'SUPER_EVOLVE' ? 'superEvolve' : 'evolve', audioSettingsRef.current));
+        });
+        fxLater(SELF_EVOLVE_MS, () => setSelfEvolvingIds(list => list.filter(id => !ids.includes(id))));
+    }, [gameState.players]);
 
     // Detect Special Summons (cards appearing on board not from hand)
     React.useEffect(() => {
@@ -9422,6 +9450,11 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     // --- Target Selection Handler ---
     // 対象を複数選ぶ効果の選び始め（無ければ undefined = 今まで通り 1 体を選ぶ）
+    // 効果で進化する演出（盤面の上だけ）。前半は進化前、後半は進化後のカードを回す
+    const selfEvolveFx = (card: any) => {
+        const face = (look: any) => <Card card={look} turnCount={gameState.turnCount} isOnBoard={true} suppressPassives={true} isLightMode={isLightMode} scale={scale * layout.cardZoom} style={{ width: layout.cardW * scale, height: layout.cardH * scale }} />;
+        return <SelfEvolveFx superEvolve={card.selfEvolved !== 'EVOLVE'} before={face(beforeSelfEvolve(card))} after={face(card)} />;
+    };
     const multiSelectionFor = (card: CardModel | null | undefined, kind: 'PLAY' | 'EVOLVE' | 'SUPER_EVOLVE'): MultiSelection | undefined => {
         if (!card) return undefined;
         const effect = kind === 'PLAY' ? multiSelectEffectOf(card, 'FANFARE')
@@ -11169,6 +11202,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             width: layout.cardW * scale,
                                             height: layout.cardH * scale,
                                             pointerEvents: 'auto',
+                                            zIndex: selfEvolvingIds.includes(c?.instanceId) ? 5 : undefined,
                                             opacity: (evolveAnimation && evolveAnimation.sourcePlayerId === opponentPlayerId && !!c?.instanceId && evolveAnimation.card.instanceId === c.instanceId) ? 0 : (c as any)?.isDying ? 0.8 : 1,
                                             transitionProperty: (evolveAnimation && evolveAnimation.sourcePlayerId === opponentPlayerId && !!c?.instanceId && evolveAnimation.card.instanceId === c.instanceId) ? 'none' : 'transform, left, opacity'
                                         }}>
@@ -11191,8 +11225,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                     backfaceVisibility: 'hidden',
                                                     WebkitBackfaceVisibility: 'hidden'
                                                 }}>
-                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(opponentPlayerId, c)} scale={scale * layout.cardZoom} isLightMode={isLightMode} style={{ width: layout.cardW * scale, height: layout.cardH * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (hoveredTarget?.type === 'FOLLOWER' && hoveredTarget.index === i && dragState?.sourceType === 'BOARD') ? '0 0 20px #f56565' : (dragState?.sourceType === 'BOARD' ? '0 0 20px #f6e05e' : undefined) }} isOnBoard={true} isSpecialSummoning={!c.revivedFrom && summonedCardIds.has((c as any).instanceId)} /> : <div style={{ width: layout.cardW * scale, height: layout.cardH * scale, border: '1px dashed rgba(255,255,255,0.1)', borderRadius: 8 }} />}
+                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(opponentPlayerId, c)} scale={scale * layout.cardZoom} isLightMode={isLightMode} style={{ width: layout.cardW * scale, height: layout.cardH * scale, opacity: 1 /* opacity handled by parent */, visibility: selfEvolvingIds.includes(c.instanceId) ? 'hidden' : undefined, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (hoveredTarget?.type === 'FOLLOWER' && hoveredTarget.index === i && dragState?.sourceType === 'BOARD') ? '0 0 20px #f56565' : (dragState?.sourceType === 'BOARD' ? '0 0 20px #f6e05e' : undefined) }} isOnBoard={true} isSpecialSummoning={!c.revivedFrom && summonedCardIds.has((c as any).instanceId)} /> : <div style={{ width: layout.cardW * scale, height: layout.cardH * scale, border: '1px dashed rgba(255,255,255,0.1)', borderRadius: 8 }} />}
                                                     {c?.transformedFrom && !c.isDying && <TransformFx image={c.transformedFrom.image} />}
+                                                    {c && !c.isDying && selfEvolvingIds.includes(c.instanceId) && selfEvolveFx(c)}
                                                 </div>
                                                 {/* Back - Sleeve (opponent's cards use opponent's class sleeve) */}
                                                 {c && (
@@ -11340,7 +11375,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                             border: (targetingState && c && targetingState.allowedTargetPlayerId === currentPlayerId && c.instanceId !== targetingState.excludeInstanceId) ? '2px solid #48bb78' : 'none',
                                             boxShadow: (targetingState && c && targetingState.allowedTargetPlayerId === currentPlayerId && c.instanceId !== targetingState.excludeInstanceId) ? '0 0 15px #48bb78' : 'none',
                                             borderRadius: 8,
-                                            zIndex: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 10 : 1,
+                                            zIndex: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 10 : selfEvolvingIds.includes(c?.instanceId) ? 5 : 1,
                                             opacity: (evolveAnimation && evolveAnimation.sourcePlayerId === currentPlayerId && !!c?.instanceId && evolveAnimation.card.instanceId === c.instanceId) ? 0 : (c as any)?.isDying ? 0.8 : 1,
                                             transitionProperty: (evolveAnimation && evolveAnimation.sourcePlayerId === currentPlayerId && !!c?.instanceId && evolveAnimation.card.instanceId === c.instanceId) ? 'none' : 'transform, left, opacity'
                                         } as React.CSSProperties}
@@ -11366,8 +11401,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                     backfaceVisibility: 'hidden',
                                                     WebkitBackfaceVisibility: 'hidden'
                                                 }}>
-                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(currentPlayerId, c)} scale={scale * layout.cardZoom} isLightMode={isLightMode} style={{ width: layout.cardW * scale, height: layout.cardH * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId && hoveredTarget?.type === 'FOLLOWER') ? '0 0 30px #f56565' : (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? '0 20px 30px rgba(0,0,0,0.6)' : undefined), pointerEvents: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 'none' : 'auto' }} isSelected={selectedCard?.card === c} isOnBoard={true} isSpecialSummoning={!c.revivedFrom && summonedCardIds.has((c as any).instanceId)} isMyTurn={gameState.activePlayerId === currentPlayerId} /> : <div style={{ width: layout.cardW * scale, height: layout.cardH * scale, border: '1px dashed rgba(255,255,255,0.2)', borderRadius: 8 }} />}
+                                                    {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(currentPlayerId, c)} scale={scale * layout.cardZoom} isLightMode={isLightMode} style={{ width: layout.cardW * scale, height: layout.cardH * scale, opacity: 1 /* opacity handled by parent */, visibility: selfEvolvingIds.includes(c.instanceId) ? 'hidden' : undefined, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId && hoveredTarget?.type === 'FOLLOWER') ? '0 0 30px #f56565' : (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? '0 20px 30px rgba(0,0,0,0.6)' : undefined), pointerEvents: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 'none' : 'auto' }} isSelected={selectedCard?.card === c} isOnBoard={true} isSpecialSummoning={!c.revivedFrom && summonedCardIds.has((c as any).instanceId)} isMyTurn={gameState.activePlayerId === currentPlayerId} /> : <div style={{ width: layout.cardW * scale, height: layout.cardH * scale, border: '1px dashed rgba(255,255,255,0.2)', borderRadius: 8 }} />}
                                                     {c?.transformedFrom && !c.isDying && <TransformFx image={c.transformedFrom.image} />}
+                                                    {c && !c.isDying && selfEvolvingIds.includes(c.instanceId) && selfEvolveFx(c)}
                                                 </div>
                                                 {/* Back - Sleeve (only for player's cards) */}
                                                 {c && (

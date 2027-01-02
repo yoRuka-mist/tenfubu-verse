@@ -1199,7 +1199,7 @@ export const MOCK_CARDS: Card[] = [
     {
         id: 'c_tsubumaru_human', name: 'つぶまる（人の姿）', cost: 6, type: 'FOLLOWER',
         attack: 4, health: 4,
-        description: '[守護][オーラ]\nファンファーレ：「ハムチャン」2枚を手札に加え、そのコストを0にする。相手のランダムなフォロワー2体を「ハムチャン」に変化させる。\n超進化時：自分のリーダーは、「自分のハムチャンが場に出た時、それは疾走を得る」を持つ。「ハムチャン」を2体場に出す。',
+        description: '[守護][オーラ]\nファンファーレ：「ハムチャン」2枚を手札に加え、そのコストを0にする。相手のランダムなフォロワー2体を「ハムチャン」に変化させる。お互いの最大PPが10以上で、このゲーム中に自分の場に出た「ハムチャン」の合計が10体以上なら、超進化する。\n超進化時：自分のリーダーは、「自分のハムチャンが場に出た時、それは疾走を得る」を持つ。「ハムチャン」を2体場に出す。',
         passiveAbilities: ['WARD', 'AURA'],
         imageUrl: '/cards/tsubumaru_human.webp',
         evolvedImageUrl: '/cards/tsubumaru_human_2.webp',
@@ -1211,7 +1211,8 @@ export const MOCK_CARDS: Card[] = [
                 effects: [
                     { type: 'GENERATE_CARD', targetCardId: 'TOKEN_HAMUCHAN', generatedCost: 0 },
                     { type: 'GENERATE_CARD', targetCardId: 'TOKEN_HAMUCHAN', generatedCost: 0 },
-                    { type: 'TRANSFORM', value: 2, targetCardId: 'TOKEN_HAMUCHAN', targetType: 'OPPONENT' }
+                    { type: 'TRANSFORM', value: 2, targetCardId: 'TOKEN_HAMUCHAN', targetType: 'OPPONENT' },
+                    { type: 'SELF_EVOLVE', superEvolve: true, conditions: { bothMaxPpAtLeast: 10, hamuchanSummoned: 10 } }
                 ]
             },
             {
@@ -1573,6 +1574,107 @@ export function withActivePlayTargets<T extends Card>(state: GameState, playerId
     return { ...card, triggers: card.triggers.map(t => t.trigger === 'FANFARE' ? { ...t, effects: t.effects.filter(active) } : t) };
 }
 
+// ===== 進化の中身（EP・SEP で進化する時と、カードの効果で進化する SELF_EVOLVE で同じ物を使う） =====
+/** 進化・超進化したステータスと能力にする */
+function applyEvolvedStats(follower: BoardCard, superEvolve: boolean): void {
+    const gain = superEvolve ? 3 : 2;
+    follower.hasEvolved = true;
+    if (superEvolve && follower.immuneOnSuperEvolve) follower.immuneToEffects = true;
+    follower.currentAttack += gain;
+    follower.currentHealth += gain;
+    follower.maxHealth += gain;
+    follower.canAttack = hasAttacksLeft(follower); // 突進と同じく召喚酔いを解く。攻撃済みなら戻さない
+    // 元の配列は定義と共有している事があるので、新しい配列にする
+    const passives = [...(follower.passiveAbilities || [])];
+    if (superEvolve && !passives.includes('IMMUNE_TO_DAMAGE_MY_TURN')) passives.push('IMMUNE_TO_DAMAGE_MY_TURN');
+    if (!passives.includes('STORM') && !passives.includes('RUSH')) passives.push('RUSH'); // 疾走があれば突進は要らない
+    follower.passiveAbilities = passives;
+}
+
+/** 進化時（超進化なら超進化時も）の効果。選ぶ効果（superEvolveChoices）は含まない */
+function evolveTriggerEffects(follower: BoardCard, superEvolve: boolean): AbilityEffect[] {
+    const of = (trigger: string) => (follower.triggers ?? []).filter(t => t.trigger === trigger).flatMap(t => t.effects);
+    return [...of('EVOLVE'), ...(follower.triggerAbilities?.EVOLVE ? [follower.triggerAbilities.EVOLVE] : []), ...(superEvolve ? of('SUPER_EVOLVE') : [])];
+}
+
+/** 進化の効果を、条件とランダムな対象を決めて並べる */
+function evolvePendingEffects(state: GameState, player: Player, playerId: string, follower: BoardCard, effects: AbilityEffect[], chosenIds: string[], rng: () => number): GameState['pendingEffects'] {
+    const queue: GameState['pendingEffects'] = [];
+    effects.forEach(queued => {
+        const e: AbilityEffect = queued.valueFromAttack ? { ...queued, value: follower.currentAttack } : queued;
+        // Check Conditions（出した時と同じ条件。残夢は解決の直前）
+        if (!queueConditionsMet(e, state, player, follower.instanceId)) return;
+        // Resolution of targets for visualization (EVOLVE)
+        // CRITICAL: Pre-calculate targets at queue time for consistent effect application
+        let resolvedTargetIds: string[] | undefined = undefined;
+        let precalcRandom = false;
+        const opponentPid = playerId === 'p1' ? 'p2' : 'p1';
+        const selfPid = playerId;
+
+        if (e.type === 'RANDOM_DESTROY' || e.type === 'RANDOM_SET_HP' || e.type === 'RANDOM_DAMAGE') {
+            // Pre-calculate random targets for visualization
+            // RANDOM_DAMAGE needs pre-calculation for correct effect display in online play
+            const targetPid = e.targetType === 'SELF' ? selfPid : opponentPid;
+            const targetBoard = state.players[targetPid].board;
+            const count = e.type === 'RANDOM_DAMAGE' ? (e.value2 || 1) : (e.value || 1);
+
+            const validIndices = targetBoard.map((c, i) => c ? i : -1).filter(i => i !== -1);
+            if (isMultiTargetShuffleRandom(e.type, targetBoard, validIndices, count)) precalcRandom = true;
+            for (let i = validIndices.length - 1; i > 0; i--) {
+                const j = Math.floor(rng() * (i + 1));
+                [validIndices[i], validIndices[j]] = [validIndices[j], validIndices[i]];
+            }
+            const selectedIndices = validIndices.slice(0, count);
+            resolvedTargetIds = selectedIndices.map(i => targetBoard[i]!.instanceId);
+            console.log(`[Engine EVOLVE] ${e.type}: Pre-calculated ${resolvedTargetIds.length} targets:`, resolvedTargetIds);
+        }
+        // CRITICAL: Pre-calculate ALL_FOLLOWERS targets at queue time
+        else if (e.targetType === 'ALL_FOLLOWERS' || e.type === 'AOE_DAMAGE') {
+            const targetBoard = state.players[opponentPid].board;
+            resolvedTargetIds = targetBoard
+                .filter(c => c !== null)
+                .map(c => c!.instanceId);
+            console.log(`[Engine EVOLVE] Pre-calculated ALL_FOLLOWERS targets: ${resolvedTargetIds.length} units`);
+        }
+        else if (e.targetType === 'ALL_OTHER_FOLLOWERS') {
+            const targetBoard = state.players[selfPid].board;
+            resolvedTargetIds = targetBoard
+                .filter(c => c !== null && c.instanceId !== follower.instanceId)
+                .map(c => c!.instanceId);
+        }
+
+        const requiresTargetSelection = !!e.targetType && SELECT_TARGET_TYPES.includes(e.targetType);
+        const pendingItem = {
+            sourceCard: follower,
+            effect: e,
+            sourcePlayerId: playerId,
+            targetId: requiresTargetSelection && !e.select ? chosenIds[0] : undefined,
+            targetIds: e.select ? [...chosenIds] : resolvedTargetIds
+        };
+        if (engineSimulationMode && precalcRandom) {
+            simRandomPendingEffects.add(pendingItem);
+        }
+        queue.push(pendingItem);
+    });
+    return queue;
+}
+
+/** 味方が進化した時に、手札で働く効果 */
+function applyEvolveHandEffects(state: GameState, player: Player, superEvolve: boolean): void {
+    // 手札で働く効果: ON_EVOLVE（味方フォロワーが進化/超進化した時）・ON_SUPER_EVOLVE（超進化した時だけ）、手札カードのコストを減少
+    player.hand = player.hand.map((handCard: any) => {
+        const handTrigger = handCard.handEffect?.trigger;
+        if ((handTrigger === 'ON_EVOLVE' || (superEvolve && handTrigger === 'ON_SUPER_EVOLVE')) && handCard.handEffect.effect === 'COST_REDUCTION') {
+            const newCost = Math.max(0, handCard.cost - handCard.handEffect.value);
+            if (newCost !== handCard.cost) {
+                state.logs.push(`${handCard.name} のコストが${handCard.handEffect.value}下がった（手札で働く）`);
+                return { ...handCard, cost: newCost, baseCost: newCost };
+            }
+        }
+        return handCard;
+    });
+}
+
 /** 進化・超進化の解禁条件（ターン・進化権・残数）。UI・エンジン・検証で単一化する */
 export function canPlayerEvolve(player: Player, turnCount: number, isFirstPlayer: boolean, useSep: boolean): boolean {
     if (!player.canEvolveThisTurn) return false;
@@ -1631,6 +1733,7 @@ function queueConditionsMet(effect: AbilityEffect, state: GameState, player: Pla
         Math.min(state.players.p1.maxPp, state.players.p2.maxPp) < cond.bothMaxPpAtLeast) return false;
     if (cond.combo && combo < cond.combo) return false;
     if (cond.maxCombo !== undefined && combo > cond.maxCombo) return false;
+    if (cond.hamuchanSummoned !== undefined && (player.hamuchanSummonedCount ?? 0) < cond.hamuchanSummoned) return false;
     if (cond.allyCount !== undefined) {
         const allies = player.board.filter(c => c && c.instanceId !== sourceInstanceId).length;
         if (allies < cond.allyCount) return false;
@@ -2869,6 +2972,7 @@ function processSingleEffect(
                             hasEvolved: false // 進化状態をリセット
                         };
                     delete stolenCard.rallyReached;
+                    delete stolenCard.selfEvolved;
                     applyEnterBoardEffects(newState, myPlayer, stolenCard);
                         myPlayer.board.push(stolenCard);
                         newState.logs.push(`${myPlayer.name} は ${stolenCard.name} を自分の場に出した`);
@@ -3005,6 +3109,20 @@ function processSingleEffect(
                     newState.logs.push(`${card.name} は手札がいっぱいで消滅した（墓地へ）`);
                 }
             }
+            break;
+        }
+        case 'SELF_EVOLVE': {
+            // カードの効果で自分が進化する。EP・SEP と、その番の進化の権利は使わない
+            const player = newState.players[sourcePlayerId];
+            const follower = player.board.find(c => c?.instanceId === (sourceCard as BoardCard).instanceId);
+            if (!follower || follower.hasEvolved) break; // 場を離れた・もう進化している
+            const superEvolve = !!effect.superEvolve;
+            applyEvolvedStats(follower, superEvolve);
+            follower.selfEvolved = superEvolve ? 'SUPER_EVOLVE' : 'EVOLVE';
+            newState.logs.push(`${follower.name} は効果で${superEvolve ? '超進化' : '進化'}した！`);
+            const effects = evolveTriggerEffects(follower, superEvolve).filter(e => !e.targetType || !SELECT_TARGET_TYPES.includes(e.targetType));
+            newState.pendingEffects = [...(newState.pendingEffects || []), ...evolvePendingEffects(newState, player, sourcePlayerId, follower, effects, [], rng)];
+            applyEvolveHandEffects(newState, player, superEvolve);
             break;
         }
         case 'GRANT_TAG': {
@@ -4068,6 +4186,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                     passiveAbilities: card.passiveAbilities ? [...card.passiveAbilities] : [],
                     hadStealth: card.passiveAbilities?.includes('STEALTH') ?? false // 隠密を持っていた場合、守護無視効果を永続化
                 };
+                delete newFollower.selfEvolved; // 手札に戻ったカードを出し直した時に、進化の演出が残らないように
                 if (card.passiveAbilities?.includes('STORM') || card.passiveAbilities?.includes('RUSH')) {
                     newFollower.canAttack = true;
                 }
@@ -4264,22 +4383,7 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
                 // player.evolutionsUsed += 1; // Super Evolve doesn't consume EP
 
 
-                follower.hasEvolved = true;
-                if (follower.immuneOnSuperEvolve) follower.immuneToEffects = true;
-                follower.currentAttack += 3;
-                follower.currentHealth += 3;
-                follower.maxHealth += 3;
-                follower.canAttack = hasAttacksLeft(follower); // Rush-like effect (can attack followers)。攻撃済みなら戻さない
-
-                // Add Immunity and Rush (only if not already having STORM)
-                // Create a new array to avoid reference issues
-                const passives = [...(follower.passiveAbilities || [])];
-                if (!passives.includes('IMMUNE_TO_DAMAGE_MY_TURN')) passives.push('IMMUNE_TO_DAMAGE_MY_TURN');
-                // Only add RUSH if the follower doesn't have STORM (STORM is superior)
-                if (!passives.includes('STORM') && !passives.includes('RUSH')) {
-                    passives.push('RUSH');
-                }
-                follower.passiveAbilities = passives;
+                applyEvolvedStats(follower, true);
 
                 console.log(`[Engine] Super Evolved ${follower.name}! SEP remaining: ${player.sep}`);
 
@@ -4292,36 +4396,14 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
 
                 player.evolutionsUsed += 1;
                 player.canEvolveThisTurn = false; // Consume turn evolution right
-                follower.hasEvolved = true;
-                follower.currentAttack += 2;
-                follower.currentHealth += 2;
-                follower.maxHealth += 2;
-                follower.canAttack = hasAttacksLeft(follower); // 突進と同じく召喚酔いを解く。攻撃済みなら戻さない
-
-                // Only add RUSH if the follower doesn't already have STORM or RUSH
-                // STORM is superior to RUSH, so we don't add RUSH if STORM exists
-                // Create a new array to avoid reference issues
-                const currentPassives = [...(follower.passiveAbilities || [])];
-                if (!currentPassives.includes('STORM') && !currentPassives.includes('RUSH')) {
-                    currentPassives.push('RUSH');
-                }
-                follower.passiveAbilities = currentPassives;
+                applyEvolvedStats(follower, false);
             }
 
             // Queue Effects (EVOLVE or SUPER_EVOLVE trigger)
             const effectsToQueue: AbilityEffect[] = [];
 
-            // Always queue EVOLVE effects if present
-            follower.triggers?.filter((t: any) => t.trigger === 'EVOLVE').forEach((t: any) => effectsToQueue.push(...t.effects));
-            if (follower.triggerAbilities?.EVOLVE) { // Legacy support for EVOLVE
-                effectsToQueue.push(follower.triggerAbilities.EVOLVE);
-            }
-
-            // If Super Evolving, also queue SUPER_EVOLVE effects
-            if (useSep) {
-                follower.triggers?.filter((t: any) => t.trigger === 'SUPER_EVOLVE').forEach((t: any) => effectsToQueue.push(...t.effects));
-                if (evolveChoice && follower.superEvolveChoices) effectsToQueue.push(...follower.superEvolveChoices[evolveChoice - 1].effects);
-            }
+            effectsToQueue.push(...evolveTriggerEffects(follower, !!useSep));
+            if (useSep && evolveChoice && follower.superEvolveChoices) effectsToQueue.push(...follower.superEvolveChoices[evolveChoice - 1].effects);
 
             // 対象を選ぶ効果（1 体・複数）: 出す時と同じ検証。正しくなければ進化ごと無かった事にする（ホストの検証）
             const chosen = chosenTargetIds(action.payload);
@@ -4334,79 +4416,11 @@ const internalGameReducer = (state: GameState, action: GameAction): GameState =>
             }
             const chosenIds: string[] = Array.isArray(chosen) ? chosen : [];
 
-            // Append to NEW array
-            let newPendingEffects = [...(newState.pendingEffects || [])];
-            effectsToQueue.forEach(queued => {
-                const e: AbilityEffect = queued.valueFromAttack ? { ...queued, value: follower.currentAttack } : queued;
-                // Check Conditions（出した時と同じ条件。残夢は解決の直前）
-                if (!queueConditionsMet(e, newState, player, follower.instanceId)) return;
-                // Resolution of targets for visualization (EVOLVE)
-                // CRITICAL: Pre-calculate targets at queue time for consistent effect application
-                let resolvedTargetIds: string[] | undefined = undefined;
-                let precalcRandom = false;
-                const opponentPid = action.playerId === 'p1' ? 'p2' : 'p1';
-                const selfPid = action.playerId;
-
-                if (e.type === 'RANDOM_DESTROY' || e.type === 'RANDOM_SET_HP' || e.type === 'RANDOM_DAMAGE') {
-                    // Pre-calculate random targets for visualization
-                    // RANDOM_DAMAGE needs pre-calculation for correct effect display in online play
-                    const targetPid = e.targetType === 'SELF' ? selfPid : opponentPid;
-                    const targetBoard = newState.players[targetPid].board;
-                    const count = e.type === 'RANDOM_DAMAGE' ? (e.value2 || 1) : (e.value || 1);
-
-                    const validIndices = targetBoard.map((c, i) => c ? i : -1).filter(i => i !== -1);
-                    if (isMultiTargetShuffleRandom(e.type, targetBoard, validIndices, count)) precalcRandom = true;
-                    for (let i = validIndices.length - 1; i > 0; i--) {
-                        const j = Math.floor(rng() * (i + 1));
-                        [validIndices[i], validIndices[j]] = [validIndices[j], validIndices[i]];
-                    }
-                    const selectedIndices = validIndices.slice(0, count);
-                    resolvedTargetIds = selectedIndices.map(i => targetBoard[i]!.instanceId);
-                    console.log(`[Engine EVOLVE] ${e.type}: Pre-calculated ${resolvedTargetIds.length} targets:`, resolvedTargetIds);
-                }
-                // CRITICAL: Pre-calculate ALL_FOLLOWERS targets at queue time
-                else if (e.targetType === 'ALL_FOLLOWERS' || e.type === 'AOE_DAMAGE') {
-                    const targetBoard = newState.players[opponentPid].board;
-                    resolvedTargetIds = targetBoard
-                        .filter(c => c !== null)
-                        .map(c => c!.instanceId);
-                    console.log(`[Engine EVOLVE] Pre-calculated ALL_FOLLOWERS targets: ${resolvedTargetIds.length} units`);
-                }
-                else if (e.targetType === 'ALL_OTHER_FOLLOWERS') {
-                    const targetBoard = newState.players[selfPid].board;
-                    resolvedTargetIds = targetBoard
-                        .filter(c => c !== null && c.instanceId !== follower.instanceId)
-                        .map(c => c!.instanceId);
-                }
-
-                const requiresTargetSelection = !!e.targetType && SELECT_TARGET_TYPES.includes(e.targetType);
-                const pendingItem = {
-                    sourceCard: follower,
-                    effect: e,
-                    sourcePlayerId: action.playerId,
-                    targetId: requiresTargetSelection && !e.select ? chosenIds[0] : undefined,
-                    targetIds: e.select ? [...chosenIds] : resolvedTargetIds
-                };
-                if (engineSimulationMode && precalcRandom) {
-                    simRandomPendingEffects.add(pendingItem);
-                }
-                newPendingEffects.push(pendingItem);
-            });
+            const newPendingEffects = [...(newState.pendingEffects || []), ...evolvePendingEffects(newState, player, action.playerId, follower, effectsToQueue, chosenIds, rng)];
 
             console.log(`[Engine] EVOLVE: Queued ${effectsToQueue.length} effects. Total pending: ${newPendingEffects.length}`);
 
-            // 手札で働く効果: ON_EVOLVE（味方フォロワーが進化/超進化した時）・ON_SUPER_EVOLVE（超進化した時だけ）、手札カードのコストを減少
-            player.hand = player.hand.map((handCard: any) => {
-                const handTrigger = handCard.handEffect?.trigger;
-                if ((handTrigger === 'ON_EVOLVE' || (useSep && handTrigger === 'ON_SUPER_EVOLVE')) && handCard.handEffect.effect === 'COST_REDUCTION') {
-                    const newCost = Math.max(0, handCard.cost - handCard.handEffect.value);
-                    if (newCost !== handCard.cost) {
-                        newState.logs.push(`${handCard.name} のコストが${handCard.handEffect.value}下がった（手札で働く）`);
-                        return { ...handCard, cost: newCost, baseCost: newCost };
-                    }
-                }
-                return handCard;
-            });
+            applyEvolveHandEffects(newState, player, !!useSep);
 
             // Commit - Completely Fresh State
             const finalState = {

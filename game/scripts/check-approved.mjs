@@ -203,6 +203,32 @@ try {
         assert.equal(evolve(k, false).players.p1.hand.length, 1, '通常の進化では増えない');
     }
     {
+        // SELF_EVOLVE（EP・SEP を使わない進化）: つぶまる（人の姿）は、お互いの最大 PP が 10・ハムチャンが累計 10 体で、出した時に超進化する
+        const start = (ham, pp1, pp2) => {
+            const s = setup(); s.players.p1.hamuchanSummonedCount = ham; s.players.p1.maxPp = pp1; s.players.p2.maxPp = pp2;
+            s.players.p1.sep = 0; s.players.p1.evolutionsUsed = 2; s.players.p1.canEvolveThisTurn = true;
+            return s;
+        };
+        const me = s => s.players.p1.board.find(c => c.defId === 'c_tsubumaru_human');
+        for (const [ham, pp1, pp2] of [[9, 10, 10], [10, 9, 10], [10, 10, 9]]) {
+            const s = play(start(ham, pp1, pp2), 'c_tsubumaru_human');
+            assert.equal(!!me(s).hasEvolved, false, `人の姿: 条件に足りない時は進化しない ${ham}/${pp1}/${pp2}`);
+            assert.equal(me(s).selfEvolved, undefined);
+        }
+        const s = play(start(10, 10, 10), 'c_tsubumaru_human'), c = me(s), p = s.players.p1;
+        assert.deepEqual([c.hasEvolved, c.selfEvolved, c.currentAttack, c.currentHealth, c.maxHealth], [true, 'SUPER_EVOLVE', 7, 7, 7], '人の姿: 超進化のステータス');
+        assert.ok(c.passiveAbilities.includes('IMMUNE_TO_DAMAGE_MY_TURN') && c.passiveAbilities.includes('RUSH') && c.canAttack, '人の姿: 超進化の能力');
+        assert.deepEqual([p.sep, p.evolutionsUsed, p.canEvolveThisTurn], [0, 2, true], 'EP・SEP・この番の進化の権利を使わない');
+        assert.ok(p.leaderEffects.some(e => e.id === 'hamuchan_storm'), '超進化時のリーダー効果が付く');
+        const hams = p.board.filter(x => x.defId === 'TOKEN_HAMUCHAN');
+        assert.equal(hams.length, 2); assert.ok(hams.every(x => x.passiveAbilities.includes('STORM')), '出したハムチャンは疾走');
+        assert.ok(!getCardDefinition('c_tsubumaru_human').passiveAbilities.includes('RUSH'), '定義の配列を書き換えない');
+        // 手札に戻して出し直すと、印は残らない
+        const back = structuredClone(s); back.players.p1.hand = [{ ...me(s) }]; back.players.p1.board = []; back.players.p1.hamuchanSummonedCount = 0; back.players.p1.pp = 10;
+        const again = drain(gameReducer(back, { type: 'PLAY_CARD', playerId: 'p1', payload: { cardIndex: 0 } }));
+        assert.deepEqual([!!me(again).hasEvolved, me(again).selfEvolved], [false, undefined], '出し直したカードに進化の印が残らない');
+    }
+    {
         // つぶまる（人の姿）: 加えるハムチャン 2 枚は 0 コスト。元のハムチャンと、ほかのカードが加える分は 1 コストのまま
         const h = play(setup(), 'c_tsubumaru_human');
         assert.deepEqual(h.players.p1.hand.map(c => [c.defId, c.cost]), [['TOKEN_HAMUCHAN', 0], ['TOKEN_HAMUCHAN', 0]], 'つぶまる（人の姿）のファンファーレ');
@@ -850,8 +876,8 @@ try {
     }
     // 手札の黄緑の光（hasActivePlayBonus）: 今出すと条件つきの効果が発動するか
     {
-        const ready = (key, { combo = 0, allies = 0, grave = 0, maxPp = 9 } = {}) => {
-            const g = setup(); const p = g.players.p1; p.comboCount = combo; p.maxPp = maxPp;
+        const ready = (key, { combo = 0, allies = 0, grave = 0, maxPp = 9, ham = 10 } = {}) => {
+            const g = setup(); const p = g.players.p1; p.hamuchanSummonedCount = ham; p.comboCount = combo; p.maxPp = maxPp;
             p.board = Array.from({ length: allies }, () => unit()); p.graveyard = Array.from({ length: grave }, () => unit());
             return [hasActivePlayBonus(g, 'p1', hand(key)), g];
         };
@@ -860,6 +886,9 @@ try {
         at('c_shintsubu', 'combo', 2, 3);
         at('s_meteor_fist', 'allies', 1, 2);
         at('s_dream_ember', 'grave', 4, 5);
+        { // 人の姿は、最大 PP 10 でもハムチャンが 9 体なら光らない
+            assert.equal(ready('c_tsubumaru_human', { maxPp: 10, ham: 9 })[0], false); assert.equal(ready('c_tsubumaru_human', { maxPp: 10, ham: 10 })[0], true);
+        }
         for (const c of MOCK_CARDS) {
             const fan = (c.triggers ?? []).filter(t => t.trigger === 'FANFARE').flatMap(t => t.effects);
             const combos = fan.map(e => e.conditions?.combo).filter(Boolean);

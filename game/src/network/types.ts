@@ -23,7 +23,8 @@ import type { MatchLook } from '../core/looks';
 // 17: あじゃの弱体化（Ver 2.28 で上げ忘れた分も）・2/3、まなりーの [ドレイン]、ぶっちーの [隠密]、悠長・オブ・ジ・アビスのコスト 2、リーダー枠 8 種・つぶまるの新カード 5 枚の追加
 // 18: メテオフィストの追加ダメージの条件を連携 3 から 2 に。ぽてちに、進化時の 3 ダメージを追加
 // 19: つぶまるの新カード 2 枚（つぶまる茶・つぶまる紺）の追加
-export const PROTOCOL_VERSION = 19;
+// 20: カードの効果での進化（SELF_EVOLVE）。つぶまる（人の姿）が条件を満たすと、出した時に超進化する
+export const PROTOCOL_VERSION = 20;
 
 // Protocol Types
 export type NetworkMessage =

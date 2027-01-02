@@ -70,7 +70,8 @@ function publicBoardCard(card: BoardCard, alias: SpectatorAlias) {
     return {
         alias: alias(cardKey(card)), name, cost, passiveAbilities, currentAttack, currentHealth, maxHealth,
         hasEvolved, hasBarrier, baseAttack, baseHealth, canAttack, attacksMade, turnPlayed, hadStealth,
-        ...(card.immuneToEffects ? { immuneToEffects: true } : {})
+        ...(card.immuneToEffects ? { immuneToEffects: true } : {}),
+        ...(card.selfEvolved ? { selfEvolved: card.selfEvolved } : {})
     };
 }
 
@@ -210,7 +211,8 @@ function cleanCard(raw: unknown) {
         baseHealth: typeof raw.baseHealth === 'number' ? int(raw.baseHealth) : undefined,
         canAttack: raw.canAttack === true, attacksMade: int(raw.attacksMade, 9), turnPlayed: int(raw.turnPlayed, 1000),
         hadStealth: raw.hadStealth === true,
-        ...(raw.immuneToEffects === true ? { immuneToEffects: true } : {})
+        ...(raw.immuneToEffects === true ? { immuneToEffects: true } : {}),
+        ...(raw.selfEvolved === 'EVOLVE' || raw.selfEvolved === 'SUPER_EVOLVE' ? { selfEvolved: raw.selfEvolved } : {})
     };
 }
 
