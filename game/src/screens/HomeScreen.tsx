@@ -11,6 +11,7 @@ import { parseBattleInvite } from '../network/peerConfig';
 import { parseTournamentId, type TournamentSize } from '../network/tournament';
 import type { TournamentRequest } from '../App';
 import { CLASS_INFO, CLASS_ORDER, TITLE_BG, assetUrl, useV2Rem, leaderFace } from '../ui/classInfo';
+import { DIFFICULTIES, loadCpuOpponent, saveCpuOpponent, type OpponentPick } from '../ui/cpuOptions';
 import { activeDeckInfo, cardById, cardImage, deckSignature, summarize } from '../ui/deckUtil';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { Icon, type IconName } from '../ui/Icon';
@@ -28,7 +29,6 @@ import '../ui/v2.css';
 
 type Tab = 'home' | 'deck' | 'ranking' | 'settings';
 type StartMode = 'CPU' | 'HOST' | 'JOIN' | 'CASUAL_MATCH' | 'RANKED_MATCH' | 'RANDOM_MATCH';
-type OpponentPick = ClassType | 'RANDOM';
 type Overlay =
     | { kind: 'deck'; backTo?: AIDifficulty } // backTo: CPU 戦の確認から開いた時は、選んだ後に確認へ戻る
     | { kind: 'cpu'; difficulty: AIDifficulty }
@@ -43,14 +43,8 @@ const TABS: { id: Tab; icon: IconName; label: string; color: string }[] = [
     { id: 'ranking', icon: 'chart', label: 'データ', color: '#9a6cf0' },
     { id: 'settings', icon: 'gear', label: '設定', color: '#9aa0aa' },
 ];
-const DIFFICULTIES: { id: AIDifficulty; label: string; color: string }[] = [
-    { id: 'EASY', label: 'かんたん', color: '#3fb56e' },
-    { id: 'NORMAL', label: 'ふつう', color: '#3d8fd6' },
-    { id: 'HARD', label: 'オニ', color: '#d2374d' },
-];
 
-// CPU 戦の相手クラス（覚えておく）と、確認を済ませたデッキ（初回とデッキを変えた直後だけ確認を出す）
-const CPU_OPPONENT_KEY = 'tenfubu.cpuOpponent.v1';
+// CPU 戦の前に、確認を済ませたデッキ（初回とデッキを変えた直後だけ確認を出す）
 const CPU_CONFIRMED_KEY = 'tenfubu.cpuConfirmedDeck.v1';
 const SHOW_HANDS_KEY = 'spectatorShowHands';
 const readStored = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -156,10 +150,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const [deckVersion, setDeckVersion] = useState(0); // 保存・使うデッキが変わるたびに増やして読み直す
     const [swapKey, setSwapKey] = useState(0);
     const [classRatings, setClassRatings] = useState<Partial<Record<ClassType, ClassRating>>>({});
-    const [cpuOpponent, setCpuOpponent] = useState<OpponentPick>(() => {
-        const saved = readStored(CPU_OPPONENT_KEY);
-        return CLASS_ORDER.includes(saved as ClassType) ? saved as ClassType : 'RANDOM';
-    });
+    const [cpuOpponent, setCpuOpponent] = useState<OpponentPick>(loadCpuOpponent);
     const [joinId, setJoinId] = useState('');
     const [joinNotice, setJoinNotice] = useState('');
     const [tournamentSize, setTournamentSize] = useState<TournamentSize>(4);
@@ -255,7 +246,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     };
     const pickOpponent = (pick: OpponentPick) => {
         setCpuOpponent(pick);
-        writeStored(CPU_OPPONENT_KEY, pick);
+        saveCpuOpponent(pick);
     };
     const opponentLabel = cpuOpponent === 'RANDOM' ? 'ランダム' : CLASS_INFO[cpuOpponent].name;
 

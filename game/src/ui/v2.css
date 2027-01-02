@@ -623,6 +623,7 @@ dialog.v-frame-dialog::backdrop {
 .v-wait .roomid .v-btn { height: 3.2rem; padding: 0 1.1rem; font-size: 1rem; --c: #4f8fe8; flex: none; }
 .v-wait .opts { grid-column: 1 / -1; display: flex; justify-content: center; gap: .8rem; }
 .v-wait .opts .v-btn { height: 2.7rem; padding: 0 1rem; font-size: .95rem; --c: #9a5fe0; }
+.v-wait .opts { align-items: center; } .v-wait .opts .lead { color: #d9d2e6; font-size: 1.05rem; margin-right: .3rem; } .v-wait .opts .v-btn.vivid { min-width: 8rem; }
 .v-wait .rk { color: #e2a55c; } .v-wait .rk b { color: #8df0a8; margin-left: .3rem; }
 
 /* ---------- ランキング（自分の戦績・表示名もここ） ---------- */
@@ -928,7 +929,7 @@ dialog.v-frame-dialog::backdrop {
     .v-wait .v-side .l1 { font-size: 1.5rem; } .v-wait .v-side .l2 { font-size: 1.1rem; }
     .v-wait .status { font-size: 1.25rem; } .v-wait .acts .v-btn { height: 4.4rem; font-size: 1.4rem; min-width: 18rem; }
     .v-wait.room .acts .v-btn { height: 3.8rem; }
-    .v-wait .roomid .id { font-size: 1.15rem; } .v-wait .roomid .v-btn { height: 3.8rem; font-size: 1.25rem; } .v-wait .opts .v-btn { height: 3.8rem; font-size: 1.2rem; }
+    .v-wait .roomid .id { font-size: 1.15rem; } .v-wait .roomid .v-btn { height: 3.8rem; font-size: 1.25rem; } .v-wait .opts .v-btn { height: 3.8rem; font-size: 1.2rem; } .v-wait .opts .lead { font-size: 1.25rem; }
 
     .v-rank { top: .6rem; bottom: 5rem; gap: .5rem; }
     .v-me { padding: .3rem 1rem .3rem .4rem; } .v-me .face { width: 3rem; height: 3rem; } .v-me .nm { font-size: 1.5rem; }

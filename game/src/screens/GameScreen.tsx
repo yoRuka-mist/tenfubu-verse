@@ -201,6 +201,8 @@ interface GameScreenProps {
     opponentName?: string;
     // トーナメントの試合（ルームマッチの HOST/JOIN）: 勝敗が確定したら 1 回知らせる。再戦は出さない
     tournament?: { onResult: (won: boolean) => void };
+    // ランダムマッチの待機をしながらの CPU 戦: メニューの横に出す待機の印。抜けると待機の板へ戻り、クラスは変えられない
+    waitingChip?: React.ReactNode;
 }
 
 
@@ -1619,6 +1621,8 @@ interface GameOverScreenProps {
     spectatorWinnerName?: string;
     // トーナメントの試合: 再戦・クラス変更を出さず、退出はトーナメント表へ
     isTournament?: boolean;
+    // ランダムマッチを待ちながらの CPU 戦: クラス変更を出さず、退出は待機の板へ
+    isWaitingMatch?: boolean;
     // 試合終了時のコイン獲得数（0 または観戦時は非表示）
     coinReward?: number;
     coinSaveWarning?: boolean;
@@ -1634,7 +1638,7 @@ type ResultAnimPhase =
     | 'buttons'         // ボタン
     | 'complete';       // 完了
 
-const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematching, onLeave, isOnline, isRoomMatch = true, canRematch = true, myRematchRequested, opponentRematchRequested, battleStats, selectedCardInfo, onCardInfoClick, victoryReason = 'normal', isRankedMatch = false, ratingResult, scale = 1, spectatorWinnerName, isTournament = false, coinReward = 0, coinSaveWarning = false }: GameOverScreenProps) => {
+const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematching, onLeave, isOnline, isRoomMatch = true, canRematch = true, myRematchRequested, opponentRematchRequested, battleStats, selectedCardInfo, onCardInfoClick, victoryReason = 'normal', isRankedMatch = false, ratingResult, scale = 1, spectatorWinnerName, isTournament = false, isWaitingMatch = false, coinReward = 0, coinSaveWarning = false }: GameOverScreenProps) => {
     useCardArtVersion(); // 拡張の絵が読めないと分かったら元の絵で描き直す
     const isSpectator = spectatorWinnerName !== undefined;
     const isVictory = winnerId === playerId;
@@ -2302,7 +2306,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                     transition: 'opacity 0.4s ease-out, transform 0.4s ease-out'
                 }}>
                     {/* 使うデッキ + デッキを変えるボタン */}
-                    {!myRematchRequested && !isTournament && (
+                    {!myRematchRequested && !isTournament && !isWaitingMatch && (
                         <div style={{
                             display: 'flex',
                             alignItems: 'center',
@@ -2393,7 +2397,7 @@ const GameOverScreen = ({ winnerId, playerId, playerClass, onRematch, onRematchi
                                 cursor: 'pointer'
                             }}
                         >
-                            {isTournament ? 'トーナメント表へ' : 'ホームへ戻る'} {!shouldStopCountdown && `(${timeLeft})`}
+                            {isTournament ? 'トーナメント表へ' : isWaitingMatch ? '待機の画面へ' : 'ホームへ戻る'} {!shouldStopCountdown && `(${timeLeft})`}
                         </button>
                     </div>
                 </div>}
@@ -2572,7 +2576,7 @@ export function GameScreen(props: PlayGameProps | SpectateGameProps) {
 const subscribeWithoutSpectators = () => () => {};
 const getZeroSpectators = () => 0;
 
-const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentType, gameMode, targetRoomId, onLeave, onRematching, networkAdapter, networkConnected, opponentClass: propOpponentClass, aiDifficulty = 'NORMAL', playerName, timerEnabled = true, playerId: authPlayerId, opponentPlayerId: _authOpponentPlayerId, opponentRating: propOpponentRating, opponentName: propOpponentName, spectate, tournament }) => {
+const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentType, gameMode, targetRoomId, onLeave, onRematching, networkAdapter, networkConnected, opponentClass: propOpponentClass, aiDifficulty = 'NORMAL', playerName, timerEnabled = true, playerId: authPlayerId, opponentPlayerId: _authOpponentPlayerId, opponentRating: propOpponentRating, opponentName: propOpponentName, spectate, tournament, waitingChip }) => {
     // 観戦モード: 見るだけ。入力は三重に止める（dispatch は SYNC_STATE だけ通す・adapter を持たない・入力の幕）
     const isSpectator = gameMode === 'SPECTATE';
     // For online play, use the adapter passed from LobbyScreen
@@ -10719,12 +10723,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     {/* 観戦: メニューの所を空けて観戦の帯（spectate.bar）を前に重ねる。カード情報は手札を選んだ時だけ */}
                     {isSpectator ? <div style={{ height: 240 * scale, flexShrink: 0 }} /> : <>
                     {/* Menu Button */}
-                    <div style={{ marginBottom: (isMobile ? 6 : 12) * scale }}>
+                    <div style={{ marginBottom: (isMobile ? 6 : 12) * scale, ...(waitingChip ? { display: 'flex', alignItems: 'center', gap: 10 * scale } : {}) }}>
                         <button onClick={() => setShowMenu(true)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: isMobile ? 3 : 5 }}>
                             <div style={{ width: (isMobile ? 22 : 30) * scale, height: (isMobile ? 2 : 3) * scale, background: '#cbd5e0', marginBottom: (isMobile ? 4 : 6) * scale }}></div>
                             <div style={{ width: (isMobile ? 22 : 30) * scale, height: (isMobile ? 2 : 3) * scale, background: '#cbd5e0', marginBottom: (isMobile ? 4 : 6) * scale }}></div>
                             <div style={{ width: (isMobile ? 22 : 30) * scale, height: (isMobile ? 2 : 3) * scale, background: '#cbd5e0' }}></div>
                         </button>
+                        {waitingChip}
                         {spectatorCount > 0 && (
                             <span style={{ marginLeft: 10 * scale, color: '#eecb79', fontSize: `${0.85 * scale}rem` }}>
                                 観戦 {spectatorCount}
@@ -13492,6 +13497,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             isOnline={opponentType === 'ONLINE'}
                             isRoomMatch={gameMode === 'HOST' || gameMode === 'JOIN'}
                             isTournament={!!tournament}
+                            isWaitingMatch={!!waitingChip}
                             canRematch={!(opponentDisconnected && (gameMode === 'HOST' || gameMode === 'JOIN'))}
                             myRematchRequested={myRematchRequested}
                             opponentRematchRequested={opponentRematchRequested}

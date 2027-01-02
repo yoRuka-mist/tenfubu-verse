@@ -18,6 +18,7 @@ import { deckCloud } from './firebase/deckData';
 import { moveGuestCoinsTo } from './core/leaderFrameStorage';
 import { getOrCreatePlayerData } from './firebase/playerData';
 import { setActiveClass } from './core/deckStorage';
+import { loadCpuOpponent } from './ui/cpuOptions';
 import { enterFullscreen, FULLSCREEN_MODE } from './core/fullscreen';
 import { Icon } from './ui/Icon';
 
@@ -28,7 +29,8 @@ const getAssetUrl = (path: string): string => {
     return `${base}${cleanPath}`;
 };
 
-type Screen = 'TITLE' | 'LOBBY' | 'MATCHMAKING' | 'GAME' | 'SPECTATE' |
+// MATCHMAKING_CPU: ランダムマッチの待機を続けたまま CPU と対戦している
+type Screen = 'TITLE' | 'LOBBY' | 'MATCHMAKING' | 'MATCHMAKING_CPU' | 'GAME' | 'SPECTATE' |
                 'REGISTER' | 'LOGIN' | 'TOURNAMENT';
 
 /** ホームから大会を始める: 開く（主催）・参加・観戦 */
@@ -278,6 +280,16 @@ function App() {
         setGameSessionId(prev => prev + 1);
         setCurrentScreen('GAME');
     }, []);
+
+    // ランダムマッチの待機をしながら CPU と対戦する・待機の板へ戻る（待機の通信は MatchmakingScreen が持ち続ける）
+    const [waitingCpuClass, setWaitingCpuClass] = useState<ClassType | undefined>(undefined);
+    const handleWaitingCpuStart = useCallback((difficulty: AIDifficulty) => {
+        const pick = loadCpuOpponent();
+        setWaitingCpuClass(pick === 'RANDOM' ? undefined : pick);
+        setAiDifficulty(difficulty);
+        setCurrentScreen('MATCHMAKING_CPU');
+    }, []);
+    const handleWaitingCpuLeave = useCallback(() => setCurrentScreen('MATCHMAKING'), []);
 
     // Rematching callback
     const handleRematching = useCallback((deckType: ClassType) => {
@@ -676,7 +688,7 @@ function App() {
                     tournament={tournamentLobby}
                 />
             )}
-            {currentScreen === 'MATCHMAKING' && (
+            {(currentScreen === 'MATCHMAKING' || currentScreen === 'MATCHMAKING_CPU') && (
                 <MatchmakingScreen
                     matchType={gameMode === 'CASUAL_MATCH' ? 'casual' : 'ranked'}
                     playerClass={selectedClass}
@@ -684,6 +696,21 @@ function App() {
                     playerId={playerId}
                     onGameStart={handleMatchmakingGameStart}
                     onCancel={() => backToTitle(true)}
+                    onStartCpu={handleWaitingCpuStart}
+                    renderCpu={currentScreen !== 'MATCHMAKING_CPU' ? undefined : waitingChip => (
+                        <GameScreen
+                            playerClass={selectedClass}
+                            opponentType="CPU"
+                            gameMode="CPU"
+                            onLeave={handleWaitingCpuLeave}
+                            opponentClass={waitingCpuClass}
+                            aiDifficulty={aiDifficulty}
+                            playerName={playerName || 'プレイヤー'}
+                            timerEnabled={timerEnabled}
+                            playerId={playerId}
+                            waitingChip={waitingChip}
+                        />
+                    )}
                 />
             )}
             {currentScreen === 'GAME' && (
