@@ -15,9 +15,9 @@ def patch(base, fix, box):
     if fix:
         b = Image.open(A / f"{fix}.png").convert("RGB").resize(a.size, Image.LANCZOS); m = Image.new("L", a.size, 0); m.paste(255, box); a.paste(b, (0, 0), m.filter(ImageFilter.GaussianBlur(7)))
     return a
-S = [("a1", "a1t2", (395, 205, 640, 500)), ("a2", "a2t1", (650, 590, 965, 800)), ("b1", None, None), ("b2", "b2t1", (640, 1100, 1000, 1300))]
-o = Image.new("RGB", (2048, 2048)); z = Image.new("RGB", (1600, 800))
+S = [("a1", "a1t2", (395, 205, 640, 500)), ("a2", "a2t1", (650, 590, 965, 800)), ("b1", "c3", (-40, 215, 560, 900)), ("b2", "b2t1", (640, 1100, 1000, 1300))]
+o = Image.new("RGB", (2048, 2048)); z = Image.new("RGB", (1600, 1070))
 for i, (n, f, box) in enumerate(S):
     p = patch(n, f, box); w = clean(p, n); w = w.resize((1024, 1024), Image.LANCZOS); w.save(D / f"{n}.webp", quality=90, method=6); o.paste(w, (i % 2 * 1024, i // 2 * 1024))
-    if f: c = (box[0] - 40, box[1] - 40, min(1254, box[2] + 40), min(1254, box[3] + 40)); z.paste(p.crop(c).resize((530, 530), Image.LANCZOS), ({"a1": 0, "a2": 535, "b2": 1070}[n], 0))
+    if f: c = (max(0, box[0] - 40), box[1] - 40, min(1254, box[2] + 40), min(1254, box[3] + 40)); z.paste(p.crop(c).resize((530, 530), Image.LANCZOS), ({"a1": 0, "a2": 535, "b2": 1070, "b1": 0}[n], 0 if n != "b1" else 535))
 o.save(A / "sheet4.jpg", quality=92); z.save(A / "seam.jpg", quality=92)
