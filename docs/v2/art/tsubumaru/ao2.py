@@ -1,4 +1,4 @@
-"""つぶまる青の進化前を描き直す（進化後と構図が似ていたため。姿勢・向き・カメラ・時間帯を変える。見本は三面図 2 だけ）: python ao2.py [c1 c2 c3]"""
+"""つぶまる紺の進化前を描き直す（進化後と構図が似ていたため。姿勢・向き・カメラ・時間帯を変える。見本は三面図 2 だけ）: python ao2.py [c1 c2 c3]"""
 import re, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path

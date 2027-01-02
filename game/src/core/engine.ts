@@ -3351,7 +3351,7 @@ function processSingleEffect(
 
             // ランダムな対象を選択
             const selected = effect.targetType === 'SELECT_FOLLOWER';
-            const validIndices = targetBoard.map((c, i) => c && (!selected || c.instanceId === targetId) ? i : -1).filter(i => i !== -1);
+            const validIndices = targetBoard.map((c, i) => c && (!selected || c.instanceId === targetId) && !(effect.skipSameCard && defIdOf(c) === transformCardId) ? i : -1).filter(i => i !== -1);
             if (validIndices.length > count) markSimRandom();
             // Shuffle
             for (let i = validIndices.length - 1; i > 0; i--) {

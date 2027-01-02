@@ -50,6 +50,7 @@ export interface AbilityEffect {
     conditions?: { [key: string]: any }; // Flexible conditions
     necromance?: number; // ネクロマンス: 墓地のカードを消費して発動（指定数以上必要）
     valueFromAttack?: boolean; // 進化時・超進化時の効果: value の代わりに、進化した後のこのフォロワーの攻撃力を使う（効果を並べる時に value へ写す）
+    skipSameCard?: boolean; // TRANSFORM: 変化した後と同じカードは、ランダムな対象から外す
     hitDamage?: number; // RECALL_ALLIES: 手札に戻した数だけ、相手のランダムなフォロワー1体にこのダメージ
     minCost?: number; // REDUCE_ALL_HAND_COST用: コスト減少の下限
     // 対象を複数選ぶ（targetType の SELECT_* の中から、順番つきで min〜max 体）。選べる数が足りなければ min・max も選べる数まで下がる。

@@ -48,7 +48,7 @@ export const CARD_FX_OVERRIDES: Readonly<Record<string, AttackFxId>> = {
     c_doyagi: 'TACKLE',                   // ドヤギ / IMPACT / 頭突き
     c_moukaeru: 'TACKLE',                 // モウカエル / IMPACT / 飛びかかる
     c_shintsubu: 'FEATHER',               // つぶまる茶 / SLASH / 鳥を連れている
-    c_tsubumaru_ao: 'FEATHER',            // つぶまる青 / ICE / 鳥を連れている
+    c_tsubumaru_ao: 'FEATHER',            // つぶまる紺 / ICE / 鳥を連れている
     c_dog: 'BITE',                        // 犬 / SLASH / 柴犬
     c_tsulion: 'BITE',                    // ツライオン / SLASH / ライオン
     c_irakuma: 'CLAW',                    // イラックマ / IMPACT / 熊

@@ -1,4 +1,4 @@
-"""つぶまる青の絵を Codex に描かせる（見本は紺の和服の三面図 2 だけ）: python ao.py [a1 a2 b1 b2]"""
+"""つぶまる紺の絵を Codex に描かせる（見本は紺の和服の三面図 2 だけ）: python ao.py [a1 a2 b1 b2]"""
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path

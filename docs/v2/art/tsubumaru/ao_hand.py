@@ -1,4 +1,4 @@
-"""つぶまる青の進化前（a1）の、両手だけを直させる: python ao_hand.py [h1 h2]"""
+"""つぶまる紺の進化前（a1）の、両手だけを直させる: python ao_hand.py [h1 h2]"""
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
