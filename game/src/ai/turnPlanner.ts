@@ -528,12 +528,14 @@ function leaderEffectValue(p: Player, effId: string, isSelf: boolean): number {
 const HOLD_DRAWS = 6;
 
 /**
- * 超進化を残しておく「本命」。相手のフォロワーを壊すだけの物（sara など）は、相手の場が空なら空振りになるので本命に数えない
+ * 超進化を残しておく「切り札」。次の物は数えない
+ * - 相手のフォロワーを 1 体壊すだけ（sara など）: 相手の場が空なら空振りになる。2 体以上壊す yoRuka は数える
+ * - PP が戻るだけ（犬）
  */
-const ENEMY_BOARD_EFFECTS = ['DESTROY', 'RANDOM_DESTROY'];
 function isSuperFinisher(c: Card | BoardCard): boolean {
     return !!c.immuneOnSuperEvolve || !!c.superEvolveChoices ||
-        !!c.triggers?.some(t => t.trigger === 'SUPER_EVOLVE' && t.effects.some(e => !ENEMY_BOARD_EFFECTS.includes(e.type)));
+        !!c.triggers?.some(t => t.trigger === 'SUPER_EVOLVE' && t.effects.some(e =>
+            e.type === 'RANDOM_DESTROY' ? (e.value ?? 1) >= 2 : e.type !== 'DESTROY' && e.type !== 'PP_RESTORE'));
 }
 
 function evaluateState(state: GameState, me: 'p1' | 'p2', afterEndTurn = false, rootTurnCount = state.turnCount): number {

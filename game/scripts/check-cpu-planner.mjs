@@ -990,6 +990,25 @@ try {
         }
     }
 
+    // ほかのデッキも、切り札が残っているうちは、中盤のなゆたに超進化を切らない（切り札が無ければ使う・切り札が場に出たら使う）
+    for (const [cls, ace, rest] of [['SENKA', 'c_senka_knuckler', 'c_tenmuho_senka'], ['YORUKA', 'c_haruka', 'c_yoruka'], ['TSUBUMARU', 'c_tsubumaru_human', 'c_tsubumaru_human'], ['GENEI', 'c_soushippu', 'c_masasan']]) for (const diff of ['NORMAL', 'HARD']) {
+        const make = (handIds, deckIds, board, turn = 6) => {
+            const s = setup(cls, 'AJA', false);
+            s.turnCount = turn;
+            Object.assign(s.players.p1, { pp: 0, maxPp: turn, hp: 19, sep: 2, evolutionsUsed: 2, canEvolveThisTurn: true });
+            s.players.p1.extraPpUsedEarly = s.players.p1.extraPpUsedLate = true;
+            s.players.p1.hand = handIds.map(id => hand(id));
+            s.players.p1.deck = Array.from({ length: 28 }, (_, i) => hand(deckIds[i % deckIds.length]));
+            s.players.p1.board = board.map(id => unit(id, { canAttack: false }));
+            s.players.p2.hp = 17;
+            s.players.p2.board = [unit('c_y')];
+            return planCpuTurn(s, { difficulty: diff, seed: 77 }).steps.filter(x => x.move.type === 'EVOLVE' && x.move.useSep);
+        };
+        assert.equal(make([ace, rest], [ace, rest, 'c_tsubumaru', 'c_mono'], ['c_nayuta', 'c_nayuta']).length, 0, `${cls}/${diff}: 切り札があるのに、なゆたに超進化を切った`);
+        assert.ok(make(['c_mono'], ['c_tsubumaru', 'c_mono'], ['c_nayuta', 'c_nayuta']).length > 0, `${cls}/${diff}: 切り札が無いのに超進化を使わない`);
+        assert.equal(make(['c_mono'], [ace, 'c_tsubumaru', 'c_mono'], [ace], 8)[0]?.move.followerDefId, ace, `${cls}/${diff}: 切り札に超進化を使わない`);
+    }
+
     // 全体強化（侍茶・ユキの進化）は、出せるフォロワーを出した後に使う
     for (const diff of ['NORMAL', 'HARD']) for (let seed = 1; seed <= 20; seed++) {
         const tea = setup('SENKA', 'AJA', false);
@@ -1049,15 +1068,15 @@ try {
         }
     }
 
-    // つぶまる青: 出せる場面で出し、いちばん強い相手のフォロワーをハムチャンに変える
+    // つぶまる紺: 出せる場面で出し、いちばん強い相手のフォロワーをハムチャンに変える
     for (const diff of ['NORMAL', 'HARD']) {
         const s = setup('TSUBUMARU', 'YORUKA');
         s.players.p1.hand = [hand('c_tsubumaru_ao')]; s.players.p1.pp = 8; s.players.p1.deck = Array.from({ length: 15 }, () => hand('c_dog')); Object.assign(s.players.p1, { extraPpUsedEarly: true, extraPpUsedLate: true });
         const strong = unit('c_dog', { currentAttack: 8, currentHealth: 9, maxHealth: 9 });
         s.players.p2.board = [unit('c_dog'), strong]; s.players.p2.deck = Array.from({ length: 15 }, () => hand('c_y'));
         const m = planCpuTurn(s, { difficulty: diff, seed: 5, timeBudgetMs: 5000 }).steps.map(x => x.move).find(x => x.type === 'PLAY_CARD' && x.defId === 'c_tsubumaru_ao');
-        assert.ok(m, `${diff}: つぶまる青を出す`);
-        assert.deepEqual(m.targetIds, [strong.instanceId], `${diff}: つぶまる青はいちばん強い相手を変化させる`);
+        assert.ok(m, `${diff}: つぶまる紺を出す`);
+        assert.deepEqual(m.targetIds, [strong.instanceId], `${diff}: つぶまる紺はいちばん強い相手を変化させる`);
     }
 
     // setEngineSimulationMode の切替確認

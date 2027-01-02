@@ -7,7 +7,7 @@ export type ClassPolicy = {
   whiteTsubakiAnswer: number;
   baneBarrierStripValue: number;
   baneSetupLethalValue: number;
-  /** 超進化時の効果を持つカードが手札・山札に残っている間、超進化 1 回を残しておく価値の上乗せ（終盤まで粘るデッキ用） */
+  /** 切り札（turnPlanner の isSuperFinisher）が手札・山札に残っている間、超進化 1 回を残しておく価値の上乗せ。大きいほど、なゆた等のつなぎに使わない */
   superEvolveHold?: number;
 };
 
@@ -25,6 +25,7 @@ const POLICY_PROFILES: Record<ClassType, OpponentAwarePolicy> = {
       whiteTsubakiAnswer: 1.25,
       baneBarrierStripValue: 24,
       baneSetupLethalValue: 22,
+      superEvolveHold: 18,
     },
     vs: {
       SENKA: { faceBias: 1.08, tradeBias: 1.02, whiteTsubakiPriority: 1.18, whiteTsubakiAnswer: 1.35 },
@@ -60,6 +61,7 @@ const POLICY_PROFILES: Record<ClassType, OpponentAwarePolicy> = {
       whiteTsubakiAnswer: 1.4,
       baneBarrierStripValue: 42,
       baneSetupLethalValue: 40,
+      superEvolveHold: 18,
     },
     vs: {
       SENKA: { faceBias: 0.96, tradeBias: 1.18, whiteTsubakiPriority: 0.9, whiteTsubakiAnswer: 1.58, baneBarrierStripValue: 48, baneSetupLethalValue: 44 },
@@ -77,6 +79,7 @@ const POLICY_PROFILES: Record<ClassType, OpponentAwarePolicy> = {
       whiteTsubakiAnswer: 1.2,
       baneBarrierStripValue: 26,
       baneSetupLethalValue: 24,
+      superEvolveHold: 22,
     },
     vs: {
       SENKA: { faceBias: 1.0, tradeBias: 1.1, whiteTsubakiPriority: 1.05, whiteTsubakiAnswer: 1.3 },
@@ -95,6 +98,7 @@ const POLICY_PROFILES: Record<ClassType, OpponentAwarePolicy> = {
       whiteTsubakiAnswer: 1.2,
       baneBarrierStripValue: 26,
       baneSetupLethalValue: 24,
+      superEvolveHold: 18,
     },
     vs: {
       SENKA: { faceBias: 1.12, tradeBias: 1.02 },
