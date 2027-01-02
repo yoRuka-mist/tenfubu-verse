@@ -2588,6 +2588,13 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const scaleInfo = useScaleFactor();
     const { scale, toGameX, toGameY } = scaleInfo;
     const leaderScale = scale * layout.leader / 240; // 体力・進化の飾りは、リーダーの円に合わせて寄せる
+    // 進化の玉の、指でつかめる範囲（玉の中心から左右へ。上は味方のカードの手前まで、下は手札の後ろまで）
+    // onClick は空でも要る: 無いと Chrome が「押せない部品」と見なし、近くのカードや紋章へタッチを寄せてしまう
+    const noTap = () => { /* つかむのは onTouchStart */ };
+    const orbGrab = (left: number, right: number): React.CSSProperties => ({
+        position: 'absolute', left: `calc(50% - ${left * scale}px)`, top: `calc(50% - ${36 * scale}px)`,
+        width: (left + right) * scale, height: 86 * scale, borderRadius: 16 * scale,
+    });
     const oppLeaderScale = scale * layout.oppLeader / 240;
     const [showLog, setShowLog] = useState(false); // スマホ: 記録はボタンで開く
 
@@ -11996,6 +12003,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         <LeaderStatus owner={player} popup="above" scale={scale}
                             style={{ top: 12 * scale, left: '50%', marginLeft: 115 * leaderScale, opacity: leaderUiFadeIn ? 1 : 0 }} />
 
+                        {/* スマホは、玉の見た目より広い範囲でつかめる（orbGrab）。味方のカード・隣の紋章・手札にはかぶせない */}
                         {/* Player EP - Circular Frame */}
                         <div onMouseDown={(e) => handleEvolveMouseDown(e, false)} onTouchStart={(e) => handleEvolveMouseDown(e, false)} style={{
                             position: 'absolute', top: 10 * scale, left: '50%', transform: `translateX(-50%) translateX(${-80 * leaderScale}px)`,
@@ -12008,6 +12016,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             boxShadow: canEvolveUI ? '0 0 12px #ffd700, 0 0 25px rgba(255,215,0,0.5)' : 'none',
                             animation: canEvolveUI ? 'epPulse 1.5s ease-in-out infinite' : 'none'
                         }}>
+                            {layout.compact && canEvolveUI && <div data-orb-grab="ep" onClick={noTap} style={orbGrab(46, 58)} />}
                             <div style={{ display: 'flex', gap: 3 * scale }}>
                                 {Array(2).fill(0).map((_, i) => {
                                     const hasEP = i < remainingEvolves;
@@ -12041,6 +12050,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             boxShadow: canSuperEvolveUI ? '0 0 12px #b794f4, 0 0 25px rgba(159,122,234,0.5)' : 'none',
                             animation: canSuperEvolveUI ? 'sepPulse 1.5s ease-in-out infinite' : 'none'
                         }}>
+                            {layout.compact && canSuperEvolveUI && <div data-orb-grab="sep" onClick={noTap} style={orbGrab(58, 38)} />}
                             <div style={{ display: 'flex', gap: 3 * scale }}>
                                 {Array(2).fill(0).map((_, i) => {
                                     const hasSEP = i < player.sep;

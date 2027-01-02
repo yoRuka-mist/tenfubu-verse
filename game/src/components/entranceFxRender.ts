@@ -17,6 +17,7 @@ export type CutTheme = 'DARK_CUT' | 'SPACE_CUT';
 /** 登場演出のあるカード（元のカードの id） */
 export const ENTRANCES: Readonly<Record<string, EntranceTheme>> = {
     c_senka_knuckler: 'SENKA',
+    c_tenmuho_senka: 'SENKA',
     c_azya: 'AJA',
     c_god_aja: 'GOD_AJA',
     c_yoruka: 'YORUKA',
