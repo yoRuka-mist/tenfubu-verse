@@ -504,3 +504,75 @@
     35% { opacity: 0.85; filter: brightness(1.8) blur(2px); }
     to { transform: scale(1.16) rotateY(360deg); opacity: 0; filter: brightness(2.6) blur(14px); }
 }
+
+/* 変化（ハムチャンに変化 など）: 0〜240ms で元の絵が裏へ、そこから新しいカードが行き過ぎて戻る。時刻は TransformFx.tsx と合わせる */
+.card-transform {
+    animation: cardTransformIn 0.72s linear backwards !important;
+}
+
+@keyframes cardTransformIn {
+    0%, 33% { opacity: 0; transform: rotateY(-90deg) scale(1.16); filter: brightness(2.4); }
+    33.1% { opacity: 1; transform: rotateY(-90deg) scale(1.16); filter: brightness(2.4); animation-timing-function: cubic-bezier(0.1, 0.7, 0.3, 1); }
+    64% { transform: rotateY(14deg) scale(1.09); filter: brightness(1.25); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+    82% { transform: rotateY(-5deg) scale(0.97); filter: brightness(1); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+    100% { opacity: 1; transform: rotateY(0) scale(1); filter: brightness(1); }
+}
+
+.transform-fx {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 6;
+}
+
+.transform-old {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 12px;
+    animation: transformOut 0.24s cubic-bezier(0.55, 0, 0.9, 0.45) forwards;
+}
+
+@keyframes transformOut {
+    0% { transform: rotateY(0) scale(1); filter: brightness(1); }
+    35% { transform: rotateY(-8deg) scale(0.95); filter: brightness(1.1); }
+    99% { opacity: 1; transform: rotateY(90deg) scale(1.16); filter: brightness(2.4); }
+    100% { opacity: 0; transform: rotateY(90deg) scale(1.16); }
+}
+
+.transform-glow {
+    position: absolute;
+    inset: -32%;
+    opacity: 0;
+    background: radial-gradient(closest-side, rgba(255, 255, 255, 0.95), rgba(190, 205, 255, 0.55) 38%, rgba(120, 120, 240, 0.2) 66%, transparent);
+    animation: transformGlow 0.62s 0.15s ease-out forwards;
+}
+
+@keyframes transformGlow {
+    0% { opacity: 0; transform: scale(0.35); }
+    22% { opacity: 0.95; transform: scale(0.9); }
+    100% { opacity: 0; transform: scale(1.25); }
+}
+
+/* ふわっと散る綿毛の粒 */
+.transform-mote {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 24%;
+    aspect-ratio: 1;
+    margin: -12%;
+    border-radius: 50%;
+    opacity: 0;
+    background: radial-gradient(closest-side, #fff, rgba(255, 244, 222, 0.85) 45%, rgba(190, 200, 255, 0.35) 72%, transparent);
+    animation: transformMote 0.74s cubic-bezier(0.08, 0.75, 0.25, 1) forwards;
+}
+
+@keyframes transformMote {
+    0% { opacity: 0; transform: translate(0, 0) scale(0.3); }
+    12% { opacity: 1; }
+    60% { opacity: 0.9; }
+    100% { opacity: 0; transform: translate(calc(var(--mx) * 3.9), calc(var(--my) * 3.9 - 40%)) scale(calc(var(--ms) * 0.7)); }
+}

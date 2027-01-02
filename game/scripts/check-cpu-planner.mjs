@@ -1049,6 +1049,17 @@ try {
         }
     }
 
+    // つぶまる青: 出せる場面で出し、いちばん強い相手のフォロワーをハムチャンに変える
+    for (const diff of ['NORMAL', 'HARD']) {
+        const s = setup('TSUBUMARU', 'YORUKA');
+        s.players.p1.hand = [hand('c_tsubumaru_ao')]; s.players.p1.pp = 8; s.players.p1.deck = Array.from({ length: 15 }, () => hand('c_dog')); Object.assign(s.players.p1, { extraPpUsedEarly: true, extraPpUsedLate: true });
+        const strong = unit('c_dog', { currentAttack: 8, currentHealth: 9, maxHealth: 9 });
+        s.players.p2.board = [unit('c_dog'), strong]; s.players.p2.deck = Array.from({ length: 15 }, () => hand('c_y'));
+        const m = planCpuTurn(s, { difficulty: diff, seed: 5, timeBudgetMs: 5000 }).steps.map(x => x.move).find(x => x.type === 'PLAY_CARD' && x.defId === 'c_tsubumaru_ao');
+        assert.ok(m, `${diff}: つぶまる青を出す`);
+        assert.deepEqual(m.targetIds, [strong.instanceId], `${diff}: つぶまる青はいちばん強い相手を変化させる`);
+    }
+
     // setEngineSimulationMode の切替確認
     {
         const s = setup();

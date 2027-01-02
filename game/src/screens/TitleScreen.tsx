@@ -14,7 +14,7 @@ const getAssetUrl = (path: string): string => {
 
 // App Version
 // 細かい更新は 2.11 → 2.12、まとまった区切りは 2.1 → 2.2（公開のたびに上げて、お知らせ notices.ts にも同じ番号で書く）
-const APP_VERSION = 'Ver 2.33';
+const APP_VERSION = 'Ver 2.34';
 /** 押した時の音（太鼓＋拍子木＋鈴。docs/v2/sound/title_start） */
 const START_SE = 'title_start';
 /** 押した音の頭がはっきり聞こえるよう、セリフはこれだけ後から */

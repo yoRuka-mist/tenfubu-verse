@@ -193,6 +193,35 @@ export const APPROVED_CARDS: Card[] = [
         ] }]
     },
     {
+        // コンボ 4 からは、選ぶ 1 体の代わりに全員へ
+        id: 'c_shintsubu', name: 'つぶまる茶', cost: 3, type: 'FOLLOWER', attack: 2, health: 2, attackEffectType: 'SLASH',
+        imageUrl: '/cards/shintsubu.webp', evolvedImageUrl: '/cards/shintsubu_2.webp',
+        description: 'ファンファーレ：相手のフォロワーを1体選び、4ダメージ。\nコンボ 4：1体ではなく、相手のフォロワーすべてに4ダメージ。\n超進化時：[疾走]を得る。',
+        triggers: [{ trigger: 'FANFARE', effects: [
+            { type: 'DAMAGE', value: 4, targetType: 'SELECT_FOLLOWER', conditions: { maxCombo: 3 } },
+            { type: 'AOE_DAMAGE', value: 4, targetType: 'ALL_FOLLOWERS', conditions: { combo: 4 } }
+        ] }, { trigger: 'SUPER_EVOLVE', effects: [
+            { type: 'GRANT_PASSIVE', targetPassive: 'STORM', targetType: 'SELF' }
+        ] }]
+    },
+    {
+        id: 'c_tsubumaru_ao', name: 'つぶまる青', cost: 8, type: 'FOLLOWER', attack: 3, health: 3, attackEffectType: 'ICE',
+        imageUrl: '/cards/tsubumaru_ao.webp', evolvedImageUrl: '/cards/tsubumaru_ao_2.webp',
+        description: '[守護]\nファンファーレ：相手のフォロワー1体を選び、「ハムチャン」に変化させる。「つぶまる茶」、「つぶまる」、「ハムチャン」を場に出す。それらは[突進]を得る。\n超進化時：相手のランダムなフォロワー2体を「ハムチャン」に変化させる。自分の他のフォロワーすべてを+1/+1する。「退職代行」1枚を手札に加える。',
+        passiveAbilities: ['WARD'],
+        relatedCards: ['c_shintsubu', 'c_tsubumaru', 'TOKEN_HAMUCHAN', 's_resignation_proxy'],
+        triggers: [{ trigger: 'FANFARE', effects: [
+            { type: 'TRANSFORM', value: 1, targetCardId: 'TOKEN_HAMUCHAN', targetType: 'SELECT_FOLLOWER' },
+            { type: 'SUMMON_CARD_RUSH', targetCardId: 'c_shintsubu' },
+            { type: 'SUMMON_CARD_RUSH', targetCardId: 'c_tsubumaru' },
+            { type: 'SUMMON_CARD_RUSH', targetCardId: 'TOKEN_HAMUCHAN' }
+        ] }, { trigger: 'SUPER_EVOLVE', effects: [
+            { type: 'TRANSFORM', value: 2, targetCardId: 'TOKEN_HAMUCHAN', targetType: 'OPPONENT' },
+            { type: 'BUFF_STATS', value: 1, value2: 1, targetType: 'ALL_OTHER_FOLLOWERS' },
+            { type: 'GENERATE_CARD', targetCardId: 's_resignation_proxy' }
+        ] }]
+    },
+    {
         id: 'c_moukaeru', name: 'モウカエル', cost: 3, type: 'FOLLOWER', attack: 1, health: 2, attackEffectType: 'IMPACT',
         imageUrl: '/cards/moukaeru.webp', evolvedImageUrl: '/cards/moukaeru_2.webp',
         description: 'ファンファーレ：自分の他のフォロワーすべてを手札に戻す。自分を+X/+Xする。相手のランダムなフォロワー1体に2ダメージ。これをX回行う。Xは手札に戻したフォロワーの数。\n進化時：相手のフォロワー1体に3ダメージ。',

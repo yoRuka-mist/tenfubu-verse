@@ -296,7 +296,7 @@ try {
     assert.equal(s.players.p2.board.filter(Boolean).length,0);
     assert.deepEqual(stats(s.players.p1.board[0]),[10,10,10]);
     for (const [type,targetType,pid] of [
-        ['RANDOM_SET_HP','OPPONENT'],['TRANSFORM','OPPONENT'],['RANDOM_BOUNCE','OPPONENT'],
+        ['RANDOM_SET_HP','OPPONENT'],['TRANSFORM','OPPONENT'],['TRANSFORM','SELECT_FOLLOWER'],['RANDOM_BOUNCE','OPPONENT'],
         ['RETURN_TO_HAND','SELECT_FOLLOWER'],['DESTROY_AND_STEAL','SELECT_FOLLOWER'],
         ['BUFF_STATS','RANDOM_FOLLOWER'],['BUFF_STATS','ALL_FOLLOWERS','p1'],['GRANT_PASSIVE','ALL_FOLLOWERS','p1'],
         ['RETURN_TO_HAND_SELF','SELECT_ALLY_FOLLOWER','p1'],['GRANT_TAG','SELECT_ALLY_FOLLOWER','p1']
@@ -573,6 +573,28 @@ try {
             const f = gameReducer(r, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: r.players.p1.board.findIndex(c => c?.instanceId === b.instanceId), targetIndex: -1, targetIsLeader: true } }); assert.equal(f.players.p2.hp, r.players.p2.hp - 3, '疾走でリーダーを攻撃できる');
         }
         const n6 = setup(); n6.players.p1.comboCount = 5; n6.players.p1.board = []; assert.equal(play(n6, 'c_norinorisu').players.p1.board.filter(Boolean).length, 1, 'ノリノリス: 味方がいなくてもコンボ 6 で出せる');
+        assert.equal(getCardDefinition('c_shintsubu').cost, 3); assert.ok(isCardAllowedInClass('c_shintsubu', 'TSUBUMARU') && !isCardAllowedInClass('c_shintsubu', 'GENEI'));
+        for (const [combo, all] of [[0, false], [2, false], [3, true], [6, true]]) { // つぶまる茶: コンボ 4 から全体
+            const big = () => ({ ...unit('c_dog'), health: 9, currentHealth: 9, maxHealth: 9 }), g = setup(); g.players.p1.comboCount = combo; const a = big(), b = big(); g.players.p2.board = [a, b];
+            assert.equal(selectEffectsOf(withActivePlayTargets(g, 'p1', getCardDefinition('c_shintsubu')), 'PLAY').length, all ? 0 : 1);
+            const r = play(g, 'c_shintsubu', all ? {} : { targetId: b.instanceId, targetIds: [b.instanceId] }); assert.deepEqual(r.players.p2.board.map(c => c.currentHealth), all ? [5, 5] : [9, 5], `つぶまる茶: コンボ${combo + 1}`); assert.deepEqual(stats(r.players.p1.board.find(Boolean)), [2, 2, 2]);
+        }
+        const sn = setup(); sn.players.p2.board = []; assert.equal(play(sn, 'c_shintsubu').players.p1.board.filter(Boolean).length, 1, 'つぶまる茶: 相手の場が空でも出せる');
+        for (const useSep of [false, true]) { const g = setup(); g.players.p1.board = [{ ...unit('c_shintsubu'), turnPlayed: g.turnCount, canAttack: false }]; const r = evolve(g, useSep); assert.equal(!!r.players.p1.board[0].passiveAbilities?.includes('STORM'), useSep, 'つぶまる茶: 超進化だけ疾走');
+            const f = gameReducer(r, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: 0, targetIndex: -1, targetIsLeader: true } }); assert.equal(r.players.p2.hp - f.players.p2.hp, useSep ? 5 : 0, 'つぶまる茶: 出たターンのリーダー攻撃'); }
+        { // つぶまる青
+            const id = 'c_tsubumaru_ao', names = b => b.filter(Boolean).map(c => c.defId), big = () => ({ ...unit('c_dog'), health: 9, currentHealth: 9, maxHealth: 9 });
+            assert.deepEqual([getCardDefinition(id).cost, getCardDefinition(id).attack, getCardDefinition(id).health], [8, 3, 3]); assert.ok(isCardAllowedInClass(id, 'TSUBUMARU') && !isCardAllowedInClass(id, 'SENKA'));
+            let t = setup(); const x = big(), y = big(); t.players.p2.board = [x, y]; t.players.p1.board = []; t = play(t, id, { targetId: y.instanceId, targetIds: [y.instanceId] });
+            assert.deepEqual(names(t.players.p2.board), ['c_dog', 'TOKEN_HAMUCHAN'], 'つぶまる青: 選んだ 1 体だけハムチャンに'); assert.deepEqual(stats(t.players.p2.board[1]), [1, 1, 1]); assert.equal(t.players.p2.graveyard.length, setup().players.p2.graveyard.length, '変化は破壊ではない');
+            assert.deepEqual(names(t.players.p1.board), [id, 'c_shintsubu', 'c_tsubumaru', 'TOKEN_HAMUCHAN']); assert.ok(t.players.p1.board[0].passiveAbilities.includes('WARD') && !t.players.p1.board[0].passiveAbilities.includes('RUSH'));
+            for (const c of t.players.p1.board.slice(1)) assert.ok(c.passiveAbilities.includes('RUSH') && c.canAttack, c.name + ' は突進');
+            assert.ok(t.players.p1.board[2].passiveAbilities.includes('WARD')); assert.equal(t.players.p2.board[0].currentHealth, 9, '場に出しただけではファンファーレは働かない');
+            const at = i => gameReducer(t, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: 1, targetIndex: i, targetIsLeader: i < 0 } }); assert.equal(at(-1).players.p2.hp, t.players.p2.hp, '突進ではリーダーを攻撃できない'); assert.equal(at(0).players.p2.board[0].currentHealth, 7);
+            for (const [n, want] of [[2, 5], [3, 5], [4, 5]]) { let f = setup(); f.players.p2.board = []; f.players.p1.board = Array.from({ length: n }, () => unit('c_dog')); f = play(f, id); assert.equal(names(f.players.p1.board).length, want, '場は 5 体まで'); assert.equal(names(f.players.p1.board)[n], id); }
+            for (const useSep of [false, true]) { let g = setup(); const s2 = names([]); g.players.p1.hand = []; g.players.p1.board = [unit(id), unit('c_dog')]; g.players.p2.board = [big(), big(), big()]; const d0 = stats(g.players.p1.board[1]); g = evolve(g, useSep);
+                assert.equal(names(g.players.p2.board).filter(c => c === 'TOKEN_HAMUCHAN').length, useSep ? 2 : 0, 'つぶまる青: 超進化だけ 2 体を変化'); assert.deepEqual(stats(g.players.p1.board[1]), d0.map(v => v + (useSep ? 1 : 0))); assert.deepEqual(stats(g.players.p1.board[0]), useSep ? [6, 6, 6] : [5, 5, 5], '自身は +1/+1 されない'); assert.deepEqual(g.players.p1.hand.map(c => c.defId), useSep ? ['s_resignation_proxy'] : s2); }
+        }
         for (const [useSep, mine, want] of [[true, true, 1], [false, true, 2], [true, false, 2]]) { // 犬: 手札で働く（自分の超進化だけ）
             let d = setup(); d.players[mine ? 'p1' : 'p2'].hand = [hand('c_dog')]; d.players[mine ? 'p2' : 'p1'].hand = []; d.players.p1.board = [unit('c_mono')];
             d = evolve(d, useSep); assert.ok(d.players.p1.board[0].hasEvolved); assert.equal(d.players[mine ? 'p1' : 'p2'].hand[0].cost, want, `犬: 超進化 ${useSep} 自分 ${mine}`);

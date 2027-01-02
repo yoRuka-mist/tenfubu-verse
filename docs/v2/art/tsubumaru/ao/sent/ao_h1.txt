@@ -1,0 +1,8 @@
+Use your built-in image generation tool to create exactly ONE image using the attached image(s) as reference.
+
+Edit the attached finished illustration. Change ONLY the character's two hands and keep absolutely everything else identical: same face, hair, outfit, sleeves, bird, hamster, helmet, lanterns, snow, background, framing, colours and light.
+1) The hand at the far LEFT of the picture is her RIGHT hand on her outstretched right arm. Its thumb is wrongly at the bottom. Redraw it as an anatomically correct RIGHT hand: the open palm faces the viewer, the four fingers point to the left and slightly fan out, and the thumb is on the UPPER side of the hand, pointing up.
+2) The raised hand at the RIGHT of the picture is her LEFT hand, palm turned up, holding the swirl of light. It shows only three fingers. Redraw it so that four slender, gently curved fingers pointing to the upper right are clearly visible one behind another, with the tip of the thumb showing on the far side of the palm.
+Both hands the same size and position as now, exactly five fingers each, natural lengths, soft shading and line art matching the rest. No text, no grain, no noise. Square 1:1.
+
+After generating, copy the ORIGINAL generated image file byte-for-byte (do not resize, crop, recolor or edit it in any way) to h1.attempt1.59176.png and print its pixel size. Use ONLY the exact file path returned by your own image generation call in this session; never search for, pick or copy any other image file (other sessions may be generating images at the same time). Do not create or modify any other files.

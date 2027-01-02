@@ -16,6 +16,7 @@ import { awardMatchCoins, createMatchRewardId, loadLocalCosmetics, queueLocalMat
 import { PROTOCOL_VERSION, type NetworkMessage } from '../network/types';
 import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState, AbilityEffect, MatchFinishReason } from '../core/types';
 import { Card } from '../components/Card';
+import { TransformFx } from '../components/TransformFx';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { BattleIntro } from '../components/BattleIntro';
 import { BattleOutro, OutroPhase } from '../components/BattleOutro';
@@ -2437,10 +2438,18 @@ const useVisualBoard = (realBoard: (CardModel | any | null)[], isProcessingEffec
         setVisualBoard(prev => {
             const next: (any & { isDying?: boolean })[] = [];
             const realMap = new Map((realBoard || []).filter(c => c).map(c => [(c as any).instanceId, c]));
+            const transformed = new Map((realBoard || []).filter(c => (c as any)?.transformedFrom).map(c => [(c as any).transformedFrom.id, c as any]));
 
             // 1. Process existing visual cards (Keep order, update stats, mark dying)
             prev.forEach(v => {
                 if (!v) return;
+                // 変化したカードは、元のカードの場所でそのまま入れ替わる（壊れた見た目・右端への登場にしない）
+                const changed = transformed.get((v as any).instanceId);
+                if (changed && realMap.has(changed.instanceId)) {
+                    realMap.delete(changed.instanceId);
+                    next.push({ ...changed, place: v.place, passiveAbilities: [...(changed.passiveAbilities ?? [])], isDying: false });
+                    return;
+                }
                 const real = realMap.get((v as any).instanceId);
                 const hold = holds?.get((v as any).instanceId);
                 if (real) {
@@ -4502,6 +4511,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             const isSummonEffect = current.effect.type === 'SUMMON_CARD' || current.effect.type === 'SUMMON_CARD_RUSH';
             const isSummonBuffedEffect = current.effect.type === 'VISUAL_BUFF_ONLY';
             const isBuffEffectType = current.effect.type === 'BUFF_STATS' || current.effect.type === 'COMBO_BUFF_SELF';
+            const isTransformEffect = current.effect.type === 'TRANSFORM';
 
             const delay = (isHealEffect || isSummonEffect || isSummonBuffedEffect || isBuffEffectType) ? 600 : 50;
             // yoRuka の効果の破壊は、登場時が闇の一太刀、超進化時が次元斬
@@ -4668,7 +4678,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             // RANDOM_DAMAGE_BY_TURN: 最終打の演出の後に解決する（間隔 × 発数 + 余裕300ms）。途中で切らない
             const rapidDamageDelay = isRapidDamage ? (targetCount * rapidDamageInterval(targetCount) + 300) : 0;
             const stateUpdateDelay = isRapidDamage ? rapidDamageDelay : cutTheme && (current.targetId || current.targetIds?.length) ? CUT_SPLIT_MS[cutTheme] : (isDamageOrDestroy ? 700 : delay);
-            const postActionDelay = isRapidDamage ? 200 : (isDamageOrDestroy ? 700 : 0);
+            const postActionDelay = isRapidDamage ? 200 : (isDamageOrDestroy ? 700 : isTransformEffect ? 650 : 0); // 変化は入れ替わりを見せてから次へ
 
             effectTimeoutRef.current = setTimeout(() => {
                 resolveEffects([current]);
@@ -4787,6 +4797,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     React.useEffect(() => {
         const prevPlayers = prevPlayersRef.current;
         const newSummonIds = new Set<string>();
+        let changed = false;
 
         Object.keys(gameState.players).forEach(pid => {
             const currPlayer = gameState.players[pid];
@@ -4799,12 +4810,16 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             currPlayer.board.forEach(card => {
                 if (!card) return;
                 const instanceId = (card as any).instanceId;
+                if (card.transformedFrom && prevBoardIds.has(card.transformedFrom.id)) { changed = true; return; } // 変化は登場とは別の見せ方
                 if (!prevBoardIds.has(instanceId) && !prevHandIds.has(instanceId)) {
                     newSummonIds.add(instanceId);
                 }
             });
         });
 
+        if (changed) {
+            fxLater(200, () => { playSE('boyon.mp3', 0.6); playSE('kirakira.mp3', 0.4); });
+        }
         if (newSummonIds.size > 0) {
             setSummonedCardIds(prev => {
                 const merged = new Set([...prev, ...newSummonIds]);
@@ -4922,6 +4937,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                 // Search for this card in current board
                 const currCard = curr.board.find(c => c?.instanceId === prevCard.instanceId);
+                if (!currCard && curr.board.some(c => c?.transformedFrom?.id === prevCard.instanceId)) return; // 変化はダメージではない
 
                 // 倒れたカードは演出の間だけ画面に残るので、場の並び順ではなく、画面に見えているそのカードの位置に出す
                 const el = fxBodyOf(prevCard.instanceId);
@@ -5076,7 +5092,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const shatteredIdsRef = React.useRef<Set<string>>(new Set());
     // 砕け始めたカードは、ネクロマンスで墓地から使われた後も「壊れた」まま（消え方が最初からやり直しになり、もう一度姿が出ていた）
     const dyingClass = (pid: string, c: any) =>
-        !c?.isDying ? (c?.revivedFrom ? 'card-revive' : '') : shatteredIdsRef.current.has(c.instanceId) || isDestroyedCard(pid, c.instanceId) ? 'card-dying card-shatter' : isBouncedCard(pid, c.instanceId) ? 'card-bounced' : 'card-dying';
+        !c?.isDying ? (c?.revivedFrom ? 'card-revive' : c?.transformedFrom ? 'card-transform' : '') : shatteredIdsRef.current.has(c.instanceId) || isDestroyedCard(pid, c.instanceId) ? 'card-dying card-shatter' : isBouncedCard(pid, c.instanceId) ? 'card-bounced' : 'card-dying';
     React.useLayoutEffect(() => {
         const seen = new Set<string>();
         const seenBounce = new Set<string>();
@@ -11169,6 +11185,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                     WebkitBackfaceVisibility: 'hidden'
                                                 }}>
                                                     {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(opponentPlayerId, c)} scale={scale * layout.cardZoom} isLightMode={isLightMode} style={{ width: layout.cardW * scale, height: layout.cardH * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (hoveredTarget?.type === 'FOLLOWER' && hoveredTarget.index === i && dragState?.sourceType === 'BOARD') ? '0 0 20px #f56565' : (dragState?.sourceType === 'BOARD' ? '0 0 20px #f6e05e' : undefined) }} isOnBoard={true} isSpecialSummoning={!c.revivedFrom && summonedCardIds.has((c as any).instanceId)} /> : <div style={{ width: layout.cardW * scale, height: layout.cardH * scale, border: '1px dashed rgba(255,255,255,0.1)', borderRadius: 8 }} />}
+                                                    {c?.transformedFrom && !c.isDying && <TransformFx image={c.transformedFrom.image} />}
                                                 </div>
                                                 {/* Back - Sleeve (opponent's cards use opponent's class sleeve) */}
                                                 {c && (
@@ -11343,6 +11360,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                                     WebkitBackfaceVisibility: 'hidden'
                                                 }}>
                                                     {c ? <Card card={c} turnCount={gameState.turnCount} className={dyingClass(currentPlayerId, c)} scale={scale * layout.cardZoom} isLightMode={isLightMode} style={{ width: layout.cardW * scale, height: layout.cardH * scale, opacity: 1 /* opacity handled by parent */, filter: (c as any).isDying ? 'grayscale(0.5) brightness(2)' : 'none', boxShadow: (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId && hoveredTarget?.type === 'FOLLOWER') ? '0 0 30px #f56565' : (dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? '0 20px 30px rgba(0,0,0,0.6)' : undefined), pointerEvents: dragState?.sourceType === 'BOARD' && dragState.sourceInstanceId === c?.instanceId ? 'none' : 'auto' }} isSelected={selectedCard?.card === c} isOnBoard={true} isSpecialSummoning={!c.revivedFrom && summonedCardIds.has((c as any).instanceId)} isMyTurn={gameState.activePlayerId === currentPlayerId} /> : <div style={{ width: layout.cardW * scale, height: layout.cardH * scale, border: '1px dashed rgba(255,255,255,0.2)', borderRadius: 8 }} />}
+                                                    {c?.transformedFrom && !c.isDying && <TransformFx image={c.transformedFrom.image} />}
                                                 </div>
                                                 {/* Back - Sleeve (only for player's cards) */}
                                                 {c && (

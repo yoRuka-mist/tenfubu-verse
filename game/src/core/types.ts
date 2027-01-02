@@ -122,6 +122,7 @@ export interface Card {
 }
 
 export interface BoardCard extends Card {
+    transformedFrom?: { id: string; image?: string }; // 変化で場に出たカードの、元のカード（同じ場所で入れ替わって見せるため）
     rallyReached?: number;
     immuneToEffects?: boolean;
     instanceId: string;

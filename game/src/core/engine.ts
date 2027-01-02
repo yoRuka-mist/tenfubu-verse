@@ -3340,7 +3340,7 @@ function processSingleEffect(
             break;
         }
         case 'TRANSFORM': {
-            // 相手のランダムなフォロワーを別のカードに変化させる
+            // 相手のフォロワーを別のカードに変化させる（SELECT_FOLLOWER は選んだ 1 体、それ以外はランダムに value 体）
             const count = effect.value || 1;
             const transformCardId = effect.targetCardId;
             const template = MOCK_CARDS.find(c => c.id === transformCardId);
@@ -3350,7 +3350,8 @@ function processSingleEffect(
             const targetBoard = newState.players[targetPid].board;
 
             // ランダムな対象を選択
-            const validIndices = targetBoard.map((c, i) => c ? i : -1).filter(i => i !== -1);
+            const selected = effect.targetType === 'SELECT_FOLLOWER';
+            const validIndices = targetBoard.map((c, i) => c && (!selected || c.instanceId === targetId) ? i : -1).filter(i => i !== -1);
             if (validIndices.length > count) markSimRandom();
             // Shuffle
             for (let i = validIndices.length - 1; i > 0; i--) {
@@ -3364,7 +3365,8 @@ function processSingleEffect(
                 if (oldCard && !oldCard.immuneToEffects) {
                     const transformed: BoardCard = {
                         ...template,
-                        instanceId: `transform_${newState.rngSeed}_${Math.floor(rng() * 1000)}`,
+                        instanceId: `transform_${newState.rngSeed}_${Math.floor(rng() * 1000)}_${idx}`,
+                        transformedFrom: { id: oldCard.instanceId, image: (oldCard.hasEvolved && oldCard.evolvedImageUrl) || oldCard.imageUrl },
                         currentAttack: template.attack || 0,
                         currentHealth: template.health || 1,
                         maxHealth: template.health || 1,
