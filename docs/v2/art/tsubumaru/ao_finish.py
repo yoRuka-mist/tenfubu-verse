@@ -19,7 +19,7 @@ for i, (src, name, box) in enumerate([("c1t4", "tsubumaru_ao", (530, 220, 810, 5
     a = Image.open(A / f"{src}.png").convert("RGB"); b = clean(a, name); w = b.resize((1024, 1024), Image.LANCZOS); w.save(C / f"{name}.webp", quality=90, method=6); pair.paste(w, (1024 * i, 0))
     for j, v in enumerate((a, b)): z.paste(v.crop(box).resize((800, 800), Image.LANCZOS), (800 * j, 800 * i))
 pair.save(A / "pair.jpg", quality=92); z.save(A / "zoom_cmp.jpg", quality=92)
-# つぶまる茶の絵とアイコンは shintsubu_alt_finish.py（別 ver の A と C）が正
+(C / "shintsubu.webp").write_bytes((H / "shintsubu/done/shintsubu.webp").read_bytes())  # 進化後は shintsubu_alt_finish.py（別 ver の C）が正
 F = H.parent / "customize/card_faces.json"; faces = json.loads(F.read_text(encoding="utf-8"))
 faces["/cards/tsubumaru_ao.webp"] = {"name": "つぶまる紺", "cx": 0.555, "cy": 0.25, "r": 0.155, "px": 317}
 F.write_text(json.dumps(faces, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")

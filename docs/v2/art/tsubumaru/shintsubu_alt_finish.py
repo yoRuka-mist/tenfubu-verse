@@ -21,5 +21,5 @@ for i, (n, f, box) in enumerate(S):
     p = patch(n, f, box); w = clean(p, n); w = w.resize((1024, 1024), Image.LANCZOS); w.save(D / f"{n}.webp", quality=90, method=6); o.paste(w, (i % 2 * 1024, i // 2 * 1024))
     if f: c = (max(0, box[0] - 40), box[1] - 40, min(1254, box[2] + 40), min(1254, box[3] + 40)); z.paste(p.crop(c).resize((530, 530), Image.LANCZOS), ({"a1": 0, "a2": 535, "b2": 1070}[n], 0))
 o.save(A / "sheet4.jpg", quality=92); z.save(A / "seam.jpg", quality=92)
-C = H.parents[3] / "game/public/cards"  # カードに入れるのは A（進化前）と C の直し d2（進化後）
-for n, c in (("a1", "shintsubu"), ("d2", "shintsubu_2")): (C / f"{c}.webp").write_bytes((D / f"{n}.webp").read_bytes())
+C = H.parents[3] / "game/public/cards"  # カードに入れるのは C の直し d2（進化後）だけ。進化前は前の絵（shintsubu/done）のまま。A・B・D はスリーブ（sleeves.py）
+(C / "shintsubu_2.webp").write_bytes((D / "d2.webp").read_bytes())
