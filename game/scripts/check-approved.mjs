@@ -582,6 +582,12 @@ try {
         const sn = setup(); sn.players.p2.board = []; assert.equal(play(sn, 'c_shintsubu').players.p1.board.filter(Boolean).length, 1, 'つぶまる茶: 相手の場が空でも出せる');
         for (const useSep of [false, true]) { const g = setup(); g.players.p1.board = [{ ...unit('c_shintsubu'), turnPlayed: g.turnCount, canAttack: false }]; const r = evolve(g, useSep); assert.equal(!!r.players.p1.board[0].passiveAbilities?.includes('STORM'), useSep, 'つぶまる茶: 超進化だけ疾走');
             const f = gameReducer(r, { type: 'ATTACK', playerId: 'p1', payload: { attackerIndex: 0, targetIndex: -1, targetIsLeader: true } }); assert.equal(r.players.p2.hp - f.players.p2.hp, useSep ? 5 : 0, 'つぶまる茶: 出たターンのリーダー攻撃'); }
+        { // 早退します: 選んだ味方だけ手札に戻し、相手 1 体だけに 3 ダメージ
+            const big = () => ({ ...unit('c_dog'), health: 9, currentHealth: 9, maxHealth: 9 }), g = setup(), a = unit('c_mono'), b = unit('c_panda'); g.players.p1.board = [a, b]; g.players.p2.board = [big(), big()];
+            const r = play(g, 's_leaving_early', { targetId: b.instanceId, targetIds: [b.instanceId] });
+            assert.deepEqual(r.players.p2.board.map(c => c.currentHealth).sort(), [6, 9], '早退します: 3 ダメージ'); assert.ok(r.players.p1.hand.some(c => c.defId === 'c_panda')); assert.deepEqual(r.players.p1.board.filter(Boolean).map(c => c.defId), ['c_mono']);
+            assert.ok(getCardDefinition('s_leaving_early').description.includes('3ダメージ'));
+        }
         { // つぶまる紺
             const id = 'c_tsubumaru_ao', names = b => b.filter(Boolean).map(c => c.defId), big = () => ({ ...unit('c_dog'), health: 9, currentHealth: 9, maxHealth: 9 });
             assert.deepEqual([getCardDefinition(id).cost, getCardDefinition(id).attack, getCardDefinition(id).health], [8, 3, 3]); assert.ok(isCardAllowedInClass(id, 'TSUBUMARU') && !isCardAllowedInClass(id, 'SENKA'));

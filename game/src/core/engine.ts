@@ -1169,14 +1169,14 @@ export const MOCK_CARDS: Card[] = [
     // --- 早退します ---
     {
         id: 's_leaving_early', name: '早退します', cost: 1, type: 'SPELL',
-        description: '自分のフォロワー1体を選び、手札に戻す。相手のランダムなフォロワー1体に2ダメージ。',
+        description: '自分のフォロワー1体を選び、手札に戻す。相手のランダムなフォロワー1体に3ダメージ。',
         imageUrl: '/cards/leaving_early.webp',
         attackEffectType: 'SLASH',
         triggers: [{
             trigger: 'FANFARE',
             effects: [
                 { type: 'RETURN_TO_HAND_SELF', targetType: 'SELECT_ALLY_FOLLOWER' },
-                { type: 'RANDOM_DAMAGE', value: 2, value2: 1, targetType: 'OPPONENT' }
+                { type: 'RANDOM_DAMAGE', value: 3, value2: 1, targetType: 'OPPONENT' }
             ]
         }]
     },

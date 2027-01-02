@@ -50,6 +50,12 @@ export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
                 ],
             },
             {
+                heading: 'カードの調整',
+                items: [
+                    '早退します：相手のランダムなフォロワー1体に与えるダメージを、2 から 3 に変更。',
+                ],
+            },
+            {
                 heading: '見た目',
                 items: [
                     'モウカエル：進化後のイラストを描き直しました。',
