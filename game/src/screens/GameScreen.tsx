@@ -31,6 +31,7 @@ import { LeaderStatus } from '../components/LeaderStatus';
 import { layout, updateBoardLayout } from '../ui/boardLayout';
 import { survivesSelfDamage } from '../core/leaderSkills';
 import { LeaderIdleVideo, playLeaderHit } from '../components/LeaderIdleVideo';
+import { EvolveEnergy, dragArc } from '../components/EvolveEnergy';
 import { CostBadge, LeaderFrame, LeaderHpBadge, StatBadge, statNumDy } from '../components/GorgeousBadges';
 import { BattleCounters } from '../components/BattleCounters';
 import { useGameNetwork } from '../network/hooks';
@@ -57,8 +58,8 @@ import { AttackFxSprite, warmAttackFx } from '../components/AttackFxSprite';
 import { ReviveFx } from '../components/ReviveFx';
 import { REVIVE_BURST_MS, REVIVE_MS, warmReviveFx } from '../components/reviveFxRender';
 import { EntranceFx } from '../components/EntranceFx';
-import { DescentFx } from '../components/DescentFx';
-import { ShadowSeaFx } from '../components/ShadowSeaFx';
+import { EvolutionAnimation, superEntranceOf, superEvolvedLook } from '../components/EvolutionAnimation';
+import { prepareEvolveFx } from '../components/evolveFxRender';
 import { CutFx } from '../components/CutFx';
 import { afterScreenFx, CUT_SPLIT_MS, ENTRANCE_SHAKE, ENTRANCE_TIME, entranceOf, entranceSe, prepareEntranceFx, warmEntranceFx, type CutTheme, type ScreenFxTheme } from '../components/entranceFxRender';
 import { attackFxOf, fxDef, fxDurationMs, fxFromWire, isCutFx, wireFx, type AttackFxId } from '../fx/attackFx';
@@ -834,699 +835,12 @@ const ReservedBadge: React.FC<{ queue: readonly Reservation[]; cardId?: string; 
     );
 };
 
-/** 超進化した後の、専用の出方。DESCENT = 天から降りてくる（〈ゴッド〉あじゃ）, SHADOW_SEA = 影の海から上がってくる（yoRuka） */
-const superEntranceOf = (card: any, useSep?: boolean): 'DESCENT' | 'SHADOW_SEA' | undefined =>
-    !useSep ? undefined : ({ c_god_aja: 'DESCENT', c_yoruka: 'SHADOW_SEA' } as const)[defIdOf(card) as 'c_god_aja'];
-/** 超進化した後の見た目（数値と神の光）。演出の終わりに見せる。本物はエンジンが作る */
 // 効果で進化する前の見た目（くるっと回る演出の前半）。盤面の表示がまだ進化前なら、そのまま使う
 const beforeSelfEvolve = (card: any) => {
     if (!card.hasEvolved) return card;
     const gain = card.selfEvolved === 'SUPER_EVOLVE' ? 3 : 2;
     return { ...card, hasEvolved: false, immuneToEffects: false, canAttack: false, currentAttack: card.currentAttack - gain, currentHealth: card.currentHealth - gain, maxHealth: card.maxHealth - gain };
 };
-const superEvolvedLook = (card: any, divine: boolean) => ({
-    ...card, hasEvolved: true, immuneToEffects: divine, canAttack: false,
-    currentAttack: (card.currentAttack ?? card.attack) + 3, currentHealth: (card.currentHealth ?? card.health) + 3, maxHealth: (card.maxHealth ?? card.health) + 3,
-});
-
-interface EvolutionAnimationProps {
-    card: any;
-    evolvedImageUrl?: string;
-    startX: number;
-    startY: number;
-    phase: 'ZOOM_IN' | 'WHITE_FADE' | 'FLIP' | 'REVEAL' | 'ZOOM_OUT' | 'LAND';
-    onPhaseChange: (phase: 'ZOOM_IN' | 'WHITE_FADE' | 'FLIP' | 'REVEAL' | 'ZOOM_OUT' | 'LAND' | 'DONE') => void;
-    onShake: () => void;
-    useSep?: boolean;
-    playSE?: (file: string, volume?: number) => void;
-    scale: number; // Add scale prop
-    isLightMode?: boolean; // 4K軽量モード
-}
-
-const EvolutionAnimation: React.FC<EvolutionAnimationProps> = ({ card, evolvedImageUrl, startX, startY, phase, onPhaseChange, onShake, useSep, playSE, scale, isLightMode = false }) => {
-    useCardArtVersion(); // 拡張の絵が読めないと分かったら元の絵で描き直す
-    // モバイル判定: タッチデバイスかつ画面幅が小さい場合
-    const isMobile = React.useMemo(() => {
-        return ('ontouchstart' in window || navigator.maxTouchPoints > 0) && window.innerWidth < 1024;
-    }, []);
-
-    const [rotateY, setRotateY] = React.useState(0);
-    const [rotateZ, setRotateZ] = React.useState(0); // Z-axis tilt for evolution enhancement
-    const [chargeRotate, setChargeRotate] = React.useState(0); // Slow 0-10deg rotation during charge
-    const [whiteness, setWhiteness] = React.useState(0);
-    const [glowIntensity, setGlowIntensity] = React.useState(0);
-    const [currentScale, setCurrentScale] = React.useState(0.25); // Start at board card size, renamed to avoid conflict with prop
-    const [position, setPosition] = React.useState({ x: startX, y: startY });
-    const [showParticles, setShowParticles] = React.useState(false);
-    // Added dist, duration, and size to charge particles
-    const [chargeParticles, setChargeParticles] = React.useState<{ id: number; angle: number; dist: number; delay: number; duration: number; size: number }[]>([]);
-    const [burstParticles, setBurstParticles] = React.useState<{ id: number; angle: number; dist: number; size: number; delay: number; }[]>([]);
-    const [vibrate, setVibrate] = React.useState(false);
-    const burstCreatedRef = React.useRef(false); // Track if burst particles have been created
-    const superEntrance = superEntranceOf(card, useSep);
-    const descending = superEntrance === 'DESCENT';
-
-    // Ref for kirakira audio to enable fadeout during FLIP phase
-    const kirakiraAudioRef = React.useRef<HTMLAudioElement | null>(null);
-
-    // Use refs to avoid stale closures
-    const onPhaseChangeRef = React.useRef(onPhaseChange);
-    const onShakeRef = React.useRef(onShake);
-    const playSERef = React.useRef(playSE);
-    React.useEffect(() => {
-        onPhaseChangeRef.current = onPhaseChange;
-        onShakeRef.current = onShake;
-        playSERef.current = playSE;
-    }, [onPhaseChange, onShake, playSE]);
-
-    // Card display size (original 360/480, scale controlled via prop/state)
-    const cardWidth = 360 * scale;
-    const cardHeight = 480 * scale;
-
-    // Phase Timing
-    React.useEffect(() => {
-        console.log('[EvolutionAnimation] Phase:', phase);
-        let timer: ReturnType<typeof setTimeout>;
-        let intervalId: ReturnType<typeof setInterval> | null = null;
-
-        switch (phase) {
-            case 'ZOOM_IN': {
-                // Start at card position, scale to match board card size initially
-                setPosition({ x: startX, y: startY });
-                setCurrentScale(0.25); // Match board card size (90/360) - scale is already applied via cardWidth/Height
-                setRotateZ(0); // Start at 0 degrees (no tilt) - will animate to -5 during move
-
-                // Animate scale and Z-axis tilt during ZOOM_IN phase
-                const zoomInStartTime = Date.now();
-                const zoomInDuration = 650; // Match the movement duration
-                const startScale = 0.25; // Board card size - NO extra scale multiplication
-                const targetScale = 0.75; // Target 3/4 size
-                const zoomInInterval = setInterval(() => {
-                    const elapsed = Date.now() - zoomInStartTime;
-                    const progress = Math.min(elapsed / zoomInDuration, 1);
-                    const eased = 1 - Math.pow(1 - progress, 2); // Ease-out
-                    setRotateZ(-5 * eased); // 0 -> -5
-                    // Animate scale from board size to enlarged size
-                    setCurrentScale(startScale + (targetScale - startScale) * eased);
-                    if (progress >= 1) {
-                        clearInterval(zoomInInterval);
-                    }
-                }, 16);
-
-                // Small delay to ensure initial position is set before animating
-                timer = setTimeout(() => {
-                    // Move to left-center of board area (slightly left of center)
-                    // Note: 280 is the battle log width (scaled elsewhere), so use it with scale here
-                    const logWidth = 280 * scale;
-                    const boardActualWidth = window.innerWidth - logWidth;
-                    const boardCenterX = logWidth + (boardActualWidth * 0.4); // Center of board area
-                    setPosition({ x: boardCenterX, y: window.innerHeight / 2 - 30 * scale });
-                    // Scale is now animated in the interval above
-                }, 50);
-                // Play kirakira sound when card arrives (store ref for fadeout in FLIP phase)
-                const kirakiraTimer = setTimeout(() => {
-                    // Create audio directly instead of using playSE to enable fadeout control
-                    const audio = new Audio(getAssetUrl('/se/kirakira.mp3'));
-                    audio.volume = 0.35; // 0.7 → 0.35 (半分)
-                    audio.play().catch(() => { /* ignore autoplay restrictions */ });
-                    kirakiraAudioRef.current = audio;
-                }, 600);
-                // Transition to next phase after animation completes
-                const zoomTimer = setTimeout(() => {
-                    onPhaseChangeRef.current('WHITE_FADE');
-                }, 700);
-                return () => {
-                    clearTimeout(timer);
-                    clearTimeout(zoomTimer);
-                    clearTimeout(kirakiraTimer);
-                    clearInterval(zoomInInterval);
-                };
-            }
-
-            case 'WHITE_FADE':
-                // Play magic charge sound during energy gathering
-                playSERef.current?.('magic_charge.mp3', 0.3); // 0.6 → 0.3 (半分)
-
-                // Create charge particles that will converge toward the card
-                // モバイル: 20個、4K軽量: 40個、通常: 80個
-                const chargeParticleCount = isMobile ? 20 : (isLightMode ? 40 : 80);
-                const particles = Array(chargeParticleCount).fill(0).map((_, i) => {
-                    // Even distribution across 360 degrees with slight randomness
-                    const baseAngle = (i / chargeParticleCount) * 360;
-                    const angleVariation = (Math.random() - 0.5) * 10; // ±5 degrees variation
-                    const angle = baseAngle + angleVariation;
-
-                    // Distance: 200 to 800 pixels (wide range)
-                    const dist = 200 + Math.random() * 600;
-
-                    // Delay: 0 to 1.8 seconds (Cover full 1.9s duration)
-                    const delay = Math.random() * 1.8;
-
-                    // Duration: Fixed range for consistent speed
-                    // We want them to reach center.
-                    const normalizedDist = (dist - 200) / 600;
-                    const duration = 0.5 + normalizedDist * 0.5; // 0.5s to 1.0s
-
-                    // Size: 24 to 72 pixels
-                    const size = 24 + Math.random() * 48;
-
-                    return {
-                        id: i,
-                        angle,
-                        dist,
-                        delay,
-                        duration,
-                        size
-                    };
-                });
-                setChargeParticles(particles);
-                setVibrate(true);
-
-                // Gradually increase whiteness, glow, and slow rotation (0-10deg)
-                // Shortened from 2.4s to ~1.4s (1 second faster)
-                let whiteProgress = 0;
-                intervalId = setInterval(() => {
-                    whiteProgress += 0.025; // Adjusted for ~1.9s duration
-                    setWhiteness(Math.min(whiteProgress, 1));
-                    setGlowIntensity(Math.min(whiteProgress * 80, 80)); // Stronger glow
-                    setChargeRotate(whiteProgress * 15); // Rotate more
-                    if (whiteProgress >= 1.2) { // Adjusted threshold for duration (~1.9s)
-                        if (intervalId) clearInterval(intervalId);
-                        setVibrate(false);
-                        onPhaseChangeRef.current('FLIP');
-                    }
-                }, 40);
-                return () => { if (intervalId) clearInterval(intervalId); };
-
-            case 'FLIP':
-                // Play syakin and KO sounds at start of flip
-                playSERef.current?.('syakin.mp3', 0.8);
-                playSERef.current?.('KO.mp3', 0.7);
-                // Fadeout kirakira sound when flip starts
-                if (kirakiraAudioRef.current) {
-                    const audio = kirakiraAudioRef.current;
-                    const fadeOutDuration = 300; // 300ms fadeout
-                    const fadeInterval = 30;
-                    const steps = fadeOutDuration / fadeInterval;
-                    const volumeStep = audio.volume / steps;
-                    let currentStep = 0;
-                    const fadeOut = setInterval(() => {
-                        currentStep++;
-                        audio.volume = Math.max(0, audio.volume - volumeStep);
-                        if (currentStep >= steps) {
-                            clearInterval(fadeOut);
-                            audio.pause();
-                            kirakiraAudioRef.current = null;
-                        }
-                    }, fadeInterval);
-                }
-                // Clear charge particles
-                setChargeParticles([]);
-
-                // Phase 1: Rapid rotation from 10 to 170 degrees with scale increase
-                // Phase 2: Slow rotation from 170 to 180 degrees
-                const flipStartTime = Date.now();
-                // モバイル: 16個、4K軽量: 40個、通常: 120個
-                const burstParticleCount = isMobile ? 16 : (isLightMode ? 40 : 120);
-                const rapidDuration = 400; // Fast flip to 170
-                const slowDuration = 1200; // Linger longer while slowly rotating (Increased from 600ms)
-
-                intervalId = setInterval(() => {
-                    const elapsed = Date.now() - flipStartTime;
-
-                    if (elapsed < rapidDuration) {
-                        // Rapid rotation phase (10 -> 170)
-                        const progress = elapsed / rapidDuration;
-                        // Ease-out for snappy feel
-                        const eased = 1 - Math.pow(1 - progress, 3);
-                        const currentRotateY = 10 + eased * 160;
-
-                        setRotateY(currentRotateY); // 10 to 170
-                        // Scale up to 1.1x during rapid rotation (enhanced evolution animation)
-                        // Scale up: 1.1x for normal evolution, 1.2x for super evolution (useSep)
-                        const targetScale = useSep ? 1.2 : 1.1;
-                        setCurrentScale(0.75 + eased * (targetScale - 0.75)); // Scale up from 0.75 to targetScale
-                        // Z-axis tilt: Animate from -5 degrees to -3 degrees during rapid rotation
-                        // Note: After Y-axis 180° rotation, positive Z values appear as left tilt
-                        // So we use negative value (-3) for right tilt after rotation
-                        setRotateZ(-5 + eased * 2); // -5 -> -3
-
-                        // Fade out white light quickly as rotation starts
-                        setWhiteness(Math.max(1 - progress * 3, 0));
-
-                        // Burst at 90 degrees (approx halfway through rotation)
-                        if (currentRotateY > 90 && !burstCreatedRef.current) {
-                            burstCreatedRef.current = true;
-                            // モバイル/軽量モード対応のパーティクル生成
-                            const burst = Array(burstParticleCount).fill(0).map((_, i) => {
-                                const baseAngle = (i / burstParticleCount) * 360;
-                                const angleVariation = (Math.random() - 0.5) * 8;
-                                // モバイル時はサイズを小さめに
-                                const baseSize = isMobile ? (24 + Math.random() * 36) : (18 + Math.random() * 42);
-                                return {
-                                    id: i,
-                                    angle: baseAngle + angleVariation,
-                                    dist: 200 + Math.random() * 400,
-                                    size: isMobile ? baseSize * 2 : baseSize * 3,
-                                    delay: Math.random() * 0.05
-                                };
-                            });
-                            setBurstParticles(burst);
-                        }
-
-                    } else {
-                        // Slow lingering phase (170 -> 180)
-                        const slowProgress = Math.min((elapsed - rapidDuration) / slowDuration, 1);
-                        // Ease-in-out for smooth finish
-                        const slowEased = slowProgress < 0.5
-                            ? 2 * slowProgress * slowProgress
-                            : 1 - Math.pow(-2 * slowProgress + 2, 2) / 2;
-                        setRotateY(170 + slowEased * 10); // 170 to 180
-                        // No Z-axis rotation during slow phase - keep at 0
-                        // (Z-axis already returned to 0 during rapid phase)
-
-                        // Ensure whiteness is 0
-                        setWhiteness(0);
-
-                        // Safety check for burst (if frame skip caused miss)
-                        if (!burstCreatedRef.current) {
-                            burstCreatedRef.current = true;
-                            // モバイル/軽量モード対応のパーティクル生成
-                            const burst = Array(burstParticleCount).fill(0).map((_, i) => {
-                                const baseAngle = (i / burstParticleCount) * 360;
-                                const angleVariation = (Math.random() - 0.5) * 8;
-                                const baseSize = isMobile ? (24 + Math.random() * 36) : (18 + Math.random() * 42);
-                                return {
-                                    id: i,
-                                    angle: baseAngle + angleVariation,
-                                    dist: 200 + Math.random() * 400,
-                                    size: isMobile ? baseSize * 2 : baseSize * 3,
-                                    delay: Math.random() * 0.05
-                                };
-                            });
-                            setBurstParticles(burst);
-                        }
-
-                        if (slowProgress >= 1) {
-                            if (intervalId) clearInterval(intervalId);
-                            onPhaseChangeRef.current('REVEAL');
-                        }
-                    }
-                }, 16);
-                return () => { if (intervalId) clearInterval(intervalId); };
-
-            case 'REVEAL':
-                // Fade out effects quickly without changing scale or adding delay
-                let revealProgress = 0;
-                intervalId = setInterval(() => {
-                    revealProgress += 0.25;
-                    setWhiteness(Math.max(1 - revealProgress, 0));
-                    setGlowIntensity(Math.max(60 - revealProgress * 60, 0));
-                    // Keep scale at max (1.3)
-                    if (revealProgress >= 1) {
-                        if (intervalId) clearInterval(intervalId);
-                        setBurstParticles([]);
-                        // Transition to ZOOM_OUT immediately to remove the static pause
-                        onPhaseChangeRef.current('ZOOM_OUT');
-                    }
-                }, 40);
-                return () => { if (intervalId) clearInterval(intervalId); };
-
-            case 'ZOOM_OUT': {
-                if (superEntrance) { // 元の場所へ戻らず、消えて現れ直す（DescentFx・ShadowSeaFx が終わりまで受け持つ）
-                    playSERef.current?.(descending ? 'descent_god_aja' : 'emerge_yoruka', 0.9);
-                    return;
-                }
-                // Gradually return to original position, size, and rotation
-                setPosition({ x: startX, y: startY });
-
-                // Animate rotation and scale back to board card state (Much faster)
-                const zoomOutStart = Date.now();
-                const zoomOutDuration = 250; // Quicker landing (Was 500ms)
-
-                const startScale = currentScale; // Current scale (should be ~1)
-                const startRotateZ = -3; // Current Z rotation after FLIP phase (-5 -> -3)
-
-                intervalId = setInterval(() => {
-                    const elapsed = Date.now() - zoomOutStart;
-                    const progress = Math.min(elapsed / zoomOutDuration, 1);
-
-                    // Ease-out for smooth deceleration
-                    const eased = 1 - Math.pow(1 - progress, 3);
-
-                    // Gradually reduce scale to 0.25 (board card size)
-                    setCurrentScale(startScale - (startScale - 0.25) * eased);
-
-                    // Gradually return Z rotation to 0 (3 -> 0)
-                    setRotateZ(startRotateZ * (1 - eased));
-
-                    if (progress >= 1) {
-                        if (intervalId) clearInterval(intervalId);
-                        // Keep rotation at 180 (flipped state)
-                        setRotateY(180);
-                        setChargeRotate(0); // Reset charge rotation
-                        setCurrentScale(0.25); // Ensure exact board size
-                        setRotateZ(0); // Ensure exact 0 degrees
-                        onPhaseChangeRef.current('LAND');
-                    }
-                }, 16);
-                return () => { if (intervalId) clearInterval(intervalId); };
-            }
-
-            case 'LAND':
-                onShakeRef.current();
-                setShowParticles(true);
-                timer = setTimeout(() => {
-                    onPhaseChangeRef.current('DONE');
-                }, 600);
-                return () => clearTimeout(timer);
-        }
-
-        return () => {
-            if (timer) clearTimeout(timer);
-            if (intervalId) clearInterval(intervalId);
-            // Stop kirakira if still playing when animation is interrupted
-            if (kirakiraAudioRef.current) {
-                kirakiraAudioRef.current.pause();
-                kirakiraAudioRef.current = null;
-            }
-        };
-    }, [phase]); // Only depend on phase to avoid reset loops on state updates
-
-    // Total rotation is just pure Y rotation + charge wobble
-    // 3D CSS will handle the face visibility
-    const totalRotateY = rotateY + chargeRotate;
-    const totalRotateZ = rotateZ; // Z-axis tilt for enhanced evolution
-
-    // Vibration offset
-    const vibrateOffset = vibrate ? {
-        x: (Math.random() - 0.5) * 4,
-        y: (Math.random() - 0.5) * 4
-    } : { x: 0, y: 0 };
-
-    return (
-        <div style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 10000,
-            background: superEntrance && phase === 'ZOOM_OUT' ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,0.75)',
-            transition: 'background-color 0.5s',
-            pointerEvents: 'none'
-        }}>
-            {/* 神の光は描き始めが重いので、白く光っている間に見えない濃さで 1 度描いておく（降臨の途中で引っかからない） */}
-            {descending && (phase === 'WHITE_FADE' || phase === 'FLIP') && (
-                <div aria-hidden style={{ position: 'absolute', left: startX - layout.cardW * scale / 2, top: startY - layout.cardH * scale / 2, opacity: 0.004 }}>
-                    <Card card={superEvolvedLook(card, true)} isOnBoard={true} isLightMode={isLightMode} scale={scale * layout.cardZoom} style={{ width: layout.cardW * scale, height: layout.cardH * scale }} />
-                </div>
-            )}
-            {descending && phase === 'ZOOM_OUT' && (
-                <DescentFx
-                    from={{ x: position.x, y: position.y, width: cardWidth * currentScale, height: cardHeight * currentScale, tilt: 3 }}
-                    land={{ x: startX, y: startY }}
-                    width={layout.cardW * scale}
-                    height={layout.cardH * scale}
-                    light={isLightMode}
-                    art={<img src={getAssetUrl(resolveCardArt(evolvedImageUrl || card.imageUrl || ''))} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
-                    face={<Card card={superEvolvedLook(card, false)} isOnBoard={true} suppressPassives={true} scale={scale * layout.cardZoom} style={{ width: layout.cardW * scale, height: layout.cardH * scale }} />}
-                    divineFace={<Card card={superEvolvedLook(card, true)} isOnBoard={true} isLightMode={isLightMode} scale={scale * layout.cardZoom} style={{ width: layout.cardW * scale, height: layout.cardH * scale }} />}
-                    onEnd={() => onPhaseChangeRef.current('DONE')}
-                />
-            )}
-            {superEntrance === 'SHADOW_SEA' && phase === 'ZOOM_OUT' && (
-                <ShadowSeaFx
-                    from={{ x: position.x, y: position.y, width: cardWidth * currentScale, height: cardHeight * currentScale, tilt: 3 }}
-                    land={{ x: startX, y: startY }}
-                    width={layout.cardW * scale}
-                    height={layout.cardH * scale}
-                    light={isLightMode}
-                    art={<img src={getAssetUrl(resolveCardArt(evolvedImageUrl || card.imageUrl || ''))} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
-                    face={<Card card={superEvolvedLook(card, false)} isOnBoard={true} suppressPassives={true} scale={scale * layout.cardZoom} style={{ width: layout.cardW * scale, height: layout.cardH * scale }} />}
-                    onBurst={() => onShakeRef.current()}
-                    onEnd={() => onPhaseChangeRef.current('DONE')}
-                />
-            )}
-            {/* 1. Global style block for all particles to avoid thousands of <style> tags */}
-            <style>{`
-                ${chargeParticles.map(p => `
-                    @keyframes chargeParticleIn-${p.id} {
-                        0% { opacity: 0; transform: rotate(${p.angle}deg) translateX(${p.dist}px) scale(0.5); }
-                        20% { opacity: 0.8; transform: rotate(${p.angle}deg) translateX(${p.dist * 0.8}px) scale(1.2); }
-                        100% { opacity: 1; transform: rotate(${p.angle}deg) translateX(0) scale(0.2); } /* Keep visible at end */
-                    }
-                `).join('')}
-                ${burstParticles.map(p => `
-                    @keyframes burstParticleOut-${p.id} {
-                        0% { opacity: 1; transform: translate(-50%, -50%) rotate(${p.angle}deg) translateX(0) scale(1.5); }
-                        100% { opacity: 0; transform: translate(-50%, -50%) rotate(${p.angle}deg) translateX(${p.dist * 1.5}px) scale(0); }
-                    }
-                `).join('')}
-            `}</style>
-
-            {/* Charge Particles - Converging toward card center */}
-            {/* モバイル/軽量モード: パーティクル生成時に削減済み、レンダリング時にスタイル簡略化 */}
-            {chargeParticles.map(p => (
-                <div
-                    key={`charge-${p.id}`}
-                    style={{
-                        position: 'absolute',
-                        // position.x/y is already the card center (card uses translate(-50%, -50%))
-                        left: position.x,
-                        top: position.y,
-                        width: p.size * scale,
-                        height: p.size * scale,
-                        borderRadius: '50%',
-                        // モバイル: シンプルな白円、軽量: グラデーションのみ、通常: フルエフェクト
-                        background: isMobile
-                            ? 'rgba(255, 255, 255, 0.9)'
-                            : 'radial-gradient(circle, rgba(255,255,255,1) 0%, rgba(200,230,255,0.6) 40%, transparent 70%)',
-                        boxShadow: isMobile ? 'none' : (isLightMode ? '0 0 8px white' : '0 0 10px white, 0 0 20px rgba(100,200,255,0.5)'),
-                        filter: (isMobile || isLightMode) ? undefined : 'blur(1px)',
-                        animation: `chargeParticleIn-${p.id} ${p.duration}s ease-in ${p.delay}s forwards`,
-                        transform: `rotate(${p.angle}deg) translateX(${p.dist * scale}px)`,
-                        opacity: 0,
-                        pointerEvents: 'none'
-                    }}
-                />
-            ))}
-
-            {/* Energy Rings (Hula Hoop Effect) - Visible during WHITE_FADE */}
-            {/* モバイル: リング非表示、軽量: シンプルリング、通常: フルエフェクト */}
-            {phase === 'WHITE_FADE' && !isMobile && (
-                <div style={{
-                    position: 'absolute',
-                    left: position.x + vibrateOffset.x,
-                    top: position.y + vibrateOffset.y,
-                    width: 0, height: 0,
-                    transformStyle: 'preserve-3d'
-                }}>
-                    {/* Ring 1 - Inner */}
-                    <div style={{
-                        position: 'absolute',
-                        top: '50%', left: '50%',
-                        width: 500 * scale, height: 500 * scale, // Scaled
-                        border: '8px solid rgba(255, 255, 255, 0.6)', // Thicker ring
-                        borderRadius: '50%',
-                        transform: 'translate(-50%, -50%) rotateX(75deg)',
-                        boxShadow: isLightMode ? '0 0 15px rgba(255, 255, 255, 0.6)' : '0 0 30px rgba(255, 255, 255, 0.8), inset 0 0 30px rgba(255, 255, 255, 0.8)', // Stronger glow
-                        animation: 'ringSpin 2s linear infinite'
-                    }} />
-                    {/* Ring 2 - Outer with different angle */}
-                    {/* 軽量モードでは外側のリングを非表示 */}
-                    {!isLightMode && (
-                    <div style={{
-                        position: 'absolute',
-                        top: '50%', left: '50%',
-                        width: 600 * scale, height: 600 * scale, // Scaled
-                        border: '6px dashed rgba(100, 200, 255, 0.7)', // Thicker dashed ring
-                        borderRadius: '50%',
-                        transform: 'translate(-50%, -50%) rotateX(80deg) rotateY(10deg)',
-                        boxShadow: '0 0 40px rgba(100, 200, 255, 0.5)', // Stronger glow
-                        animation: 'ringSpinReverse 3s linear infinite'
-                    }} />)}
-                    <style>{`
-                        @keyframes ringSpin {
-                            0% { transform: translate(-50%, -50%) rotateX(75deg) rotate(0deg); opacity: 0; scale: 0.5; }
-                            20% { opacity: 1; scale: 1; }
-                            100% { transform: translate(-50%, -50%) rotateX(75deg) rotate(360deg); opacity: 1; scale: 1; }
-                        }
-                        @keyframes ringSpinReverse {
-                            0% { transform: translate(-50%, -50%) rotateX(80deg) rotateY(10deg) rotate(0deg); opacity: 0; scale: 0.6; }
-                            20% { opacity: 0.8; scale: 1; }
-                            100% { transform: translate(-50%, -50%) rotateX(80deg) rotateY(10deg) rotate(-360deg); opacity: 0.8; scale: 1; }
-                        }
-                    `}</style>
-                </div>
-            )}
-
-            {/* Burst Particles - Exploding outward on evolve (centered on card) */}
-            {/* モバイル/軽量モード: パーティクル生成時に削減済み、レンダリング時にスタイル簡略化 */}
-            {burstParticles.map(p => (
-                <div
-                    key={`burst-${p.id}`}
-                    style={{
-                        position: 'absolute',
-                        // Center particles on the card's center
-                        left: position.x,
-                        top: position.y,
-                        width: p.size * scale, // Scaled
-                        height: p.size * scale, // Scaled
-                        borderRadius: '50%',
-                        // モバイル: シンプルな円、軽量/通常: グラデーション
-                        background: isMobile
-                            ? (useSep ? 'rgba(183, 148, 244, 0.9)' : 'rgba(255, 220, 150, 0.9)')
-                            : (useSep
-                                ? `radial-gradient(circle, rgba(183, 148, 244, 1) 0%, rgba(159, 122, 234, 0.8) 50%, transparent 100%)`
-                                : `radial-gradient(circle, rgba(255, 251, 235, 1) 0%, rgba(251, 211, 141, 0.8) 50%, transparent 100%)`),
-                        boxShadow: isMobile
-                            ? 'none'
-                            : (isLightMode
-                                ? (useSep ? '0 0 8px #b794f4' : '0 0 8px #fbd38d')
-                                : (useSep ? '0 0 10px #b794f4, 0 0 20px rgba(159,122,234,0.6)' : '0 0 10px #fbd38d, 0 0 20px rgba(251,211,141,0.6)')),
-                        animation: `burstParticleOut-${p.id} 0.4s ease-out ${p.delay}s forwards`,
-                        pointerEvents: 'none'
-                    }}
-                />
-            ))}
-
-            {/* Card Container */}
-            <div style={{
-                position: 'absolute',
-                left: position.x + vibrateOffset.x,
-                top: position.y + vibrateOffset.y,
-                transform: `translate(-50%, -50%) scale(${currentScale}) perspective(1200px) rotateY(${totalRotateY}deg) rotateZ(${totalRotateZ}deg)`, // Use currentScale + Z-axis tilt
-                transition: (phase === 'ZOOM_IN' || phase === 'ZOOM_OUT')
-                    ? 'left 0.6s cubic-bezier(0.34, 1.56, 0.64, 1), top 0.6s cubic-bezier(0.34, 1.56, 0.64, 1), transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)'
-                    : 'none',
-                transformStyle: 'preserve-3d',
-                display: superEntrance && phase === 'ZOOM_OUT' ? 'none' : undefined
-            }}>
-                {/* Consolidated Background Glow - Optimized */}
-                {/* モバイル/軽量モード: filterのblurを削除し、背景グロー自体を非表示 */}
-                {!isLightMode && !isMobile && (
-                <div style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: '50%',
-                    transform: 'translate(-50%, -50%)',
-                    width: cardWidth * 1.3,
-                    height: cardHeight * 1.2,
-                    background: useSep
-                        ? `radial-gradient(ellipse, rgba(159, 122, 234, 0.4) 0%, transparent 70%)`
-                        : `radial-gradient(ellipse, rgba(251, 211, 141, 0.4) 0%, transparent 70%)`,
-                    filter: 'blur(20px)',
-                    pointerEvents: 'none',
-                    opacity: glowIntensity > 1 ? 1 : 0,
-                    transition: 'opacity 0.4s'
-                }} />
-                )}
-
-                {/* Card */}
-                {/* モバイル/軽量モード: box-shadowを簡略化 */}
-                <div style={{
-                    width: cardWidth,
-                    height: cardHeight,
-                    borderRadius: 16,
-                    overflow: 'hidden',
-                    boxShadow: isMobile
-                        ? (useSep ? `0 0 10px rgba(159, 122, 234, 0.4)` : `0 0 10px rgba(251, 211, 141, 0.4)`)
-                        : (isLightMode
-                            ? (useSep ? `0 0 20px rgba(159, 122, 234, 0.5)` : `0 0 20px rgba(251, 211, 141, 0.5)`)
-                            : (useSep ? `0 0 40px rgba(159, 122, 234, 0.7)` : `0 0 40px rgba(251, 211, 141, 0.7)`)),
-                    position: 'relative',
-                    transformStyle: 'preserve-3d' // Required for backface-visibility to work
-                }}>
-                    {/* --- FRONT FACE (Original) --- */}
-                    <div style={{
-                        position: 'absolute', inset: 0,
-                        // backfaceVisibility removed - controlled by opacity
-                        borderRadius: 16, overflow: 'hidden',
-                        background: '#1a202c', // Fallback bg
-                        zIndex: totalRotateY <= 90 ? 2 : 1, // Explicit stacking order
-                        opacity: totalRotateY <= 90 ? 1 : 0, // Explicit visibility toggle
-                    }}>
-                        <img
-                            src={getAssetUrl(resolveCardArt(card.imageUrl || ''))}
-                            alt={card.name}
-                            style={{
-                                width: '100%', height: '100%', objectFit: 'cover',
-                                filter: `brightness(${1 + whiteness * 0.5}) contrast(${1 - whiteness * 0.2})`
-                            }}
-                        />
-                        {/* White Overlay Front */}
-                        <div style={{
-                            position: 'absolute', inset: 0,
-                            background: 'white',
-                            opacity: whiteness,
-                            pointerEvents: 'none'
-                        }} />
-                    </div>
-
-                    {/* --- BACK FACE (Evolved) --- */}
-                    <div style={{
-                        position: 'absolute', inset: 0,
-                        // backfaceVisibility removed
-                        transform: 'rotateY(180deg)',
-                        borderRadius: 16, overflow: 'hidden',
-                        background: '#1a202c',
-                        zIndex: totalRotateY > 90 ? 2 : 1, // Explicit stacking order
-                        opacity: totalRotateY > 90 ? 1 : 0, // Explicit visibility toggle
-                    }}>
-                        <img
-                            src={getAssetUrl(resolveCardArt((evolvedImageUrl && evolvedImageUrl !== '') ? evolvedImageUrl : (card.imageUrl || '')))}
-                            alt={`${card.name} Evolved`}
-                            style={{
-                                width: '100%', height: '100%', objectFit: 'cover',
-                                filter: `brightness(${1 + whiteness * 0.5}) contrast(${1 - whiteness * 0.2})`
-                            }}
-                        />
-                        {/* White Overlay Back */}
-                        <div style={{
-                            position: 'absolute', inset: 0,
-                            background: 'white',
-                            opacity: whiteness,
-                            pointerEvents: 'none'
-                        }} />
-                    </div>
-                </div>
-            </div>
-
-            {/* Landing Particles */}
-            {showParticles && (
-                <div style={{
-                    position: 'absolute',
-                    left: startX,
-                    top: startY,
-                    pointerEvents: 'none'
-                }}>
-                    <style>{`
-                        @keyframes landParticleMove {
-                            0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-                            100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--angle)) translateX(calc(var(--dist) * 1px)) scale(0); }
-                        }
-                    `}</style>
-                    {Array(20).fill(0).map((_, i) => {
-                        const angle = (i / 20) * 360;
-                        const dist = 40 + Math.random() * 100;
-                        return (
-                            <div key={`land-${i}`} style={({
-                                position: 'absolute', left: 0, top: 0,
-                                width: 8 * scale, height: 8 * scale, borderRadius: '50%', // Scaled
-                                background: 'white',
-                                '--angle': `${angle}deg`,
-                                '--dist': dist,
-                                animation: `landParticleMove 0.5s ease-out forwards`
-                            } as any)} />
-                        );
-                    })}
-                </div>
-            )}
-        </div>
-    );
-};
-
-
-
-
 // Result images for each class
 const yorukaWinImg = getAssetUrl('/leaders/yoRuka_win.png');
 const yorukaLoseImg = getAssetUrl('/leaders/yoRuka_lose.png');
@@ -3620,7 +2934,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
     React.useEffect(() => {
         const sourceType = dragState?.sourceType;
-        if (!sourceType || (sourceType !== 'BOARD' && sourceType !== 'EVOLVE')) {
+        if (sourceType !== 'BOARD') {
             setDragParticles([]);
             return;
         }
@@ -3629,7 +2943,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         const interval = setInterval(() => {
             // Refから最新のdragStateを取得
             const currentDrag = dragStateForParticleRef.current;
-            if (!currentDrag || (currentDrag.sourceType !== 'BOARD' && currentDrag.sourceType !== 'EVOLVE')) return;
+            if (!currentDrag || currentDrag.sourceType !== 'BOARD') return;
 
             const now = Date.now();
             // 1個だけ生成（軽量化）、角度は前回から約137度（黄金角）ずらして均等に散らばらせる
@@ -5103,6 +4417,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         // 途中から見た時など、手札に無かった yoRuka が場にいる時も、超進化の分を
         if ([...visualPlayerBoard, ...visualOpponentBoard].some(c => c && !c.hasEvolved && defIdOf(c) === 'c_yoruka')) { themes.add('SHADOW_SEA'); themes.add('SPACE_CUT'); }
         const timers = [...themes].map((theme, i) => setTimeout(() => prepareEntranceFx(theme), 350 + i * 250));
+        timers.push(setTimeout(prepareEvolveFx, 350 + themes.size * 250));
         return () => timers.forEach(clearTimeout);
     }, [visualPlayerBoard, visualOpponentBoard, ownHand, rivalHand]);
 
@@ -6652,6 +5967,10 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         useSep?: boolean;
     } | null>(null);
 
+    const readEvolveDrag = React.useCallback(() => {
+        const drag = dragStateRef.current;
+        return drag?.sourceType !== 'EVOLVE' ? null : { from: { x: drag.startX, y: drag.startY }, to: { x: drag.currentX, y: drag.currentY }, superEvolve: !!(drag as { useSep?: boolean }).useSep };
+    }, []);
     // Evolution Animation State
     const [evolveAnimation, setEvolveAnimation] = React.useState<{
         card: any;
@@ -6874,7 +6193,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     const evolvingCard = evolveAnimation?.card;
     useEffect(() => {
         if (!evolvingCard) return;
-        // 保険: 正常は約 5.2 秒、降臨は約 8.5 秒（タイマーの遅延で延びる）。約 2 倍
+        // 保険: 正常は約 5.8 秒、降臨は約 9 秒（タイマーの遅延で延びる）。約 2 倍
         const timeout = setTimeout(() => {
             if (evolveAnimationRef.current?.card === evolvingCard) handleEvolvePhaseChange('DONE');
         }, superEntranceOf(evolvingCard, true) ? 17_000 : 12_000);
@@ -8145,7 +7464,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     targetIds: action.payload.targetIds,
                                     choice: action.payload.choice,
                                 });
-                                // 進化演出（約5.2秒）＋複数効果解決が余裕で終わるよう上限を長めに取る
+                                // 進化演出（約5.8秒）＋複数効果解決が余裕で終わるよう上限を長めに取る
                                 actionSettled = await waitForIdle(800, 120);
                             } else {
                                 dispatchAndSend(action);
@@ -9413,46 +8732,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
     // --- Arrow Path ---
     const getArrowPath = () => {
         if (!dragState || (dragState.sourceType !== 'BOARD' && dragState.sourceType !== 'EVOLVE')) return '';
-        // HAND source removed from arrow logic
-        // Calculate distance for dynamic curve intensity
-        const dx = dragState.currentX - dragState.startX;
-        const dy = dragState.currentY - dragState.startY;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-        if (distance < 10) return ''; // Too short to draw
-
-        // Midpoint of the line
-        const midX = (dragState.startX + dragState.currentX) / 2;
-        const midY = (dragState.startY + dragState.currentY) / 2;
-
-        // Base curve intensity (always have some curve even when dx is small)
-        // Distance-based minimum ensures curves are visible for all directions
-        const baseCurve = Math.min(200, distance * 0.3);
-
-        // Additional curve based on horizontal offset (dx)
-        // The more horizontal the drag, the bigger the additional curve
-        const horizontalOffset = Math.abs(dx);
-        const additionalCurve = Math.min(150, horizontalOffset * 0.4);
-
-        // Total curve intensity
-        const curveIntensity = baseCurve + additionalCurve;
-
-        // Curve direction: always bulge in the same direction (e.g., left/up) for stability
-        // Use a smooth transition based on dx to avoid sudden direction changes
-        // When dx is near 0, curve slightly to the left (negative X direction)
-        // When dx is positive (target to the right), curve to the left
-        // When dx is negative (target to the left), curve to the right
-        // Use a smooth transition function to prevent "flipping"
-        const normalizedDx = dx / (distance + 1); // Normalize to [-1, 1] range
-        const horizontalCurve = -normalizedDx * curveIntensity * 0.5; // Opposite direction for nice arc
-
-        // Vertical curve: always go upward
-        const verticalCurve = -curveIntensity * 0.8;
-
-        const cx = midX + horizontalCurve;
-        const cy = midY + verticalCurve;
-
-        // 線を先端まで伸ばす（endOffsetは不要になった）
-        return `M${dragState.startX},${dragState.startY} Q${cx},${cy} ${dragState.currentX},${dragState.currentY}`;
+        const top = dragArc({ x: dragState.startX, y: dragState.startY }, { x: dragState.currentX, y: dragState.currentY });
+        if (!top) return '';
+        return `M${dragState.startX},${dragState.startY} Q${top.x},${top.y} ${dragState.currentX},${dragState.currentY}`;
     };
 
     // --- Target Selection Handler ---
@@ -10973,7 +10255,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             style={{ bottom: 12 * scale, left: '50%', marginLeft: 115 * oppLeaderScale, opacity: leaderUiFadeIn ? 1 : 0 }} />
 
                         {/* Opponent EP - Circular Frame */}
-                        <div style={{
+                        <div data-orb="opponent-ep" style={{
                             position: 'absolute', bottom: 10 * scale, left: '50%', transform: `translateX(-50%) translateX(${-80 * oppLeaderScale}px)`,
                             width: 45 * scale, height: 45 * scale, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.2)',
                             background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10,
@@ -10995,7 +10277,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         </div>
 
                         {/* Opponent SEP - Circular Frame */}
-                        <div style={{
+                        <div data-orb="opponent-sep" style={{
                             position: 'absolute', bottom: 10 * scale, left: '50%', transform: `translateX(-50%) translateX(${80 * oppLeaderScale}px)`,
                             width: 45 * scale, height: 45 * scale, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.2)',
                             background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10,
@@ -12049,7 +11331,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                         {/* スマホは、玉の見た目より広い範囲でつかめる（orbGrab）。味方のカード・隣の紋章・手札にはかぶせない */}
                         {/* Player EP - Circular Frame */}
-                        <div onMouseDown={(e) => handleEvolveMouseDown(e, false)} onTouchStart={(e) => handleEvolveMouseDown(e, false)} style={{
+                        <div data-orb="player-ep" onMouseDown={(e) => handleEvolveMouseDown(e, false)} onTouchStart={(e) => handleEvolveMouseDown(e, false)} style={{
                             position: 'absolute', top: 10 * scale, left: '50%', transform: `translateX(-50%) translateX(${-80 * leaderScale}px)`,
                             width: 45 * scale, height: 45 * scale, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.2)',
                             background: canEvolveUI ? 'rgba(255,235,100,0.2)' : 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -12083,7 +11365,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         </div>
 
                         {/* Player SEP - Circular Frame */}
-                        <div onMouseDown={(e) => handleEvolveMouseDown(e, true)} onTouchStart={(e) => handleEvolveMouseDown(e, true)} style={{
+                        <div data-orb="player-sep" onMouseDown={(e) => handleEvolveMouseDown(e, true)} onTouchStart={(e) => handleEvolveMouseDown(e, true)} style={{
                             position: 'absolute', top: 10 * scale, left: '50%', transform: `translateX(-50%) translateX(${80 * leaderScale}px)`,
                             width: 45 * scale, height: 45 * scale, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.2)',
                             background: canSuperEvolveUI ? 'rgba(200,160,255,0.2)' : 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -12672,7 +11954,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
 
                 {/* SVG Overlay for Dragging Arrow - Now uses game coordinates */}
                 <svg style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 1000 }}>
-                    {dragState && (dragState.sourceType === 'BOARD' || dragState.sourceType === 'EVOLVE') && (
+                    {/* 進化の玉を引く線は EvolveEnergy が描く */}
+                    {dragState && dragState.sourceType === 'BOARD' && (
                         <>
                             <defs>
                                 {/* Cyan glow filter for attack line - SourceGraphic removed to avoid sharp edge */}
@@ -12682,19 +11965,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     <feComposite in="color1" in2="blur1" operator="in" result="glow1" />
                                     <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="blur2" />
                                     <feFlood floodColor="rgba(150, 220, 255, 0.5)" result="color2" />
-                                    <feComposite in="color2" in2="blur2" operator="in" result="glow2" />
-                                    <feMerge>
-                                        <feMergeNode in="glow1" />
-                                        <feMergeNode in="glow2" />
-                                    </feMerge>
-                                </filter>
-                                {/* Yellow glow filter for evolution - stronger blur to hide endpoint */}
-                                <filter id="yellowGlow" x="-100%" y="-100%" width="300%" height="300%">
-                                    <feGaussianBlur stdDeviation="10" result="blur1" />
-                                    <feFlood floodColor="rgba(255, 255, 50, 0.7)" result="color1" />
-                                    <feComposite in="color1" in2="blur1" operator="in" result="glow1" />
-                                    <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="blur2" />
-                                    <feFlood floodColor="rgba(255, 240, 100, 0.5)" result="color2" />
                                     <feComposite in="color2" in2="blur2" operator="in" result="glow2" />
                                     <feMerge>
                                         <feMergeNode in="glow1" />
@@ -12737,19 +12007,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         <feMergeNode in="SourceGraphic" />
                                     </feMerge>
                                 </filter>
-                                {/* Purple glow filter for super evolution - stronger blur to hide endpoint */}
-                                <filter id="purpleGlow" x="-100%" y="-100%" width="300%" height="300%">
-                                    <feGaussianBlur stdDeviation="10" result="blur1" />
-                                    <feFlood floodColor="rgba(183, 148, 244, 0.7)" result="color1" />
-                                    <feComposite in="color1" in2="blur1" operator="in" result="glow1" />
-                                    <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="blur2" />
-                                    <feFlood floodColor="rgba(200, 170, 255, 0.5)" result="color2" />
-                                    <feComposite in="color2" in2="blur2" operator="in" result="glow2" />
-                                    <feMerge>
-                                        <feMergeNode in="glow1" />
-                                        <feMergeNode in="glow2" />
-                                    </feMerge>
-                                </filter>
                             </defs>
                             {/* Attack/Board drag: Cyan glowing line (no arrow) */}
                             {dragState.sourceType === 'BOARD' && (
@@ -12789,46 +12046,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     />
                                 </>
                             )}
-                            {/* Evolve drag: Glowing light line (yellow for EP, purple for SEP) */}
-                            {dragState.sourceType === 'EVOLVE' && (
-                                <>
-                                    {/* Outer glow layer - same opacity as BOARD (0.3) */}
-                                    <path
-                                        d={getArrowPath()}
-                                        fill="none"
-                                        stroke={(dragState as any).useSep ? 'rgba(159, 122, 234, 0.3)' : 'rgba(236, 201, 75, 0.3)'}
-                                        strokeWidth="20"
-                                        strokeLinecap="butt"
-                                        filter={(dragState as any).useSep ? 'url(#purpleGlow)' : 'url(#yellowGlow)'}
-                                    />
-                                    {/* Middle glow layer - no filter, same as BOARD */}
-                                    <path
-                                        d={getArrowPath()}
-                                        fill="none"
-                                        stroke={(dragState as any).useSep ? 'rgba(183, 148, 244, 0.5)' : 'rgba(246, 224, 94, 0.5)'}
-                                        strokeWidth="10"
-                                        strokeLinecap="butt"
-                                    />
-                                    {/* Core bright line - no filter, same as BOARD */}
-                                    <path
-                                        d={getArrowPath()}
-                                        fill="none"
-                                        stroke={(dragState as any).useSep ? 'rgba(214, 188, 250, 0.9)' : 'rgba(250, 240, 137, 0.9)'}
-                                        strokeWidth="4"
-                                        strokeLinecap="butt"
-                                    />
-                                    {/* Innermost white core */}
-                                    <path
-                                        d={getArrowPath()}
-                                        fill="none"
-                                        stroke="rgba(255, 255, 255, 1)"
-                                        strokeWidth="2"
-                                        strokeLinecap="butt"
-                                    />
-                                </>
-                            )}
                             {/* 根本の光 - より目立つように */}
-                            {(dragState.sourceType === 'BOARD' || dragState.sourceType === 'EVOLVE') && (
+                            {dragState.sourceType === 'BOARD' && (
                                 <>
                                     <circle
                                         cx={dragState.startX}
@@ -12847,7 +12066,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                 </>
                             )}
                             {/* 先端の白い光 - 線の太さに合わせたサイズ */}
-                            {(dragState.sourceType === 'BOARD' || dragState.sourceType === 'EVOLVE') && (
+                            {dragState.sourceType === 'BOARD' && (
                                 <>
                                     {/* 外側の拡散光 */}
                                     <circle
@@ -12877,11 +12096,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             )}
                             {/* パーティクル（軽いグロー付き） */}
                             {dragParticles.map(p => {
-                                const particleColor = dragState.sourceType === 'EVOLVE'
-                                    ? (dragState.useSep
-                                        ? `rgba(230, 220, 255, ${p.opacity})` // 薄紫系
-                                        : `rgba(255, 255, 230, ${p.opacity})`) // 薄黄色系
-                                    : `rgba(220, 245, 255, ${p.opacity})`; // 薄水色系
+                                const particleColor = `rgba(220, 245, 255, ${p.opacity})`; // 薄水色系
                                 return (
                                     <circle
                                         key={p.id}
@@ -13390,7 +12605,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             startY={evolveAnimation.startY}
                             phase={evolveAnimation.phase}
                             onPhaseChange={handleEvolvePhaseChange}
-                            onShake={() => triggerShake()}
+                            onShake={triggerShake}
                             useSep={evolveAnimation.useSep}
                             playSE={playSE}
                             scale={scale} // Pass scale
@@ -13399,7 +12614,23 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     )
                 }
 
-
+                {/* --- 進化の玉から、線をなぞって流れる光 --- */}
+                <EvolveEnergy
+                    dragging={dragState?.sourceType === 'EVOLVE'}
+                    drag={readEvolveDrag}
+                    pour={evolveAnimation && {
+                        key: evolveAnimation.card,
+                        from: () => {
+                            const side = evolveAnimation.sourcePlayerId === opponentPlayerId ? 'opponent' : 'player';
+                            const orb = document.querySelector(`[data-orb="${side}-${evolveAnimation.useSep ? 'sep' : 'ep'}"]`)?.getBoundingClientRect();
+                            return orb ? { x: orb.left + orb.width / 2, y: orb.top + orb.height / 2 } : null;
+                        },
+                        to: { x: evolveAnimation.startX, y: evolveAnimation.startY },
+                        superEvolve: !!evolveAnimation.useSep,
+                    }}
+                    scale={scale}
+                    light={isLightMode}
+                />
 
                 {/* --- ターン開始の帯（クリックは下へ通す） --- */}
                 {turnBanner && (

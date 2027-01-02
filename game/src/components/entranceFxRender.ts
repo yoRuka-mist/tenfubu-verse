@@ -78,7 +78,7 @@ export const ENTRANCE_TIME: Readonly<Record<ScreenFxTheme, { burst: number; show
 export const ENTRANCE_SHAKE: Readonly<Record<EntranceTheme, 0 | 1 | 2 | 3>> = { SENKA: 3, AJA: 2, GOD_AJA: 1, YORUKA: 2, TSUBUMARU: 0, SOUSHIPPU: 2, MASASAN: 3, YURI_NT: 1, RUIYU: 2 };
 export const entranceSe = (theme: EntranceTheme): string => `entrance_${theme.toLowerCase()}`;
 
-const HEAD = `
+export const HEAD = `
 precision highp float;
 uniform float uT, uSeed, uFront, uH;  // 秒, 乱数, 0 = 裏 / 1 = 手前, カードの高さ（画素）
 uniform vec2 uRes, uPos, uPos2;       // 画面の大きさ, 現れる場所（下が 0 の画素）, 斬る相手の 2 枚目
@@ -87,7 +87,7 @@ uniform float D0, uCard;              // 画面の演出が始まる時刻, 影�
 const float TOUCH = ${(DESCENT_LAND_MS / 1000).toFixed(3)}, CUTANG = ${CUT_ANGLE.toFixed(3)};
 `;
 
-const LIB = `${HEAD}
+export const LIB = `${HEAD}
 const vec2 CARD = vec2(0.372, 0.5);
 const float TAU = 6.2831853;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -906,7 +906,7 @@ void main() {
   gl_PointSize = max(size * (1.0 + vLong) * 1.5, 2.0);
   gl_Position = life > 0.003 ? vec4(q / uRes * 2.0 - 1.0, 0.0, 1.0) : vec4(9.0, 9.0, 0.0, 1.0);
 }`;
-const MOTE_FS = `
+export const MOTE_FS = `
 precision highp float;
 varying vec2 vDir, vRot; varying vec4 vCol; varying float vLong, vShape, vTurn;
 float fill(float d, float w) { return smoothstep(w, -w, d); }
@@ -954,7 +954,7 @@ let gear: Gear | null | undefined;
 let drawnAt = -1000;
 
 /** 組み立てを始めるだけ（端末によっては裏で進む）。できたかは finishProgram が確かめる */
-function startProgram(gl: WebGLRenderingContext, vs: string, fs: string): WebGLProgram {
+export function startProgram(gl: WebGLRenderingContext, vs: string, fs: string): WebGLProgram {
     const p = gl.createProgram()!;
     for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
         const s = gl.createShader(type)!;
@@ -965,7 +965,7 @@ function startProgram(gl: WebGLRenderingContext, vs: string, fs: string): WebGLP
     gl.linkProgram(p);
     return p;
 }
-function finishProgram(gl: WebGLRenderingContext, p: WebGLProgram): WebGLProgram {
+export function finishProgram(gl: WebGLRenderingContext, p: WebGLProgram): WebGLProgram {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
         throw new Error((gl.getAttachedShaders(p) ?? []).map(s => gl.getShaderInfoLog(s)).filter(Boolean).join('\n') || gl.getProgramInfoLog(p) || 'link');
     }
@@ -973,7 +973,7 @@ function finishProgram(gl: WebGLRenderingContext, p: WebGLProgram): WebGLProgram
 }
 const quadSource = (theme: ScreenFxTheme) => LIB + PAINT[theme] + MAIN;
 
-function openGear(): Gear | null {
+export function openGear(): Gear | null {
     if (gear !== undefined) return gear;
     gear = null;
     const canvas = document.createElement('canvas');
@@ -1059,6 +1059,8 @@ function drawShards(mine: Gear, ms: number, w: number, h: number, x: number, y: 
 }
 
 const busy = () => performance.now() - drawnAt < 500;
+/** ほかの演出（カードの進化）も同じ WebGL で描く。描いた時刻を記しておくと、その間は重い準備を始めない */
+export const markScreenFxDrawn = (): void => { drawnAt = performance.now(); };
 /** 画面いっぱいの演出が終わってから run を呼ぶ（重い準備で演出を引っかけない） */
 export function afterScreenFx(run: () => void): void {
     if (busy()) setTimeout(() => afterScreenFx(run), 400); else run();
