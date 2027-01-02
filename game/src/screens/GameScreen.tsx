@@ -2,7 +2,7 @@ import { PlayChoice } from '../components/PlayChoice';
 import { cpuEvolveChoice, cpuPlayChoice } from '../core/cardsApproved';
 ﻿import React, { useEffect, useLayoutEffect, useReducer, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { renderEffectText, KeywordNotes } from '../components/EffectText';
-import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, defIdOf, multiSelectEffectOf, ENEMY_LEADER_TARGET_ID, SELECT_TARGET_TYPES, canFollowerAttackTarget, canPlayCard, withActivePlayTargets, selectEffectsOf, selectCandidates, slottedSelectEffectsOf, type DeckList } from '../core/engine';
+import { initializeGame, getCardDefinition, getAllCardNames, STAMP_DEFINITIONS, getStampImagePath, getStampSE, defIdOf, multiSelectEffectOf, ENEMY_LEADER_TARGET_ID, SELECT_TARGET_TYPES, canFollowerAttackTarget, canPlayCard, hasActivePlayBonus, withActivePlayTargets, selectEffectsOf, selectCandidates, slottedSelectEffectsOf, type DeckList } from '../core/engine';
 import { tagLabel } from '../core/cardPool';
 import { allyEnemyDestroyTradeValue, canConfirmSelection, canHitsKillLeader, canSkipSelection, isSelectionFull, pickCpuTargets, selectionLabel, startSelection, toggleSelection, type MultiSelection } from '../core/multiTarget';
 import { getActiveDeck, getActiveSleeve } from '../core/deckStorage';
@@ -15,7 +15,7 @@ import { calculateMatchCoinReward, getEquippedFrame, sanitizeFrameId, type Leade
 import { awardMatchCoins, createMatchRewardId, loadLocalCosmetics, queueLocalMatchReward, subscribeCosmetics } from '../core/leaderFrameStorage';
 import { PROTOCOL_VERSION, type NetworkMessage } from '../network/types';
 import { ClassType, Player, Card as CardModel, StampId, StampDisplay, GameState, AbilityEffect, MatchFinishReason } from '../core/types';
-import { Card } from '../components/Card';
+import { Card, HandBonusGlow } from '../components/Card';
 import { TransformFx } from '../components/TransformFx';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { BattleIntro } from '../components/BattleIntro';
@@ -12200,6 +12200,8 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                             // 観戦で手札を見せない部屋: 裏のカード（中身も出せるかも分からない）
                             const isHiddenCard = isSpectatorHiddenCard(c);
                             const isPlayable = !isHiddenCard && canStartHandPlay(gameState, c);
+                            // 今出すとネクロマンス・コンボ・連携などが発動する: 緑 → 黄緑で大きく光らせる
+                            const isBonusReady = isPlayable && hasActivePlayBonus(gameState, currentPlayerId, c);
 
                             return (
                                 <div
@@ -12249,6 +12251,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                     onClick={(e) => e.stopPropagation()}
                                 >
                                     <ReservedBadge queue={reservations} cardId={c.instanceId} scale={scale} />
+                                    <HandBonusGlow active={isBonusReady} isSpell={c.type === 'SPELL'} scale={isHandExpanded ? scale : scale * 0.5} />{/* たたんだ時は隣のカードにかぶるので細く */}
                                     {isHiddenCard ? (
                                         <img src={mySleeveImg} alt="" draggable={false} style={{
                                             width: '100%', height: '100%', objectFit: 'cover', display: 'block',
@@ -12260,6 +12263,7 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                                         turnCount={gameState.turnCount}
                                         isMyTurn={gameState.activePlayerId === currentPlayerId}
                                         isPlayable={isPlayable} // Make sure Green Glow shows!
+                                        isBonusReady={isBonusReady}
                                         isCostShort={!isHiddenCard && gameState.activePlayerId === currentPlayerId && c.cost > player.pp}
                                         scale={layout.compact ? scale * layout.handH / 130 : scale}
                                         variant={isMobile ? 'mobile-hand' : 'normal'}

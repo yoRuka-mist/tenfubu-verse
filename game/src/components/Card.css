@@ -576,3 +576,11 @@
     60% { opacity: 0.9; }
     100% { opacity: 0; transform: translate(calc(var(--mx) * 3.9), calc(var(--my) * 3.9 - 40%)) scale(calc(var(--ms) * 0.7)); }
 }
+
+/* 手札: 今出すとネクロマンス・コンボ・連携などが発動するカードの光（動かすのは透明度だけ） */
+.hand-bonus-glow { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.35s ease-in-out, box-shadow 0.3s ease-in-out; }
+.hand-bonus-glow.is-on { opacity: 1; }
+.hand-bonus-glow, .hand-bonus-glow > i { box-shadow: 0 0 calc(10 * var(--g)) calc(3 * var(--g)) rgba(150, 236, 70, 0.95), 0 0 calc(18 * var(--g)) calc(5 * var(--g)) rgba(96, 214, 84, 0.6); }
+.hand-bonus-glow > i { position: absolute; inset: 0; border-radius: inherit; opacity: 0.1; transition: box-shadow 0.3s ease-in-out; box-shadow: 0 0 calc(14 * var(--g)) calc(6 * var(--g)) rgba(190, 250, 90, 0.9), 0 0 calc(30 * var(--g)) calc(8 * var(--g)) rgba(140, 232, 70, 0.5); }
+.hand-bonus-glow.is-on > i { animation: handBonusPulse 1.8s ease-in-out infinite alternate; }
+@keyframes handBonusPulse { from { opacity: 0.1; } to { opacity: 1; } }

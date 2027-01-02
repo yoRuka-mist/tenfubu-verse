@@ -1531,6 +1531,37 @@ export function canPlayCard(state: GameState, playerId: string, card: Card): boo
         .every(e => !e.requireTarget || selectCandidates(state, playerId, e, card.instanceId).length > 0);
 }
 
+/** 手札のカードを今出したら、条件つきの追加の効果（ネクロマンス・コンボ・連携・残夢・両者の最大PP）が発動するか。手札の光り方に使う。
+ * 見るのは出した時の効果だけ（ラストワード・進化時のネクロマンスは、出しても発動しないので含めない） */
+export function hasActivePlayBonus(state: GameState, playerId: string, card: Card): boolean {
+    const player = state.players[playerId];
+    if (!player) return false;
+    const nextCombo = (player.comboCount || 0) + 1;
+    const allies = player.board.filter(Boolean).length;
+    const effects = [
+        ...(card.playChoices ?? []).flatMap(c => c.effects),
+        ...(card.triggers ?? []).filter(t => t.trigger === 'FANFARE').flatMap(t => t.effects),
+    ];
+    const conditional = effects.some(e => {
+        // コンボ X（使った枚数だけ強くなる）: 1 枚目は X が 1 なので、2 枚目から
+        if (e.type === 'COMBO_BUFF_SELF') return nextCombo >= 2;
+        // 使ったスペル自身も墓地に入ってからネクロマンスを数える。場がいっぱいなら出せないので発動しない
+        if (e.necromance) {
+            const needsRoom = e.type.startsWith('SUMMON_') && allies >= MAX_BOARD_SIZE;
+            return !needsRoom && player.graveyard.length + (card.type === 'SPELL' ? 1 : 0) >= e.necromance;
+        }
+        if (e.graveyardOverride) return player.graveyard.length >= e.graveyardOverride.min;
+        const cond = e.conditions;
+        if (cond?.minGraveyard !== undefined) return player.graveyard.length >= cond.minGraveyard;
+        return !!cond && (cond.combo !== undefined || cond.allyCount !== undefined || cond.bothMaxPpAtLeast !== undefined)
+            && queueConditionsMet(e, state, player, card.instanceId, nextCombo);
+    });
+    if (conditional || !card.rally) return conditional;
+    // 連携でステータスが上がるフォロワー: ファンファーレで自分が出す味方も数える（場の空きまで）
+    const summoned = effects.filter(e => e.type.startsWith('SUMMON_CARD')).reduce((n, e) => n + (e.value ?? 1), 0);
+    return card.rally.some(tier => tier.allies <= Math.min(allies + summoned, MAX_BOARD_SIZE - 1));
+}
+
 /** 手札のカードから、今出しても条件（コンボ・連携など）を満たさない「対象を選ぶ効果」を外して返す。画面で対象を選ばせる前に使う。
  * 例: ドヤギのコンボ 3 の 5 ダメージは、コンボが足りない時は選ばせずにそのまま出す */
 export function withActivePlayTargets<T extends Card>(state: GameState, playerId: string, card: T): T {

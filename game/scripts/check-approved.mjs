@@ -1,6 +1,6 @@
 import { pack, unpack } from 'peerjs-js-binarypack';
 import assert from 'node:assert/strict';
-import { gameReducer, initializeGame, getCardDefinition, MOCK_CARDS, getDeckLimit, ENEMY_LEADER_TARGET_ID, canPlayCard, isValidPlayTargets, withActivePlayTargets, selectEffectsOf } from '../src/core/engine.ts';
+import { gameReducer, initializeGame, getCardDefinition, MOCK_CARDS, getDeckLimit, ENEMY_LEADER_TARGET_ID, canPlayCard, hasActivePlayBonus, isValidPlayTargets, withActivePlayTargets, selectEffectsOf } from '../src/core/engine.ts';
 import { cpuPlayChoice } from '../src/core/cardsApproved.ts';
 import { isCardAllowedInClass } from '../src/core/cardPool.ts';
 
@@ -838,6 +838,40 @@ try {
         const summonedYuka = sh.players.p1.board.find(c => c?.defId === 'c_yuka');
         assert.ok(summonedYuka, '遙のファンファーレで悠霞が出る');
         assert.deepEqual(stats(summonedYuka), [1, 5, 5], '遙から出た悠霞のスタッツは [1, 5, 5]');
+    }
+    // 手札の黄緑の光（hasActivePlayBonus）: 今出すと条件つきの効果が発動するか
+    {
+        const ready = (key, { combo = 0, allies = 0, grave = 0, maxPp = 9 } = {}) => {
+            const g = setup(); const p = g.players.p1; p.comboCount = combo; p.maxPp = maxPp;
+            p.board = Array.from({ length: allies }, () => unit()); p.graveyard = Array.from({ length: grave }, () => unit());
+            return [hasActivePlayBonus(g, 'p1', hand(key)), g];
+        };
+        const at = (key, name, off, on) => { for (const [v, want] of [[off, false], [on, true]]) assert.equal(ready(key, { [name]: v })[0], want, `${key} ${name}=${v}`); };
+        // 条件の数の 1 つ手前では光らず、ちょうどで光る（コンボは、今出すカードも 1 枚に数える）
+        at('c_shintsubu', 'combo', 2, 3);
+        at('s_meteor_fist', 'allies', 1, 2);
+        at('s_dream_ember', 'grave', 4, 5);
+        for (const c of MOCK_CARDS) {
+            const fan = (c.triggers ?? []).filter(t => t.trigger === 'FANFARE').flatMap(t => t.effects);
+            const combos = fan.map(e => e.conditions?.combo).filter(Boolean);
+            if (combos.length) at(c.id, 'combo', Math.min(...combos) - 2, Math.min(...combos) - 1);
+            if (fan.some(e => e.type === 'COMBO_BUFF_SELF')) at(c.id, 'combo', 0, 1);
+            if (fan.some(e => e.conditions?.bothMaxPpAtLeast)) at(c.id, 'maxPp', 9, 10);
+            // 条件つきの効果が無いカードと、ラストワード・進化時にしか条件が無いカードは、何があっても光らない
+            if (!c.rally && !fan.some(e => e.necromance || e.conditions || e.graveyardOverride || e.type === 'COMBO_BUFF_SELF') && !c.playChoices)
+                assert.equal(ready(c.id, { combo: 9, allies: 4, grave: 20, maxPp: 10 })[0], false, `${c.id} は光らない`);
+        }
+        // 本当に出してみて、発動したかどうかと光り方が合う（連携は自分が出す しゑこ も数える・ネクロマンスは使ったスペル自身も墓地に数える）
+        for (let allies = 0; allies <= 4; allies++) {
+            const [on, g] = ready('c_tenmuho_senka', { allies });
+            assert.equal(play(g, 'c_tenmuho_senka').logs.some(l => l.includes('の連携')), on, `てんむほ盞華 味方 ${allies}`);
+        }
+        const necro = MOCK_CARDS.filter(c => c.triggers?.some(t => t.trigger === 'FANFARE' && t.effects.some(e => e.necromance)));
+        assert.ok(necro.length > 0);
+        for (const c of necro) for (const allies of [0, 4, 5]) for (let grave = 0; grave <= 6; grave++) {
+            const [on, g] = ready(c.id, { allies, grave });
+            assert.equal(play(g, c.id).logs.some(l => /ネクロマンス \d+ (発動|を発動)/.test(l)), on, `${c.id} 味方 ${allies} 墓地 ${grave}`);
+        }
     }
 } finally { console.log = log; }
 log('approved cards PASS');

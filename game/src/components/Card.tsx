@@ -20,6 +20,7 @@ interface CardProps {
     style?: React.CSSProperties;
     isSelected?: boolean;
     isPlayable?: boolean;
+    isBonusReady?: boolean; // 手札: 今出すとネクロマンス・コンボ・連携などが発動する（枠を黄緑に。まわりの光は HandBonusGlow）
     isCostShort?: boolean;
     variant?: 'normal' | 'art-only' | 'mobile-hand';
     canAttack?: boolean; // For manual override if needed
@@ -33,7 +34,15 @@ interface CardProps {
     scale?: number; // Scale factor for responsive sizing (default: 1)
 }
 
-export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, isPlayable, isCostShort, variant = 'normal', turnCount, isOnBoard, isSpecialSummoning, className, suppressPassives, isMyTurn, isLightMode, scale = 1 }) => {
+/** 手札のカードのうしろに置く光。発動する時だけ、緑から黄緑で大きくゆっくり明滅する（出る・消えるはなめらかに） */
+export const HandBonusGlow: React.FC<{ active: boolean; isSpell: boolean; scale: number }> = ({ active, isSpell, scale }) => (
+    <div className={`hand-bonus-glow${active ? ' is-on' : ''}`} aria-hidden="true"
+        style={{ '--g': `${scale}px`, borderRadius: isSpell ? '18px 18px 8px 8px' : 8 } as React.CSSProperties}>
+        <i />
+    </div>
+);
+
+export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, isPlayable, isBonusReady, isCostShort, variant = 'normal', turnCount, isOnBoard, isSpecialSummoning, className, suppressPassives, isMyTurn, isLightMode, scale = 1 }) => {
     // Determine stats to show
     const attack = 'currentAttack' in card ? (card as any).currentAttack : card.attack;
     const health = 'currentHealth' in card ? (card as any).currentHealth : card.health;
@@ -92,7 +101,7 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
         glowColor = '0 0 15px rgba(255, 255, 255, 0.8)';
     } else if (isPlayable) {
         glowColor = '0 0 10px #48bb78'; // Green for Playable
-        borderColor = '2px solid #48bb78';
+        borderColor = `2px solid ${isBonusReady ? '#a6ee45' : '#48bb78'}`;
     } else if (isReady && isMyTurn) {
         // Determine if can attack leader (Green) or followers only (Yellow)
         // Green (Leader + Followers): STORM ability
@@ -176,7 +185,7 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
                     transform: isSelected ? 'translateY(-8px)' : style?.transform,
                     boxShadow: glowColor || style?.boxShadow,
                     border: borderColor || (isPlayable ? '2px solid #48bb78' : undefined),
-                    transition: 'transform 0.2s, box-shadow 0.2s',
+                    transition: 'transform 0.2s, box-shadow 0.2s, border-color 0.35s',
                     background: '#1a202c',
                     overflow: 'hidden',
                     borderRadius: `${topRadius}px ${topRadius}px 6px 6px`,
@@ -237,7 +246,7 @@ export const Card: React.FC<CardProps> = ({ card, onClick, style, isSelected, is
                     ? '0 0 10px #f6e05e'
                     : style?.boxShadow),
                 border: borderColor || (isPlayable ? '2px solid #48bb78' : undefined),
-                transition: 'transform 0.2s, box-shadow 0.2s',
+                transition: 'transform 0.2s, box-shadow 0.2s, border-color 0.35s',
                 display: 'flex', flexDirection: 'column',
                 background: (isOnBoard && isDivineImmune) ? 'transparent' : '#1a202c', // Fallback bg (transparent for divine halo)
                 overflow: 'visible', // Allow effects to render outside card bounds
