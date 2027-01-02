@@ -17,7 +17,7 @@ import { PROTOCOL_VERSION, type NetworkMessage } from '../network/types';
 import { ClassType, Player, Card as CardModel, BoardCard, StampId, StampDisplay, GameState, AbilityEffect, MatchFinishReason } from '../core/types';
 import { Card, HandBonusGlow } from '../components/Card';
 import { TransformFx } from '../components/TransformFx';
-import { SELF_EVOLVE_MS, SELF_EVOLVE_REVEAL_MS, SelfEvolveFx } from '../components/SelfEvolveFx';
+import { SELF_EVOLVE_LAND_MS, SELF_EVOLVE_MS, SELF_EVOLVE_REVEAL_MS, SELF_EVOLVE_SPIN_MS, SelfEvolveFx } from '../components/SelfEvolveFx';
 import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { BattleIntro } from '../components/BattleIntro';
 import { BattleOutro, OutroPhase } from '../components/BattleOutro';
@@ -4820,7 +4820,9 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         if (!evolved.length) return;
         const ids = evolved.map(c => c.instanceId);
         setSelfEvolvingIds(list => [...list, ...ids]);
-        playSE('fon.mp3', 0.6);
+        playSE('magic_charge.mp3', 0.5);
+        fxLater(SELF_EVOLVE_SPIN_MS, () => playSE('fon.mp3', 0.7));
+        fxLater(SELF_EVOLVE_LAND_MS, () => playSE('gan.mp3', 0.4));
         fxLater(SELF_EVOLVE_REVEAL_MS, () => {
             playSE('kirakira.mp3', 0.5);
             evolved.forEach(c => playCardVoice(c, c.selfEvolved === 'SUPER_EVOLVE' ? 'superEvolve' : 'evolve', audioSettingsRef.current));

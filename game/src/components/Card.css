@@ -577,37 +577,66 @@
     100% { opacity: 0; transform: translate(calc(var(--mx) * 3.9), calc(var(--my) * 3.9 - 40%)) scale(calc(var(--ms) * 0.7)); }
 }
 
-/* カードの効果で進化（SelfEvolveFx.tsx）: 0〜300ms 光って浮く、260〜600ms くるっと半回転（表が進化前、裏が進化後）、〜1000ms 着地 */
-.self-evolve-fx { position: absolute; inset: 0; pointer-events: none; z-index: 7; perspective: 760px; --se: 255, 226, 130; }
-.self-evolve-fx.is-super { --se: 196, 160, 255; }
+/* カードの効果で進化（SelfEvolveFx.tsx）: 〜600ms 光が集まって白く輝く、600〜900ms くるっと半回転（表が進化前、裏が進化後）、1280ms 着地、〜1650ms 光の波が広がる。
+   盤面は真上から見ているので、地面はカードの裏。波・影・火花はカードの中心から四方へ */
+.self-evolve-fx { position: absolute; inset: 0; pointer-events: none; z-index: 7; perspective: 760px; container-type: size; --se: 255, 214, 96; --t: 1.65s; }
+.self-evolve-fx.is-super { --se: 184, 138, 255; }
 .self-evolve-lift, .self-evolve-spin { position: absolute; inset: 0; transform-style: preserve-3d; }
-.self-evolve-lift { animation: selfEvolveLift 1s linear both; }
+.self-evolve-lift { animation: selfEvolveLift var(--t) linear both; }
 @keyframes selfEvolveLift {
-    0% { transform: translateY(0) scale(1); animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0.3); }
-    7% { transform: translateY(1.5%) scale(0.97); animation-timing-function: cubic-bezier(0.15, 0.7, 0.3, 1); }
-    32% { transform: translateY(-13%) scale(1.13); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
-    70% { transform: translateY(-15%) scale(1.15); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5); }
-    86% { transform: translateY(1%) scale(0.97); animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); }
-    100% { transform: translateY(0) scale(1); }
+    0% { transform: scale(1); animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0.3); }
+    5% { transform: scale(0.97); animation-timing-function: cubic-bezier(0.2, 0.5, 0.4, 1); }
+    36% { transform: scale(1.14); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+    47% { transform: scale(1.24); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+    68% { transform: scale(1.2); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5); }
+    77.6% { transform: scale(0.96); animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); }
+    87%, 100% { transform: scale(1); }
 }
-.self-evolve-spin { animation: selfEvolveSpin 1s linear both; }
+.self-evolve-spin { animation: selfEvolveSpin var(--t) linear both; }
 @keyframes selfEvolveSpin {
-    0% { transform: rotateY(0); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
-    26% { transform: rotateY(-14deg); animation-timing-function: cubic-bezier(0.55, 0.05, 0.4, 0.95); }
-    56% { transform: rotateY(190deg); animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1); }
-    72%, 100% { transform: rotateY(180deg); }
+    0%, 20% { transform: rotateY(0); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+    36.4% { transform: rotateY(-14deg); animation-timing-function: cubic-bezier(0.55, 0.05, 0.4, 0.95); }
+    54.5% { transform: rotateY(190deg); animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1); }
+    64%, 100% { transform: rotateY(180deg); }
 }
 .self-evolve-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .self-evolve-face.is-after { transform: rotateY(180deg); }
-.self-evolve-glow { position: absolute; inset: -42%; opacity: 0; background: radial-gradient(closest-side, rgba(255, 255, 255, 0.9), rgba(var(--se), 0.7) 42%, rgba(var(--se), 0.22) 68%, transparent); animation: selfEvolveGlow 1s ease-in-out both; }
-@keyframes selfEvolveGlow { 0% { opacity: 0; transform: scale(0.7); } 30% { opacity: 0.75; transform: scale(0.98); } 44% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0; transform: scale(1.02); } }
-.self-evolve-shadow { position: absolute; left: 8%; right: 8%; bottom: -7%; height: 16%; border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, rgba(0, 0, 0, 0.6), transparent); animation: selfEvolveShadow 1s ease-in-out both; }
-@keyframes selfEvolveShadow { 0%, 88%, 100% { opacity: 0; } 32%, 70% { opacity: 0.8; } }
-/* 進化後の面が見え始める所で白く光る */
-.self-evolve-flash { position: absolute; inset: 0; border-radius: 12px; opacity: 0; background: linear-gradient(160deg, #fff, rgba(var(--se), 0.85)); animation: selfEvolveFlash 1s ease-out both; }
-@keyframes selfEvolveFlash { 0%, 30% { opacity: 0; } 42% { opacity: 0.9; } 74%, 100% { opacity: 0; } }
-.self-evolve-ring { position: absolute; left: 50%; top: 94%; width: 150%; height: 40%; margin: -20% 0 0 -75%; border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, transparent 52%, rgba(255, 255, 255, 0.9) 70%, rgba(var(--se), 0.8) 80%, transparent); animation: selfEvolveRing 1s linear both; }
-@keyframes selfEvolveRing { 0%, 81% { opacity: 0; transform: scale(0.35); animation-timing-function: cubic-bezier(0.1, 0.7, 0.3, 1); } 84% { opacity: 1; } 100% { opacity: 0; transform: scale(1.1); } }
+/* カードが白く輝く（回る前）→ 進化後の面は白から現れる */
+.self-evolve-charge, .self-evolve-flash { position: absolute; inset: 0; border-radius: 12px; opacity: 0; background: radial-gradient(circle at 50% 50%, #fff 30%, rgba(255, 255, 255, 0.94) 60%, rgba(var(--se), 0.9)); box-shadow: 0 0 9cqw 2cqw rgba(255, 255, 255, 0.95), 0 0 26cqw 5cqw rgba(var(--se), 0.8); }
+.self-evolve-charge { animation: selfEvolveCharge var(--t) linear both; }
+@keyframes selfEvolveCharge { 0%, 7% { opacity: 0; animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.6); } 34%, 100% { opacity: 0.88; } }
+.self-evolve-flash { animation: selfEvolveFlash var(--t) linear both; }
+@keyframes selfEvolveFlash { 0%, 44% { opacity: 0.88; animation-timing-function: cubic-bezier(0.2, 0.5, 0.4, 1); } 64%, 100% { opacity: 0; } }
+/* 裏から漏れる光 */
+.self-evolve-glow { position: absolute; left: 50%; top: 50%; width: 250cqw; height: 250cqw; margin: -125cqw; opacity: 0; background: radial-gradient(closest-side, rgba(var(--se), 0.95) 20%, rgba(var(--se), 0.6) 44%, rgba(var(--se), 0.2) 70%, transparent); animation: selfEvolveGlow var(--t) linear both; }
+@keyframes selfEvolveGlow {
+    0% { opacity: 0; transform: scale(0.5); animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.5); }
+    36% { opacity: 0.85; transform: scale(0.8); animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); }
+    47% { opacity: 1; transform: scale(1.12); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+    72% { opacity: 0.35; transform: scale(0.95); }
+    92%, 100% { opacity: 0; transform: scale(0.9); }
+}
+/* 回った瞬間に伸びる光の筋 */
+.self-evolve-rays { position: absolute; left: 50%; top: 50%; width: 400cqw; height: 400cqw; margin: -200cqw; opacity: 0;
+    background: repeating-conic-gradient(from 4deg, rgba(255, 255, 255, 0.95) 0deg 3deg, transparent 8deg 19deg, rgba(var(--se), 0.9) 23deg 25deg, transparent 31deg 40deg);
+    -webkit-mask-image: radial-gradient(closest-side, #000 20%, rgba(0, 0, 0, 0.5) 48%, transparent 92%); mask-image: radial-gradient(closest-side, #000 20%, rgba(0, 0, 0, 0.5) 48%, transparent 92%);
+    animation: selfEvolveRays var(--t) linear both; }
+@keyframes selfEvolveRays { 0%, 40% { opacity: 0; transform: scale(0.25) rotate(0); animation-timing-function: cubic-bezier(0.1, 0.7, 0.3, 1); } 49% { opacity: 1; transform: scale(0.95) rotate(8deg); animation-timing-function: cubic-bezier(0.3, 0, 0.7, 1); } 72%, 100% { opacity: 0; transform: scale(1.05) rotate(20deg); } }
+/* 四方から集まる光。細長い尾を外側へ引く */
+.self-evolve-gather { position: absolute; left: 50%; top: 50%; width: var(--w); height: var(--l); margin-left: calc(var(--w) / -2); border-radius: 999px; opacity: 0; transform-origin: 50% 0; background: linear-gradient(to bottom, transparent, rgba(var(--se), 0.95) 55%, #fff); transform: rotate(var(--a)) translateY(var(--r)); animation: selfEvolveGather 0.36s cubic-bezier(0.5, 0, 0.85, 0.55) both; }
+@keyframes selfEvolveGather { 0% { opacity: 0; transform: rotate(var(--a)) translateY(var(--r)) scaleY(0.4); } 25% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-60cqw) scaleY(0.8); } }
+/* 飛び散る光の粒（回った瞬間・着地） */
+.self-evolve-spark { position: absolute; left: 50%; top: 50%; width: var(--s); height: var(--s); margin: calc(var(--s) / -2); border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, #fff 35%, rgba(var(--se), 0.9) 65%, transparent); animation: selfEvolveSpark 0.56s cubic-bezier(0.1, 0.7, 0.3, 1) both; }
+@keyframes selfEvolveSpark { 0% { opacity: 0; transform: rotate(var(--a)) translateY(-40cqw) scale(1.2); } 8% { opacity: 1; } 60% { opacity: 0.9; } 100% { opacity: 0; transform: rotate(var(--a)) translateY(var(--r)) scale(0.3); } }
+/* 浮いている間の影: 真上から見るので、カードの裏にそのまま大きくぼける */
+.self-evolve-shadow { position: absolute; inset: -6%; border-radius: 16px; opacity: 0; background: rgba(0, 0, 0, 0.6); filter: blur(7px); animation: selfEvolveShadow var(--t) ease-in-out both; }
+@keyframes selfEvolveShadow { 0%, 78%, 100% { opacity: 0; transform: scale(1); } 36%, 68% { opacity: 1; transform: scale(1.16); } }
+/* 着地: カードの裏の盤面が光り、にじんだ光の波が四方へ走る（くっきりした枠線にしない） */
+.self-evolve-wave { position: absolute; left: 50%; top: 50%; width: 330cqw; height: 360cqw; margin: -180cqw 0 0 -165cqw; opacity: 0; animation: selfEvolveWave 0.37s 1.27s linear both;
+    background: radial-gradient(closest-side, transparent 34%, rgba(var(--se), 0.35) 54%, rgba(255, 255, 255, 0.95) 72%, rgba(var(--se), 0.9) 79%, rgba(var(--se), 0.25) 90%, transparent); }
+@keyframes selfEvolveWave { 0% { opacity: 1; transform: scale(0.34); animation-timing-function: cubic-bezier(0.1, 0.7, 0.3, 1); } 50% { opacity: 0.8; transform: scale(0.86); animation-timing-function: linear; } 100% { opacity: 0; transform: scale(1); } }
+.self-evolve-wave.is-ground { background: radial-gradient(closest-side, #fff 22%, rgba(var(--se), 0.9) 42%, rgba(var(--se), 0.35) 66%, transparent); animation: selfEvolveGround 0.37s 1.27s linear both; }
+@keyframes selfEvolveGround { 0% { opacity: 0; transform: scale(0.5); } 14% { opacity: 1; transform: scale(0.72); animation-timing-function: cubic-bezier(0.3, 0, 0.6, 1); } 100% { opacity: 0; transform: scale(0.84); } }
 
 /* 手札: 今出すとネクロマンス・コンボ・連携などが発動するカードの光（動かすのは透明度だけ） */
 .hand-bonus-glow { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.35s ease-in-out, box-shadow 0.3s ease-in-out; }
