@@ -17,6 +17,7 @@ import { resolveCardArt, useCardArtVersion } from '../core/cardArt';
 import { Icon, type IconName } from '../ui/Icon';
 import { FullscreenButton } from '../ui/Fullscreen';
 import { SupportButton } from '../ui/SupportButton';
+import { OnlineCounts, WaitingBadge, useWaitingCounts } from '../ui/LiveCounts';
 import { Nameplate } from '../ui/Nameplate';
 import { ClickFx } from '../ui/ClickFx';
 import { DeckSelectPanel, type BuilderTarget } from './DeckSelectPanel';
@@ -143,6 +144,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     onPlayerNameUpdate, onNavigateToRegister, onNavigateToLogin, onLogout, timerEnabled = true, onTimerEnabledChange,
 }) => {
     useV2Rem();
+    const waiting = useWaitingCounts();
     const [tab, setTab] = useState<Tab>('home');
     const [overlay, setOverlay] = useState<Overlay | null>(null);
     const [leaving, setLeaving] = useState(false);
@@ -320,6 +322,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         <Nameplate name={playerLabel} cls={activeClass} banner={look?.banner} icon={look?.icon}><span className="rk">{rankName} <b>{rating}</b></span></Nameplate>
                     </button>
                     <div className="v-topright">
+                        <OnlineCounts />
                         <FullscreenButton />
                         <button type="button" className={`v-btn v-bgm-btn${audioSettings.bgmEnabled ? '' : ' mute'}`} aria-pressed={audioSettings.bgmEnabled}
                             aria-label={audioSettings.bgmEnabled ? 'BGM をオフにする' : 'BGM をオンにする'}
@@ -368,16 +371,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         <div className="v-mode v-panel v-rise" style={{ '--c': '#35c27a', animationDelay: '.13s' } as React.CSSProperties}>
                             <h2 className="t"><span className="orb"><Icon name="random" /></span>ランダムマッチ</h2>
                             <div className="chips">
-                                <button type="button" className="v-btn vivid" style={{ '--c': '#35c27a' } as React.CSSProperties} onClick={() => onStartConfig('CASUAL_MATCH', undefined, activeClass)}><span>カジュアル</span></button>
-                                {isAnonymous ? (
-                                    <button type="button" className="v-btn vivid off" style={{ '--c': '#e8a93a' } as React.CSSProperties} onClick={() => setTab('settings')}>
-                                        <Icon name="lock" /><span>ランク</span><small>要アカウント登録</small>
-                                    </button>
-                                ) : (
-                                    <button type="button" className="v-btn vivid" style={{ '--c': '#e8a93a' } as React.CSSProperties} onClick={() => onStartConfig('RANKED_MATCH', undefined, activeClass)}>
-                                        <span>ランク</span><small>{rankName} {rating}</small>
-                                    </button>
-                                )}
+                                <div className="v-queue">
+                                    <button type="button" className="v-btn vivid" style={{ '--c': '#35c27a' } as React.CSSProperties} onClick={() => onStartConfig('CASUAL_MATCH', undefined, activeClass)}><span>カジュアル</span></button>
+                                    <WaitingBadge count={waiting?.casual} />
+                                </div>
+                                <div className="v-queue">
+                                    {isAnonymous ? (
+                                        <button type="button" className="v-btn vivid off" style={{ '--c': '#e8a93a' } as React.CSSProperties} onClick={() => setTab('settings')}>
+                                            <Icon name="lock" /><span>ランク</span><small>要アカウント登録</small>
+                                        </button>
+                                    ) : (
+                                        <button type="button" className="v-btn vivid" style={{ '--c': '#e8a93a' } as React.CSSProperties} onClick={() => onStartConfig('RANKED_MATCH', undefined, activeClass)}>
+                                            <span>ランク</span><small>{rankName} {rating}</small>
+                                        </button>
+                                    )}
+                                    <WaitingBadge count={waiting?.ranked} />
+                                </div>
                             </div>
                         </div>
                         <div className="v-mode v-panel v-rise" style={{ '--c': '#4f8fe8', animationDelay: '.18s' } as React.CSSProperties}>

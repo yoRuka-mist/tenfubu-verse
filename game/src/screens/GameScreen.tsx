@@ -5469,8 +5469,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                         targetId,
                         isRemote: true
                     });
-
-                    playSE('fon.mp3', 0.7);
                 }
                 return;
             }
@@ -5812,7 +5810,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
                     useSep: fx.useSep,
                     isRemote: true
                 });
-                playSE('fon.mp3', 0.7);
                 return;
             }
             case 'play': {
@@ -6132,7 +6129,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
             choice,
             sourcePlayerId: currentPlayerId
         });
-        playSE('fon.mp3', 0.7); // Evolve sound
     };
 
     // Ref for pending evolve action (to dispatch after animation completes)
@@ -6150,9 +6146,6 @@ const PlayableGameScreen: React.FC<GameScreenProps> = ({ playerClass, opponentTy
         console.log('[GameScreen] handleEvolvePhaseChange:', newPhase);
         if (evolveAnimationRef.current && !evolveAnimationRef.current.isRemote && evolveAnimationRef.current.sourcePlayerId === opponentPlayerId) {
             aiLastProgressAtRef.current = Date.now();
-        }
-        if (newPhase === 'WHITE_FADE') {
-            playSE('fon.mp3', 0.7); // Evolve sound for all (including opponent)
         }
         if (newPhase === 'LAND') {
             playSE('gan.mp3', 0.6);

@@ -35,6 +35,31 @@ export const NOTICE_CATEGORY_META: Readonly<Record<NoticeCategory, { label: stri
 // 新しい順（先頭が最新記事）
 export const NOTICE_ARTICLES: readonly NoticeArticle[] = [
     {
+        id: '2027-01-03-online-count-v2-36',
+        date: '2027/01/03',
+        category: 'FEATURE',
+        version: 'Ver 2.36',
+        title: '待機中の人数と、アクセス中の人数の表示',
+        summary: 'ホームで、ランダムマッチの相手を待っている人数と、アクセス中の人数が分かるようになりました。',
+        sections: [
+            {
+                heading: 'ホーム',
+                items: [
+                    'ランダムマッチ：「カジュアル」と「ランク」のボタンに、相手を待っている人数を表示します。待機しながらCPUと対戦している人も入ります。',
+                    '画面の上に、アクセス中の人数と、累計アクセス数を表示します。累計アクセス数は、この機能を入れてからの数です。',
+                ],
+            },
+            {
+                heading: '進化の演出',
+                items: [
+                    '進化・超進化の間、カードの揺れを小さくしました。',
+                    '玉から光が流れる時に、音が一緒に鳴るようにしました。',
+                    '進化の玉を引いている間、光の線が出ない事があるのを直しました。',
+                ],
+            },
+        ],
+    },
+    {
         id: '2027-01-03-entrance-v2-35',
         date: '2027/01/03',
         category: 'PATCH',

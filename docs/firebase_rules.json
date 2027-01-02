@@ -14,6 +14,22 @@
       ".read": true,
       ".write": "auth != null"
     },
+    "presence": {
+      ".read": true,
+      "$browser": {
+        ".validate": "$browser.length == 24",
+        "$connection": {
+          ".write": "auth != null",
+          ".validate": "newData.val() === now"
+        }
+      }
+    },
+    "stats": {
+      "visits": {
+        ".read": true,
+        ".write": "auth != null && newData.val() === (data.exists() ? data.val() : 0) + 1"
+      }
+    },
     "userCosmetics": {
       "$playerId": {
         ".read": "auth != null && auth.uid == $playerId",

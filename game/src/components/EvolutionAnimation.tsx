@@ -71,33 +71,32 @@ function poseAt(ms: number, start: { x: number; y: number }, home: { x: number; 
         pose.y = mix(start.y, home.y, e) - Math.sin(Math.PI * e) * unit * 0.16;
         pose.heat = 0.5 * (1 - smooth(between(60, 520, ms)));
         pose.scale = mix(ON_BOARD * (1.05 - 0.09 * Math.sin(Math.PI * press)), HELD, e) + Math.sin(Math.PI * k) * 0.06;
-        pose.tilt = mix(0, -5, e) + (calm ? 0 : Math.sin(Math.PI * k) * 7 * Math.sign(start.x - home.x));
-        pose.yaw = calm ? 0 : -Math.sin(Math.PI * k) * 26;
-        pose.pitch = calm ? 0 : Math.sin(Math.PI * k) * 16;
-    } else if (ms < flip) { // 溜め: 脈打つたびに膨らみ、揺れが大きくなる。最後に一気に縮む
+        pose.tilt = mix(0, -5, e) + (calm ? 0 : Math.sin(Math.PI * k) * 3 * Math.sign(start.x - home.x));
+        pose.yaw = calm ? 0 : -Math.sin(Math.PI * k) * 13;
+        pose.pitch = calm ? 0 : Math.sin(Math.PI * k) * 9;
+    } else if (ms < flip) { // 溜め: ゆったり浮きながら、脈打つたびに膨らむ。最後に一気に縮む（細かく揺らすと落ち着きなく見える）
         const c = between(lift, gap, ms), t = ms / 1000, squeeze = between(gap, flip - 25, ms);
-        const swing = calm ? 0 : smooth(between(lift, lift + 400, ms)) * (1 - squeeze), shake = calm ? 0 : (c * c * 0.016 + pulse * 0.010) * (1 - squeeze);
-        pose.scale = mix(HELD + 0.10 * c + 0.055 * pulse, 0.60, smooth(squeeze));
-        pose.yaw = swing * (Math.sin(t * 4.2) * (7 + 6 * c));
-        pose.pitch = swing * (Math.cos(t * 3.4) * (5 + 5 * c));
-        pose.tilt = -5 + swing * Math.sin(t * 2.3) * 2;
-        pose.x += noise(ms * 0.09, 1) * unit * shake;
-        pose.y += noise(ms * 0.09, 7) * unit * shake - swing * Math.sin(t * 3) * unit * 0.012;
+        const swing = calm ? 0 : smooth(between(lift, lift + 400, ms)) * (1 - squeeze);
+        pose.scale = mix(HELD + 0.10 * c + 0.035 * pulse, 0.60, smooth(squeeze));
+        pose.yaw = swing * Math.sin(t * 1.9) * 4;
+        pose.pitch = swing * Math.cos(t * 1.6) * 2.5;
+        pose.tilt = -5 + swing * Math.sin(t * 1.3) * 0.8;
+        pose.y -= swing * Math.sin(t * 1.9) * unit * 0.008;
         pose.heat = clamp(0.10 * pulse + 0.55 * between(0.45, 1, c) ** 2 + squeeze);
     } else if (ms < out) {
         const u = ms - open;
         // 90 度で一瞬止めて光り、残りの半分が一気に開く。少し行き過ぎて戻る
-        pose.yaw = ms < edge ? 90 * between(flip, edge, ms) ** 1.6 : ms < open ? 90 : mix(90, 180, easeOut(clamp(u / 230))) + (calm ? 0 : Math.sin(Math.PI * between(150, 620, u)) * 9);
+        pose.yaw = ms < edge ? 90 * between(flip, edge, ms) ** 1.6 : ms < open ? 90 : mix(90, 180, easeOut(clamp(u / 230))) + (calm ? 0 : Math.sin(Math.PI * between(150, 620, u)) * 5);
         pose.scale = ms < edge ? 0.60 : ms < open ? 0.66 : mix(0.66, shown, easeOut(clamp(u / 200))) + (calm ? 0 : 0.26 * Math.sin(Math.PI * clamp(u / 560)) * Math.exp(-u / 420));
         pose.tilt = mix(-5, SHOWN_TILT, between(flip, open + 200, ms));
         pose.heat = ms < open ? 1 : Math.max(0, 1 - u / 210);
         const calmDown = (1 - smooth(between(wind - 260, wind, ms))) * (calm ? 0 : 1);
         if (u > 0) {
-            const jolt = Math.exp(-u / 110) * (calm ? 0 : 0.045);
+            const jolt = Math.exp(-u / 110) * (calm ? 0 : 0.018);
             pose.x += noise(ms * 0.11, 3) * unit * jolt;
-            pose.y += noise(ms * 0.11, 9) * unit * jolt - (smooth(between(300, 1000, u)) * Math.sin((u - 300) / 420) * unit * 0.014) * calmDown;
-            pose.yaw += smooth(between(600, 1100, u)) * Math.sin((u - 600) / 380) * 5 * calmDown;
-            pose.pitch = smooth(between(300, 900, u)) * Math.cos((u - 300) / 460) * 4 * calmDown;
+            pose.y += noise(ms * 0.11, 9) * unit * jolt - (smooth(between(300, 1000, u)) * Math.sin((u - 300) / 560) * unit * 0.008) * calmDown;
+            pose.yaw += smooth(between(600, 1100, u)) * Math.sin((u - 600) / 560) * 2 * calmDown;
+            pose.pitch = smooth(between(300, 900, u)) * Math.cos((u - 300) / 620) * 1.5 * calmDown;
         }
     } else if (ms < land) { // 叩きつけ: 速くなりながら場へ
         const e = between(out, land, ms) ** 2.3;
@@ -161,6 +160,7 @@ export const EvolutionAnimation: React.FC<Props> = ({ card, evolvedImageUrl, sta
         sparkle.volume = 0.35;
         const fade = { from: 0 };
         const cues: [number, () => void][] = [
+            [-EVOLVE_POUR_MS, () => calls.current.playSE?.('evolve_flow.mp3', 0.75)], // 光が玉を離れて、線を走る間に大きくなる
             [600, () => { sparkle.play().catch(() => { /* 自動再生が止められた端末では鳴らさない */ }); }],
             [EVOLVE_MS.lift, () => calls.current.playSE?.('magic_charge.mp3', 0.3)],
             [EVOLVE_MS.flip, () => { calls.current.playSE?.('syakin.mp3', 0.8); calls.current.playSE?.('KO.mp3', 0.7); fade.from = performance.now(); }],

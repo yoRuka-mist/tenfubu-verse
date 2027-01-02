@@ -13,6 +13,7 @@ import { TournamentScreen } from './screens/TournamentScreen';
 import { TournamentHub } from './network/TournamentHub';
 import { TournamentClient } from './network/TournamentClient';
 import { RESULT_SHOW_MS, type TournamentSession, type TournamentSize, type TournamentView } from './network/tournament';
+import { startPresence } from './firebase/presence';
 import { signInAnonymousUser, onAuthStateChange, logOut, getCurrentUser } from './firebase/auth';
 import { deckCloud } from './firebase/deckData';
 import { moveGuestCoinsTo } from './core/leaderFrameStorage';
@@ -146,6 +147,9 @@ function App() {
     };
 
     // Firebase Auth: 認証処理
+    // アクセス中の人数と累計に載せる
+    useEffect(() => startPresence(), []);
+
     useEffect(() => {
         // 認証タイムアウト: 10秒以内に認証が完了しなければLoading画面を解除
         const authTimeout = setTimeout(() => {

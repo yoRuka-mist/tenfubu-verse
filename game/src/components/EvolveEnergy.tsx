@@ -64,7 +64,7 @@ export const EvolveEnergy: React.FC<Props> = props => {
         it.stamp = performance.now();
 
         const tick = (now: number) => {
-            const { drag, scale } = live.current, S = Math.max(0.55, scale), t = now / 1000, dt = Math.min(60, now - it.stamp);
+            const { drag, scale } = live.current, S = Math.max(0.55, scale), t = now / 1000, dt = Math.min(60, Math.max(0, now - it.stamp)); // 最初のコマの時刻は、起こした時刻より前の事がある
             it.stamp = now;
             const held = drag();
             if (held) it.last = held;
@@ -75,7 +75,7 @@ export const EvolveEnergy: React.FC<Props> = props => {
             ctx.globalCompositeOperation = 'source-over';
             ctx.clearRect(0, 0, vw, vh);
             const line = it.pour ? { from: it.pour.from, to: { x: mix(it.pour.start.x, it.pour.to.x, smooth(0, 160, past)), y: mix(it.pour.start.y, it.pour.to.y, smooth(0, 160, past)) }, superEvolve: it.pour.superEvolve } : it.last;
-            if (!line || (!it.pour && it.level <= 0)) { it.frame = 0; view.style.visibility = 'hidden'; return; }
+            if (!line || (!held && !it.pour && it.level <= 0)) { it.frame = 0; view.style.visibility = 'hidden'; return; }
             it.frame = requestAnimationFrame(tick);
             const kind = line.superEvolve ? 'sep' : 'ep', lights = it.lights[kind] ??= makeLights(line.superEvolve);
             const { from, to } = line, top = dragArc(from, to) ?? { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
@@ -84,7 +84,7 @@ export const EvolveEnergy: React.FC<Props> = props => {
                 return { x: a * from.x + b * top.x + c * to.x, y: a * from.y + b * top.y + c * to.y, nx: -ty / n, ny: tx / n };
             };
             // 流し込み: 先頭が玉を離れて加速し、カードへ吸い込まれる。続いて、後ろの端も玉から離れる
-            const head = it.pour ? clamp(past / (EVOLVE_POUR_MS - 50)) ** 1.9 : 1, tail = it.pour ? clamp((past - 130) / (EVOLVE_POUR_MS - 90)) ** 1.5 * 1.2 : 0;
+            const head = it.pour ? clamp(past / (EVOLVE_POUR_MS - 50)) ** 1.55 : 1, tail = it.pour ? clamp((past - 130) / (EVOLVE_POUR_MS - 90)) ** 1.5 * 1.2 : 0;
             const gone = it.pour ? 1 - smooth(EVOLVE_POUR_MS, EVOLVE_POUR_MS + 130, past) : 1;
             const power = (s: number) => {
                 const base = (it.pour ? it.pour.held : it.level) * 0.62;

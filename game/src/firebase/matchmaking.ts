@@ -2,6 +2,7 @@ import { database } from './config';
 import { child, ref, push, set, onValue, remove, get, onDisconnect, runTransaction } from 'firebase/database';
 import type { DatabaseReference, DataSnapshot } from 'firebase/database';
 import { ClassType } from '../core/types';
+import { WAITING_ENTRY_MAX_AGE_MS } from '../core/liveCounts';
 
 export type MatchType = 'casual' | 'ranked';
 
@@ -28,7 +29,6 @@ export interface MatchResult {
 // マッチング状態
 export type MatchmakingStatus = 'idle' | 'searching' | 'matched' | 'error';
 
-const WAITING_ENTRY_MAX_AGE_MS = 5 * 60 * 1000;
 
 type WaitingEntry = { key: string; data: WaitingPlayer };
 

@@ -317,6 +317,17 @@ dialog.v-notice-dialog.v-leave::backdrop { opacity: 0; transition: opacity .18s 
 .v-mode h2 .opt b { color: var(--ink); }
 .v-mode .chips { display: flex; gap: .6rem; }
 .v-mode .chips .v-btn { flex: 1; height: 3.5rem; font-size: 1.15rem; min-width: 0; }
+.v-mode .chips .v-queue { flex: 1; min-width: 0; display: flex; position: relative; }
+/* 待っている人数（ランダムマッチのボタンの角）と、アクセス中の人数・累計（ホームの上） */
+.v-waiting { position: absolute; right: .5rem; top: -.72rem; display: flex; align-items: center; gap: .35rem; padding: .16rem .65rem; border-radius: 1rem; border: 1px solid rgba(232,200,119,.45); background: rgba(12,9,20,.94); color: #a89fb2; font-size: .78rem; font-weight: 700; line-height: 1.25; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; animation: v-fade .4s ease both; transition: color .3s, border-color .3s, box-shadow .3s; }
+.v-waiting i, .v-online i { width: .55rem; height: .55rem; border-radius: 50%; background: #6d6676; flex: none; transition: background .3s; }
+.v-waiting.on { color: #e9fff2; border-color: #6fe3a4; box-shadow: 0 0 .9rem rgba(80,230,150,.45); }
+.v-waiting.on i, .v-online i { background: #59ec9c; box-shadow: 0 0 .5rem #59ec9c; animation: v-alive 2.2s ease-in-out infinite; }
+.v-waiting b, .v-online b { display: inline-block; animation: v-count .45s var(--ease); }
+.v-online { display: flex; align-items: center; gap: .9rem; height: 2.2rem; padding: 0 .95rem; border-radius: 1.2rem; border: 1px solid rgba(232,200,119,.35); background: rgba(12,9,20,.72); color: #cfc5da; font-size: .85rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; animation: v-fade .4s ease both; }
+.v-online span { display: flex; align-items: center; gap: .35rem; } .v-online b { color: #fff; }
+@keyframes v-alive { 50% { opacity: .45; } }
+@keyframes v-count { from { opacity: 0; transform: translateY(.45em); } }
 .v-mode .chips .v-btn small { font-size: .75rem; opacity: .85; font-weight: 600; }
 .v-mode .chips .v-btn svg { width: 1.25rem; height: 1.25rem; }
 
@@ -829,6 +840,8 @@ dialog.v-frame-dialog::backdrop {
     .v-who { left: 1rem; top: .6rem; width: 23rem; font-size: 1.1rem; }
     .v-who .rk { font-size: 1.05rem; } .v-who .rk b { font-size: 1.2rem; }
     .v-topright { right: auto; left: 25rem; top: 1.2rem; }
+    .v-online { order: 9; font-size: 1rem; height: 2.6rem; }
+    .v-waiting { font-size: 1rem; top: -.95rem; right: .4rem; padding: .05rem .6rem; }
     .v-homecard { display: none; }
     .v-deckplate { right: auto; left: 1rem; bottom: 5.2rem; width: 32rem; padding: .8rem; grid-template-columns: 9.5rem 1fr; column-gap: .8rem; row-gap: .5rem; }
     .v-deckplate .cap { font-size: 1.2rem; } .v-deckplate .cls { font-size: 1.1rem; } .v-deckplate .dn { font-size: 1.7rem; }

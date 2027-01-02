@@ -7,7 +7,7 @@ import { LIB, HEAD, afterScreenFx, finishProgram, markScreenFxDrawn, openGear, s
 
 export const EVOLVE_MS = { lift: 700, gap: 2470, flip: 2610, edge: 2700, open: 2750, wind: 4270, out: 4430, land: 4690, done: 5290 } as const;
 /** カードが動き出す前に、進化の玉から光が流れてくる長さ。EVOLVE_MS はその後（光が届いた時）からの時刻 */
-export const EVOLVE_POUR_MS = 460;
+export const EVOLVE_POUR_MS = 520;
 /** 力が脈打つ時刻。だんだん速くなる */
 export const EVOLVE_BEATS = [900, 1450, 1900, 2230] as const;
 
