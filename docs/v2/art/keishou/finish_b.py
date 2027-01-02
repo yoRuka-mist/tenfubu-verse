@@ -1,10 +1,10 @@
-"""決定した B 案の仕上げ: k2m に、遙の左脚（leg1）と yoRuka の表情（face1）だけを重ねる → 色ムラ取り → game/public/cards/keisyopower.webp"""
+"""決定した B 案の仕上げ: k2m に、遙の左脚（leg1）と yoRuka の表情（y2＝前向きな顔。前は face1＝不機嫌に見えた。y2 は base_b に face1 が入った絵から描いた）だけを重ねる → 色ムラ取り → game/public/cards/keisyopower.webp"""
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 H = Path(__file__).resolve().parent; sys.path.insert(0, str(H)); from finish import clean, C
 a = Image.open(H / "k2m.png").convert("RGB"); k = 1254 / 900
-for f, p in (("leg1", [(-9, 600), (110, 520), (170, 475), (330, 488), (395, 490), (428, 600), (452, 760), (425, 835), (375, 875), (-9, 885)]), ("face1", [(562, 128), (640, 128), (668, 180), (674, 268), (600, 264), (588, 190)])):
+for f, p in (("leg1", [(-9, 600), (110, 520), (170, 475), (330, 488), (395, 490), (428, 600), (452, 760), (425, 835), (375, 875), (-9, 885)]), ("y2", [(562, 128), (640, 128), (668, 180), (674, 268), (600, 264), (588, 190)])):
     m = Image.new("L", a.size, 0); ImageDraw.Draw(m).polygon([(x * k, y * k) for x, y in p], fill=255)
     a.paste(Image.open(H / f"{f}.png").convert("RGB").resize(a.size, Image.LANCZOS), (0, 0), m.filter(ImageFilter.GaussianBlur(4)))
 a.save(H / "base_b.png")
